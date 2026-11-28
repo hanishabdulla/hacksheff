@@ -25,11 +25,23 @@ import {
   Check,
   FlaskConical,
 } from 'lucide-react'
+import { GoogleGenAI } from '@google/genai'
 import { AudioEngine } from './ai/audioEngine'
+import { withAbort } from './ai/cancellation'
 import { useWorlds } from './worlds/useWorlds'
 import { ExploreOverlay } from './worlds/ExploreOverlay'
 import { type AttachmentOpenDetail } from './notebook/AttachmentShape'
-import { addAttachment, addCadCatalogAttachment } from './notebook/attachments'
+import {
+  addAttachment,
+  addCadCatalogAttachment,
+  addSpatialAttachment,
+} from './notebook/attachments'
+import {
+  buildPartQuestionPrompt,
+  explainPartLocally,
+  type PartQuestionContext,
+  type SpatialWidgetPreset,
+} from './pearce/spatialPresets'
 import { NotebookViewport } from './notebook/NotebookViewport'
 import { usePagePreviews } from './notebook/usePagePreviews'
 import { Toolbar, type NotebookTool } from './notebook/Toolbar'
@@ -42,6 +54,7 @@ import type { DiagramSelection, WorldScene } from './worlds/contracts'
 import './notebook/notebook.css'
 
 const KEY = 'chalk_gemini_api_key'
+const MODEL = 'gemini-flash-latest'
 type VoiceState = 'idle' | 'processing' | 'speaking' | 'text' | 'error'
 export default function App() {
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -82,8 +95,13 @@ export default function App() {
   const generation = useRef(0)
   const queue = useRef(Promise.resolve())
   const previewRevision = useRef(0)
+  const partQuestionAbort = useRef<AbortController | null>(null)
   const attach = useCallback(
-    (scene: WorldScene | null, selection: DiagramSelection | null) => {
+    (
+      scene: WorldScene | null,
+      selection: DiagramSelection | null,
+      spatial?: SpatialWidgetPreset | null
+    ) => {
       const version = generation.current,
         revision = ++previewRevision.current
       if (!editor) return
@@ -91,14 +109,14 @@ export default function App() {
         .catch(() => {})
         .then(async () => {
           if (version !== generation.current || revision !== previewRevision.current) return
+          const isCurrent = () =>
+            version === generation.current && revision === previewRevision.current
           try {
-            await addAttachment(
-              editor,
-              selection,
-              scene,
-              undefined,
-              () => version === generation.current && revision === previewRevision.current
-            )
+            if (!scene && spatial) {
+              await addSpatialAttachment(editor, selection, spatial, isCurrent)
+            } else {
+              await addAttachment(editor, selection, scene, undefined, isCurrent)
+            }
           } catch (e) {
             setNotice(e instanceof Error ? e.message : 'Could not place the attachment.')
           }
@@ -106,16 +124,70 @@ export default function App() {
     },
     [editor]
   )
+  const askChalkAboutPart = useCallback(
+    async (ctx: PartQuestionContext, callerSignal?: AbortSignal): Promise<string> => {
+      partQuestionAbort.current?.abort()
+      const controller = new AbortController()
+      partQuestionAbort.current = controller
+      const onCallerAbort = () => {
+        controller.abort()
+        voice.current?.dismiss()
+      }
+      if (callerSignal?.aborted) {
+        onCallerAbort()
+        return ''
+      }
+      callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
+      const key = apiKey.trim()
+      let reply = ''
+      try {
+        if (key) {
+          const timer = setTimeout(() => controller.abort(), 12_000)
+          try {
+            const ai = new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1beta' } })
+            const res = await withAbort(
+              ai.models.generateContent({
+                model: MODEL,
+                contents: buildPartQuestionPrompt(ctx, tutorStyle),
+                config: {
+                  abortSignal: controller.signal,
+                  temperature: 0.35,
+                  thinkingConfig: { thinkingBudget: 0 },
+                },
+              }),
+              controller.signal
+            )
+            const text = (res.text || '').trim().slice(0, 600)
+            if (text) reply = text
+          } catch {
+            /* Offline or network failure falls back cleanly to the deterministic local explanation. */
+          } finally {
+            clearTimeout(timer)
+          }
+        }
+        if (callerSignal?.aborted || partQuestionAbort.current !== controller) return ''
+        if (!reply) {
+          reply = explainPartLocally(ctx, tutorStyle)
+        }
+        voice.current?.unlock()
+        void voice.current?.speak(reply)
+        return reply
+      } finally {
+        callerSignal?.removeEventListener('abort', onCallerAbort)
+      }
+    },
+    [apiKey, tutorStyle]
+  )
   const worlds = useWorlds({
     editor,
     apiKey,
-    model: 'gemini-flash-latest',
+    model: MODEL,
     tutorStyle,
     audio: getAudio,
     session: () => null,
     onMessage: (text) => void voice.current?.speak(text),
     onScene: (scene, selection) => attach(scene, selection),
-    onInspect: (selection) => attach(null, selection),
+    onInspect: (selection, spatial) => attach(null, selection, spatial),
     onInterrupt: () => {
       generation.current++
       voice.current?.dismiss()
@@ -194,6 +266,7 @@ export default function App() {
       window.removeEventListener('chalk-open-attachment', open)
       window.removeEventListener('blur', cancel)
       document.removeEventListener('visibilitychange', visibility)
+      partQuestionAbort.current?.abort()
       audio.current?.releaseMic()
       voice.current?.dismiss()
     }
@@ -560,9 +633,15 @@ export default function App() {
         <Viewer
           editor={editor}
           detail={expanded}
-          onClose={() => setExpanded(null)}
+          onClose={() => {
+            partQuestionAbort.current?.abort()
+            partQuestionAbort.current = null
+            voice.current?.dismiss()
+            setExpanded(null)
+          }}
           onSceneChange={worlds.updateScene}
           onSnapshot={worlds.onSnapshot}
+          onAskChalkPart={askChalkAboutPart}
         />
       )}
     </main>

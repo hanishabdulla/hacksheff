@@ -1,3 +1,5 @@
+import type { SpatialWidgetPreset } from '../pearce/spatialPresets'
+
 /** Initial world coordinates in metres. +x points right and +y points up. */
 export type WorldPosition = [number, number, number]
 
@@ -33,6 +35,8 @@ export interface SceneInterpretationResult {
   confidence: number
   message: string
   scene: WorldScene | null
+  /** Optional Pearce 3D spatial configuration when intent is `inspect`. */
+  spatial?: SpatialWidgetPreset
 }
 
 /** A single selection capture. Bounds are in tldraw page coordinates. */

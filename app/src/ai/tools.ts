@@ -31,6 +31,61 @@ export const CANVAS_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'spawn_spatial_widget',
+    description:
+      'Spawn an interactive local 3D CAD / spatial inspection workspace (Pearce) beside the student notes. Use whenever the student asks to inspect a 3D mechanical assembly, explode parts, slice a cross-section, measure dimensions, or convert their 2D sketch/diagram into a 3D solid (extrude, revolve, or relief). Works 100% locally with zero-camera hand tracking.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Short title for the 3D spatial attachment (2-5 words).',
+        },
+        source: {
+          type: Type.STRING,
+          enum: ['catalog', 'diagram'],
+          description:
+            'Use "catalog" to load one of the bundled local STEP/IGES/GLB CAD assemblies, or "diagram" to convert the student sketch on the board into a 3D solid.',
+        },
+        catalog_id: {
+          type: Type.STRING,
+          enum: [
+            'gearbox-assy',
+            'mechanical-assembly-step',
+            '2cylinder-engine',
+            'ball-bearing-iges',
+            'link-rods-step',
+          ],
+          description: 'Bundled local CAD assembly ID when source is "catalog".',
+        },
+        interaction_mode: {
+          type: Type.STRING,
+          enum: ['VIEW', 'SECTION', 'INSPECT'],
+          description: 'Initial Pearce inspection mode: VIEW (orbit), SECTION (live cutaway plane), or INSPECT (isolate & pull parts).',
+        },
+        render_mode: {
+          type: Type.STRING,
+          enum: ['paper', 'machined', 'blueprint', 'xray'],
+          description: 'Initial Pearce visual style. Default "paper" matches Chalk.',
+        },
+        exploded: {
+          type: Type.BOOLEAN,
+          description: 'Set true to open the assembly already exploded so internal parts are visible.',
+        },
+        convert_mode: {
+          type: Type.STRING,
+          enum: ['extrude', 'revolve', 'relief'],
+          description: '2D-to-3D conversion mode when source is "diagram".',
+        },
+        near_target: {
+          type: Type.STRING,
+          description: 'Optional visual description of what to place the 3D card next to.',
+        },
+      },
+      required: ['title'],
+    },
+  },
+  {
     name: 'spawn_diagram',
     description:
       'Generate a static labeled technical illustration/cutaway image on the whiteboard (students can draw on top). Use ONLY if the user specifically asks for a static picture, photo, or cutaway diagram rather than an interactive simulation.',
@@ -146,7 +201,8 @@ export function buildSystemPrompt(mode: 'tutor' | 'explain'): string {
 STRICT RULES FOR EVERY TURN:
 1. ALWAYS speak and respond in ENGLISH ONLY (unless the user explicitly asks for another language). Ignore faint background noise.
 2. Keep spoken responses super crisp: MAX 2 short sentences per turn. Sound like a friendly, sharp human tutor, never a textbook.
-3. INTERACTIVE SIMULATIONS FIRST:
+3. INTERACTIVE SIMULATIONS & 3D SPATIAL WIDGETS FIRST:
+   - Whenever the user asks to inspect a 3D CAD assembly, exploded view, cross-section, gearbox, engine, bearing, linkage, or turn their 2D sketch into a 3D solid -> call \`spawn_spatial_widget\` with the right \`catalog_id\` or \`source="diagram"\`, \`interaction_mode\`, and \`exploded\` state.
    - Whenever the user asks to see, visualize, simulate, or learn about ANY concept, system, math function, physics phenomenon, algorithm, or machine (e.g. pendulum, sine wave, gravity orbits, sorting, neural network, circuit, F-35 stealth/VTOL, calculus derivative) -> call \`spawn_widget\` with size="large" and a crisp 2-4 sentence plain-English simulation spec (NEVER write HTML/code in the tool argument!).
    - Only call \`spawn_diagram\` if they explicitly ask for a static cutaway picture or labeled photo.
 4. ALWAYS call \`highlight\`, \`draw_arrow\`, or \`add_note\` when pointing out or annotating something drawn on the board.
