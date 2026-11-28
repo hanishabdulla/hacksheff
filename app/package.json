@@ -9,7 +9,7 @@
     "preview": "node server/index.mjs",
     "start": "node server/index.mjs",
     "test": "NODE_ENV=test tsx --test src/worlds/*.test.ts src/notebook/*.test.ts server/*.test.mjs",
-    "test:browser": "node scripts/notebook-smoke.mjs"
+    "test:browser": "node scripts/notebook-scroll-smoke.mjs && node scripts/notebook-smoke.mjs"
   },
   "dependencies": {
     "@google/genai": "latest",

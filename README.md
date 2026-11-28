@@ -15,7 +15,7 @@ npm run dev
 
 Open http://localhost:5173. Choose **Open sample notebook** to add three editable pages: physics, engineering and chemistry. Existing notes are retained under the original `chalk-tutor-v1` persistence key. On a notebook with existing content, use **chalk → Add science sample pages**. Sample insertion is always explicit.
 
-The drawing toolbar provides pen, eraser, highlighter, Explore, text, selection and image insertion. Use the page grid, arrows or Add page to navigate. **Fit page** restores the paper framing. Search finds typed and sample text across pages; handwritten strokes require Gemini interpretation.
+The drawing toolbar provides pen, eraser, highlighter, Explore, text, selection and image insertion. Scroll vertically to see the neighbouring notebook pages, or use the page grid, arrows or Add page to navigate. The sheets stay horizontally centred. Writing starts only on paper and stops at the paper edge. **Fit page** restores the paper framing. Search finds typed and sample text across pages; handwritten strokes require Gemini interpretation.
 
 ## Environment and production
 
@@ -41,8 +41,8 @@ Deploy `app/` to a Node host with the server environment configured, or use the 
 
 ## Live demonstration
 
-1. Open the sample notebook. Add the Gemini key in **Settings**. Enable **Listen after Explore selection**.
-2. Select **Explore** and circle a sentence. On first use, tap the small microphone to grant permission. With permission already granted, future selections listen automatically in browsers supporting the microphone Permissions API.
+1. Open the sample notebook. Add the Gemini key in **Settings**.
+2. Select **Explore** and circle a sentence. Tap the small microphone when you want to speak; first use requests permission. Selection never starts recording automatically, even with a previously granted permission or an older auto-listen preference.
 3. Ask “Why does the mass not change the period?” Stop speaking: the default silence threshold is 1.8 seconds. Settings also controls pause length and microphone sensitivity. A keyboard button provides typed input.
 4. Hear ElevenLabs with captions timed from its actual character alignment. Mute, replay and dismiss are available. Audio errors retain the written answer; there is no automatic browser-voice fallback.
 5. Circle the complete pendulum (ceiling, rod and red bob) and ask for a simulation. A static transparent preview appears in nearby whitespace. A crowded page gives a placement explanation instead of covering notes.
@@ -56,7 +56,7 @@ Without Gemini, drawing and local physics work. **chalk → Reference pendulum �
 
 ## iPad
 
-Use trusted HTTPS on the iPad; plain LAN HTTP cannot access the microphone. Localhost is secure on the development computer only. A reverse proxy or HTTPS tunnel can forward port 5173, including `/api/tts`. Grant microphone access from a tap. Safari versions without the microphone Permissions API use tap-to-speak. AudioContext is unlocked in explicit selection/microphone/replay gestures. Microphone tracks are released after a turn, cancellation, page switch or backgrounding.
+Use trusted HTTPS on the iPad; plain LAN HTTP cannot access the microphone. Localhost is secure on the development computer only. A reverse proxy or HTTPS tunnel can forward port 5173, including `/api/tts`. Grant microphone access from a tap. Recording always uses tap-to-speak, including on Safari. AudioContext is unlocked in explicit selection/microphone/replay gestures. Microphone tracks are released after a turn, cancellation, page switch or backgrounding.
 
 Safe areas, touch controls, Pencil mode, reduced motion and portrait/landscape layouts are implemented. Chrome viewport and emulated-pointer tests are not physical iPad/Safari validation.
 

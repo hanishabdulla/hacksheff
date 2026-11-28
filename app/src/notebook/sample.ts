@@ -188,6 +188,10 @@ export function createSampleNotebook(editor: Editor) {
   return first
 }
 export function fitPage(editor: Editor) {
+  if (editor.getContainer().dataset.notebookScroll) {
+    editor.getContainer().dispatchEvent(new Event('chalk-fit-page'))
+    return
+  }
   editor.updateViewportScreenBounds(editor.getContainer())
   editor.zoomToBounds(PAGE_BOUNDS, { inset: 30, animation: { duration: 240 } })
 }

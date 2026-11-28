@@ -20,7 +20,10 @@ const context = await browser.newContext({
   deviceScaleFactor: 1,
   permissions: ['microphone'],
 })
-await context.addInitScript(() => localStorage.setItem('chalk_gemini_api_key', 'mock-browser-key'))
+await context.addInitScript(() => {
+  localStorage.setItem('chalk_gemini_api_key', 'mock-browser-key')
+  localStorage.setItem('chalk-auto-listen', 'true')
+})
 const page = await context.newPage()
 page.setDefaultTimeout(15000)
 const errors = []
@@ -99,6 +102,7 @@ async function uploadImageFixture() {
   await page.getByRole('dialog', { name: 'Insert image', exact: true }).waitFor()
 }
 async function lasso(bounds) {
+  await page.getByRole('button', { name: 'Fit page', exact: true }).click()
   await page.getByRole('button', { name: 'Explore', exact: true }).click()
   const r = await page.locator('.paper-sheet').boundingBox(),
     s = r.width / 960
@@ -117,6 +121,12 @@ async function lasso(bounds) {
     await page.mouse.move(...point(...p), { steps: 6 })
   await page.mouse.up()
   await page.locator('.context-explore').waitFor()
+  assert.equal(
+    await page.getByRole('button', { name: 'Stop recording', exact: true }).count(),
+    0,
+    'Explore must leave the mic idle'
+  )
+  await page.getByRole('button', { name: 'Record a question', exact: true }).click()
 }
 try {
   await page.goto(process.env.BASE_URL || 'http://localhost:5173/', { waitUntil: 'networkidle' })
@@ -135,7 +145,7 @@ try {
   await page.getByRole('button', { name: /Page 1: Physics/ }).click()
   await page.waitForTimeout(400)
   console.log('[browser] Three editable sample pages and real thumbnails render; no startup gate')
-  // Contextual speech: explicit selection starts recording only with granted permission.
+  // Contextual speech: explicit microphone tap starts recording after selection.
   const beforeInk = await page.locator('.tl-shape').count()
   await lasso({ x: 90, y: 448, w: 328, h: 292 })
   await page.getByRole('button', { name: 'Stop recording', exact: true }).waitFor()
@@ -156,7 +166,7 @@ try {
   assert.equal(tts.length, 1)
   await page.screenshot({ path: resolve(output, 'notebook-subtitles.png') })
   console.log(
-    '[browser] Auto-listening, real AudioWorklet WAV, selected PNG, mocked Gemini routing and aligned playback verified'
+    '[browser] Tap-to-speak, real AudioWorklet WAV, selected PNG, mocked Gemini routing and aligned playback verified'
   )
   // Attachment generation uses the same validated scene graph; the notebook stays full width.
   nextScene = await page.evaluate(async () =>
@@ -205,6 +215,7 @@ try {
   await page.waitForTimeout(250)
   const moved = await page.locator('.notebook-attachment').boundingBox()
   assert.ok(Math.abs(moved.x - original.x) > 20, 'Attachment should drag in select mode')
+  const scrollBeforeViewer = await page.locator('.notebook-scroll').evaluate((n) => n.scrollTop)
   await page.getByRole('button', { name: /Open .*pendulum/i }).click()
   await page.locator('.world-panel canvas').waitFor()
   await page.locator('.wp-loading-overlay').waitFor({ state: 'hidden' })
@@ -214,6 +225,11 @@ try {
   await page.screenshot({ path: resolve(output, 'notebook-simulation.png') })
   await page.getByRole('button', { name: 'Close 3D panel', exact: true }).click()
   await page.locator('.expanded-viewer').waitFor({ state: 'hidden' })
+  assert.equal(
+    await page.locator('.notebook-scroll').evaluate((n) => n.scrollTop),
+    scrollBeforeViewer,
+    'Viewer focus must preserve native notebook scroll'
+  )
   const restored = await page.locator('.notebook-attachment').boundingBox()
   assert.ok(Math.abs(moved.x - restored.x) < 2)
   const touch = await context.newCDPSession(page)

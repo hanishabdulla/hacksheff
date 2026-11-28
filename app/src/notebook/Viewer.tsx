@@ -52,7 +52,7 @@ export function Viewer({
   }
   useEffect(() => {
     const node = panel.current
-    node?.focus()
+    node?.focus({ preventScroll: true })
     const r = node?.getBoundingClientRect()
     if (r && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
       node?.animate(
@@ -65,7 +65,7 @@ export function Viewer({
         ],
         { duration: 400, easing: 'cubic-bezier(.22,1,.36,1)' }
       )
-    return () => oldFocus.current?.focus()
+    return () => oldFocus.current?.focus({ preventScroll: true })
   }, [])
   useEffect(() => {
     if (!shape) onClose()

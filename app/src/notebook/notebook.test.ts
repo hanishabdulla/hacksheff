@@ -138,3 +138,31 @@ test('canceling a pending microphone permission releases a late stream without s
     else Reflect.deleteProperty(globalThis, 'navigator')
   }
 })
+
+test('vertical notebook layout keeps paper centred, fits its width and maps scroll to real pages', async () => {
+  const { notebookLayout, pageAtScroll, PAGE_PADDING, PAGE_HEIGHT, PAGE_GAP } = await import(
+    './scroll-layout'
+  )
+  for (const [w, h] of [
+    [1000, 652],
+    [646, 1012],
+    [1440, 900],
+  ]) {
+    const layout = notebookLayout(w, h, 3)
+    assert.ok(layout.left >= 24)
+    assert.equal(layout.left * 2 + 960 * layout.zoom, w)
+    assert.equal(layout.pitch, PAGE_HEIGHT * layout.zoom + PAGE_GAP)
+    assert.equal(pageAtScroll(0, h, layout.pitch, 3), 0)
+    assert.equal(pageAtScroll(layout.pitch, h, layout.pitch, 3), 1)
+    assert.equal(pageAtScroll(layout.totalHeight - h, h, layout.pitch, 3), 2)
+    assert.ok(layout.totalHeight >= PAGE_PADDING * 2 + 3 * PAGE_HEIGHT * layout.zoom)
+  }
+})
+test('paper bounds reject gutter points and clamp exiting ink within the sheet', async () => {
+  const { isOnPaper, clampToPaper } = await import('./scroll-layout')
+  assert.equal(isOnPaper({ x: -1, y: 100 }), false)
+  assert.equal(isOnPaper({ x: 400, y: 1321 }), false)
+  assert.equal(isOnPaper({ x: 400, y: 200 }, 4), true)
+  assert.deepEqual(clampToPaper({ x: 1300, y: -100 }), { x: 956, y: 4 })
+  assert.deepEqual(clampToPaper({ x: 200, y: 1700 }), { x: 200, y: 1316 })
+})

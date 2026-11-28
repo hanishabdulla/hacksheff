@@ -1384,3 +1384,53 @@ select:focus-visible {
     min-width: 44px;
   }
 }
+
+/* Paper owns ink bounds; the browser owns the notebook's vertical scroll. */
+.notebook-scroll {
+  position: absolute;
+  inset: 0 0 calc(38px + var(--sab));
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+.notebook-scroll-content {
+  position: relative;
+  width: 100%;
+}
+.notebook-editor {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.notebook-editor .tl-container,
+.notebook-editor .tl-canvas {
+  touch-action: pan-y !important;
+}
+.notebook-editor .tl-html-layer {
+  clip-path: polygon(0px 0px, 960px 0px, 960px 1320px, 0px 1320px);
+}
+.paper-preview-sheet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 960px;
+  height: 1320px;
+  background: var(--paper);
+  box-shadow:
+    0 2px 4px #30343b0c,
+    0 10px 28px #30343b16;
+  transform-origin: 0 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.paper-preview-sheet > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}

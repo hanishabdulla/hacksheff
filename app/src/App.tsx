@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Box,
   DefaultColorStyle,
-  Tldraw,
   PageRecordType,
   useValue,
   renderPlaintextFromRichText,
@@ -26,13 +25,13 @@ import {
   Check,
   FlaskConical,
 } from 'lucide-react'
-import { WidgetShapeUtil } from './shapes/WidgetShapeUtil'
 import { AudioEngine } from './ai/audioEngine'
 import { useWorlds } from './worlds/useWorlds'
 import { ExploreOverlay } from './worlds/ExploreOverlay'
-import { AttachmentShapeUtil, type AttachmentOpenDetail } from './notebook/AttachmentShape'
+import { type AttachmentOpenDetail } from './notebook/AttachmentShape'
 import { addAttachment } from './notebook/attachments'
-import { Paper } from './notebook/Paper'
+import { NotebookViewport } from './notebook/NotebookViewport'
+import { usePagePreviews } from './notebook/usePagePreviews'
 import { Toolbar, type NotebookTool } from './notebook/Toolbar'
 import { Pages } from './notebook/Pages'
 import { createSampleNotebook, fitPage } from './notebook/sample'
@@ -42,12 +41,11 @@ import { Upload, readImage, type UploadedImage } from './notebook/Upload'
 import type { DiagramSelection, WorldScene } from './worlds/contracts'
 import './notebook/notebook.css'
 
-const SHAPES = [WidgetShapeUtil, AttachmentShapeUtil]
-const COMPONENTS = { Background: Paper }
 const KEY = 'chalk_gemini_api_key'
 type VoiceState = 'idle' | 'processing' | 'speaking' | 'text' | 'error'
 export default function App() {
   const [editor, setEditor] = useState<Editor | null>(null)
+  const previews = usePagePreviews(editor)
   const [tool, setTool] = useState<NotebookTool>('draw')
   const [sidebar, setSidebar] = useState(false)
   const [settings, setSettings] = useState(false)
@@ -56,9 +54,6 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [apiKey, setApiKey] = useState(
     () => import.meta.env.VITE_GEMINI_API_KEY || localStorage.getItem(KEY) || ''
-  )
-  const [autoListen, setAutoListen] = useState(
-    () => localStorage.getItem('chalk-auto-listen') !== 'false'
   )
   const [silenceMs, setSilenceMs] = useState(
     () => Number(localStorage.getItem('chalk-silence-ms')) || 1800
@@ -154,17 +149,6 @@ export default function App() {
   const select = (selection: DiagramSelection) => {
     voice.current?.unlock()
     worlds.select(selection)
-    if (autoListen && !voice.current?.speaking) {
-      // Never prompt for permission automatically; Safari without Permissions API gets tap-to-speak.
-      const ids = selection.shapeIds.join(',')
-      navigator.permissions
-        ?.query({ name: 'microphone' as PermissionName })
-        .then((p) => {
-          if (p.state === 'granted' && worldsRef.current.selection?.shapeIds.join(',') === ids)
-            worldsRef.current.recordStart()
-        })
-        .catch(() => {})
-    }
   }
   useEffect(() => {
     if (!worlds.recording) return
@@ -301,48 +285,44 @@ export default function App() {
         {sidebar && editor && (
           <Pages
             editor={editor}
+            images={previews}
             onClose={() => setSidebar(false)}
             onAdd={addPage}
             onSwitch={switchPage}
           />
         )}
         <div className="notebook-canvas">
-          <Tldraw
-            hideUi
-            persistenceKey="chalk-tutor-v1"
-            shapeUtils={SHAPES}
-            components={COMPONENTS}
-            onMount={mount}
-          />
-          {editor && (
-            <ExploreOverlay
-              editor={editor}
-              active={worlds.exploring}
-              selection={worlds.selection}
-              onSelection={select}
-              onActiveChange={(active) => {
-                setTool(active ? 'explore' : 'draw')
-                worlds.setExploring(active)
-                editor.setCurrentTool(active ? 'select' : 'draw')
-              }}
-              onPrompt={(prompt) => {
-                voice.current?.unlock()
-                worlds.recordCancel()
-                void worlds.runPrompt(prompt)
-              }}
-              onRecordStart={() => {
-                voice.current?.unlock()
-                worlds.recordStart()
-              }}
-              onRecordEnd={worlds.recordEnd}
-              onRecordCancel={worlds.recordCancel}
-              onDismiss={worlds.dismiss}
-              recording={worlds.recording}
-              busy={worlds.busy}
-              message={worlds.message}
-              speaking={caption.state === 'speaking'}
-            />
-          )}
+          <NotebookViewport editor={editor} onMount={mount} previews={previews}>
+            {editor && (
+              <ExploreOverlay
+                editor={editor}
+                active={worlds.exploring}
+                selection={worlds.selection}
+                onSelection={select}
+                onActiveChange={(active) => {
+                  setTool(active ? 'explore' : 'draw')
+                  worlds.setExploring(active)
+                  editor.setCurrentTool(active ? 'select' : 'draw')
+                }}
+                onPrompt={(prompt) => {
+                  voice.current?.unlock()
+                  worlds.recordCancel()
+                  void worlds.runPrompt(prompt)
+                }}
+                onRecordStart={() => {
+                  voice.current?.unlock()
+                  worlds.recordStart()
+                }}
+                onRecordEnd={worlds.recordEnd}
+                onRecordCancel={worlds.recordCancel}
+                onDismiss={worlds.dismiss}
+                recording={worlds.recording}
+                busy={worlds.busy}
+                message={worlds.message}
+                speaking={caption.state === 'speaking'}
+              />
+            )}
+          </NotebookViewport>
           {editor && <PageFooter editor={editor} onSwitch={switchPage} />}
         </div>
       </div>
@@ -464,20 +444,10 @@ export default function App() {
               Stored on this device. Gemini reads only the notes you select. A restricted personal
               key is recommended for this hackathon build.
             </p>
-            <label className="check-setting">
-              <span>
-                Listen after Explore selection
-                <small>Starts only with previously granted microphone permission.</small>
-              </span>
-              <input
-                type="checkbox"
-                checked={autoListen}
-                onChange={(e) => {
-                  setAutoListen(e.target.checked)
-                  localStorage.setItem('chalk-auto-listen', String(e.target.checked))
-                }}
-              />
-            </label>
+            <p className="field-note">
+              Tap the microphone beside your selection when you want to speak. Selecting notes never
+              starts recording.
+            </p>
             <label>
               Pause before sending
               <select
