@@ -10,6 +10,7 @@ import {
 } from 'tldraw'
 import {
   BookOpen,
+  Sigma,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -25,7 +26,11 @@ import {
   Check,
   FlaskConical,
 } from 'lucide-react'
+import { GoogleGenAI } from '@google/genai'
 import { AudioEngine } from './ai/audioEngine'
+import { insertDerivativeDemo, occupiedRects, retryWidgetIfNeeded } from './ai/canvasActions'
+import { readWidgetMessage, WIDGET_ERROR_MESSAGE } from './shapes/widgetSecurity'
+import { placeAttachment } from './notebook/placement'
 import { useWorlds } from './worlds/useWorlds'
 import { ExploreOverlay } from './worlds/ExploreOverlay'
 import { type AttachmentOpenDetail } from './notebook/AttachmentShape'
@@ -42,6 +47,7 @@ import type { DiagramSelection, WorldScene } from './worlds/contracts'
 import './notebook/notebook.css'
 
 const KEY = 'chalk_gemini_api_key'
+const MODEL = 'gemini-flash-latest'
 type VoiceState = 'idle' | 'processing' | 'speaking' | 'text' | 'error'
 export default function App() {
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -109,7 +115,7 @@ export default function App() {
   const worlds = useWorlds({
     editor,
     apiKey,
-    model: 'gemini-flash-latest',
+    model: MODEL,
     tutorStyle,
     audio: getAudio,
     session: () => null,
@@ -198,6 +204,29 @@ export default function App() {
       voice.current?.dismiss()
     }
   }, [])
+  const apiKeyRef = useRef(apiKey)
+  apiKeyRef.current = apiKey
+  // Widget iframes report runtime errors; Gemini repairs once, then a verified local widget takes over.
+  useEffect(() => {
+    if (!editor) return
+    const onWidgetMessage = (event: MessageEvent) => {
+      const message = readWidgetMessage(event, WIDGET_ERROR_MESSAGE)
+      if (!message) return
+      const key = apiKeyRef.current.trim()
+      const ai = key ? new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1beta' } }) : null
+      void retryWidgetIfNeeded(
+        editor,
+        ai,
+        MODEL,
+        message.shapeId,
+        String(message.data.error ?? 'Unknown widget error').slice(0, 400)
+      ).catch(() => {
+        /* retryWidgetIfNeeded already records failures on the card. */
+      })
+    }
+    window.addEventListener('message', onWidgetMessage)
+    return () => window.removeEventListener('message', onWidgetMessage)
+  }, [editor])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(''), 9000)
@@ -218,6 +247,25 @@ export default function App() {
     setExpanded(null)
     editor?.setCurrentPage(id)
     if (editor) fitPage(editor)
+  }
+  const derivativeDemo = () => {
+    setLibrary(false)
+    if (!editor) return
+    worlds.dismiss()
+    generation.current++
+    const size = { w: 520, h: 200 }
+    let spot = placeAttachment({ x: 48, y: 140, w: 0, h: 0 }, occupiedRects(editor), size)
+    if (!spot) {
+      // A full sheet gets a fresh page rather than writing over the student's notes.
+      const id = PageRecordType.createId()
+      editor.createPage({ id, name: 'Calculus demo' })
+      editor.setCurrentPage(id)
+      spot = { x: 80, y: 140, ...size }
+    }
+    insertDerivativeDemo(editor, spot)
+    fitPage(editor)
+    setWelcome(false)
+    setNotice('Derivative working added. Choose Explore, circle it, then tap Explain, or ask to visualise it.')
   }
   const sample = () => {
     if (!editor) return
@@ -342,6 +390,9 @@ export default function App() {
             <FlaskConical size={17} /> Add science sample pages
           </button>
           <small>Adds three editable pages. Your notes stay here.</small>
+          <button onClick={derivativeDemo}>
+            <Sigma size={17} /> Calculus derivative demo · local
+          </button>
           <button
             onClick={() => {
               worlds.reference(false)
