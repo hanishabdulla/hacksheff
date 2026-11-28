@@ -99,9 +99,9 @@ test('matches chain positions and rewrites references despite reordering and mis
   assert.equal(extended.objects[0].id, 'bob-1')
 })
 
-test('sends the crop, WAV, prompt, and prior context with a response schema', async t => {
+test('uses v1beta for Flash and sends the crop, WAV, prompt, and prior context with a response schema', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    assert.match(url, /gemini-flash-test:generateContent/)
+    assert.equal(new URL(url).pathname, '/v1beta/models/gemini-flash-test:generateContent')
     const body = JSON.parse(init.body as string)
     const [context, image, voice] = body.contents[0].parts
     assert.deepEqual(JSON.parse(context.text).previousScene, simple)

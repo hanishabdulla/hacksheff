@@ -70,7 +70,7 @@ npm run test:browser       # dev server must be running on port 5173
 
 Browser tests use installed macOS Chrome (or `CHROME_PATH`, or Playwright Chromium), real pointer input, real AudioWorklet capture of synthetic microphone audio, mocked Gemini and mocked TTS, and a mocked Pearce document. Screenshots go to ignored `app/artifacts/browser/`. The suite verifies editable pages, local persistence, Explore capture and cancellation, audio transport, aligned playback, static alpha previews, drag/pin, viewer transitions, live single-to-double updates, image upload, and tablet viewports.
 
-Real ElevenLabs requests through the development and production proxies returned MP3 audio and alignment; the production response also decoded and played in Chrome with synchronized captions. A live browser iframe loaded Pearce with title `PEARCE — Spatial 3D CAD`; the checked response had neither X-Frame-Options nor CSP framing restrictions. No real Gemini request or physical iPad test was performed. See [the notebook implementation report](docs/NOTEBOOK_REDESIGN.md).
+Real ElevenLabs requests through the development and production proxies returned MP3 audio and alignment; the production response also decoded and played in Chrome with synchronized captions. A live browser iframe loaded Pearce with title `PEARCE — Spatial 3D CAD`; the checked response had neither X-Frame-Options nor CSP framing restrictions. The subsequent Gemini API-version fix was verified with live explanation and simulation requests (HTTP 200) from the browser. Physical iPad testing has not been performed. See [the notebook implementation report](docs/NOTEBOOK_REDESIGN.md).
 
 ## Structure and limits
 

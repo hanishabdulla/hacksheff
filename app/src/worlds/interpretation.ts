@@ -238,7 +238,9 @@ export async function interpretDiagram({
 
   let responseText: string | undefined
   try {
-    const ai = new GoogleGenAI({ apiKey })
+    // Match ChalkSession: Flash aliases and structured multimodal output use v1beta.
+    // The SDK defaults to v1, where the same valid key/model can return 404.
+    const ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta' } })
     const response = await Promise.race([
       ai.models.generateContent({
         model,
