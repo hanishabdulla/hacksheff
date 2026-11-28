@@ -5,6 +5,27 @@ import type { GestureFrame, PartCallout, TrackedHand, TrackingSnapshot } from '.
  * Container-scoped minimal geometric HUD overlay for Chalk's integrated Pearce viewer.
  * Never renders video, face, or hand skeletons — only clean ink cursors & CAD callouts.
  */
+function traceRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w * 0.5, h * 0.5)
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, radius)
+    return
+  }
+  ctx.moveTo(x + radius, y)
+  ctx.arcTo(x + w, y, x + w, y + h, radius)
+  ctx.arcTo(x + w, y + h, x, y + h, radius)
+  ctx.arcTo(x, y + h, x, y, radius)
+  ctx.arcTo(x, y, x + w, y, radius)
+  ctx.closePath()
+}
+
 export class PearceHudRenderer {
   private canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
@@ -12,6 +33,7 @@ export class PearceHudRenderer {
   private dpr = 1
   private width = 1
   private height = 1
+  private hadContent = true
 
   constructor(canvas: HTMLCanvasElement, container: HTMLElement) {
     this.canvas = canvas
@@ -20,12 +42,24 @@ export class PearceHudRenderer {
     this.ctx = ctx
 
     const sync = () => {
-      const r = container.getBoundingClientRect()
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2)
-      this.width = Math.max(1, r.width)
-      this.height = Math.max(1, r.height)
+      const coarse =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(pointer: coarse)').matches
+      this.dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2)
+      const cw = container.clientWidth
+      const ch = container.clientHeight
+      if (cw > 0 && ch > 0) {
+        this.width = cw
+        this.height = ch
+      } else {
+        const r = container.getBoundingClientRect()
+        this.width = Math.max(1, r.width)
+        this.height = Math.max(1, r.height)
+      }
       this.canvas.width = Math.floor(this.width * this.dpr)
       this.canvas.height = Math.floor(this.height * this.dpr)
+      this.hadContent = true
     }
     sync()
     this.resizeObserver = new ResizeObserver(sync)
@@ -38,9 +72,24 @@ export class PearceHudRenderer {
     callout: PartCallout | null,
     isDarkTheme: boolean
   ): void {
+    const hasEdges =
+      snapshot.edges.left > 0.02 ||
+      snapshot.edges.right > 0.02 ||
+      snapshot.edges.top > 0.02 ||
+      snapshot.edges.bottom > 0.02
+    const hasContent =
+      hasEdges ||
+      Boolean(gesture.connector) ||
+      snapshot.hands.length > 0 ||
+      Boolean(gesture.dwell && gesture.dwell.progress > 0.04) ||
+      Boolean(callout)
+
+    if (!hasContent && !this.hadContent) return
     const ctx = this.ctx
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
     ctx.clearRect(0, 0, this.width, this.height)
+    this.hadContent = hasContent
+    if (!hasContent) return
 
     const fg = isDarkTheme ? '244, 246, 251' : '48, 52, 59'
     const accent = isDarkTheme ? '183, 199, 223' : '70, 86, 117'
@@ -112,7 +161,7 @@ export class PearceHudRenderer {
       ctx.strokeStyle = `rgba(${accent}, 0.45)`
       ctx.lineWidth = 1
       ctx.beginPath()
-      ctx.roundRect(mx - tw / 2 - padX, my - pillH / 2, tw + padX * 2, pillH, 999)
+      traceRoundRect(ctx, mx - tw / 2 - padX, my - pillH / 2, tw + padX * 2, pillH, 999)
       ctx.fill()
       ctx.stroke()
 
@@ -254,7 +303,7 @@ export class PearceHudRenderer {
     ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif'
     ctx.fillStyle = `rgba(${bg}, 0.88)`
     ctx.beginPath()
-    ctx.roundRect(textX - 6, kneeY - 21, 152, 19, 4)
+    traceRoundRect(ctx, textX - 6, kneeY - 21, 152, 19, 4)
     ctx.fill()
     ctx.fillStyle = `rgba(${fg}, 0.96)`
     ctx.textAlign = 'left'

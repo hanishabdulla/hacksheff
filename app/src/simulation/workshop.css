@@ -22,7 +22,6 @@
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   user-select: none;
   -webkit-user-select: none;
-  touch-action: none;
   overflow: hidden;
 }
 .notebook-app .workshop button,
@@ -120,7 +119,6 @@
   background: #101010;
   overflow: hidden;
   isolation: isolate;
-  touch-action: none;
 }
 .workshop-stage > div:first-child {
   position: absolute !important;
@@ -130,6 +128,7 @@
   display: block;
   outline: none;
   touch-action: none !important;
+  -webkit-touch-callout: none;
   cursor: grab;
 }
 .workshop-stage canvas:active {
@@ -311,6 +310,9 @@
   width: 268px;
   max-height: calc(100% - 108px);
   overflow: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   z-index: 12;
   background: #1a1a1af7;
   border: 1px solid #ffffff14;
@@ -731,13 +733,14 @@
     margin: 0 3px;
   }
 }
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .workshop-header-actions > button {
     height: 44px;
     min-width: 39px;
   }
   .workshop-playback {
     height: 48px;
+    bottom: max(23px, var(--sab));
   }
   .workshop-playback button {
     width: 38px;
@@ -754,11 +757,8 @@
   .workshop-interaction-hint {
     display: none;
   }
-  .workshop-playback {
-    bottom: 23px;
-  }
   .workshop-view-controls {
-    bottom: 28px;
+    bottom: max(28px, var(--sab));
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -16,7 +16,7 @@ export interface CacheRequestInfo {
 /** Vite dev-server internals: never cached so HMR and source transforms always hit the server. */
 export const DEV_PATH_PREFIXES = ['/@vite/', '/@fs/', '/@id/', '/@react-refresh', '/src/', '/node_modules/', '/__vite']
 /** Static, versioned or bundled content served cache-first. */
-export const STATIC_PATH_PREFIXES = ['/assets/', '/models/', '/mediapipe/', '/occt/', '/icons/']
+export const STATIC_PATH_PREFIXES = ['/assets/', '/models/', '/mediapipe/', '/occt/', '/icons/', '/fonts/']
 export const SHELL_PATHS = ['/', '/index.html', '/manifest.webmanifest']
 
 export function cachePolicy({ method, url, origin, mode }: CacheRequestInfo): CachePolicy {

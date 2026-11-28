@@ -212,8 +212,13 @@ export async function addAttachment(
     try {
       const { synthesizeDiagramFromDataUrl, renderObjectToTransparentPng } =
         await import('../pearce/load')
+      const { disposeObjectTree } = await import('../simulation/offscreen-renderer')
       const synth = await synthesizeDiagramFromDataUrl(sourceCropDataUrl, 'Selected model')
-      preview = renderObjectToTransparentPng(synth.group)
+      try {
+        preview = renderObjectToTransparentPng(synth.group)
+      } finally {
+        disposeObjectTree(synth.group)
+      }
     } catch {
       // Preserve the cropped sketch if local conversion is unavailable.
     }
@@ -294,11 +299,16 @@ export async function addCadCatalogAttachment(
 ) {
   const { MODEL_CATALOG, loadModelFromUrl, renderObjectToTransparentPng } =
     await import('../pearce/load')
+  const { disposeObjectTree } = await import('../simulation/offscreen-renderer')
   const item = MODEL_CATALOG.find((m) => m.id === catalogId) ?? MODEL_CATALOG[0]
   let preview = ''
   try {
     const res = await loadModelFromUrl(item.url, item.name)
-    preview = renderObjectToTransparentPng(res.root)
+    try {
+      preview = renderObjectToTransparentPng(res.root)
+    } finally {
+      disposeObjectTree(res.root)
+    }
   } catch {
     /* Preview optional if WebGL is unavailable */
   }

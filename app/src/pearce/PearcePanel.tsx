@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  AlertTriangle,
   Camera,
   ExternalLink,
   Eye,
@@ -97,6 +98,14 @@ function isImageFile(file: File): boolean {
   return /\.(jpe?g|png|webp|svg|bmp)$/i.test(file.name) || file.type.startsWith('image/')
 }
 
+function isAppleTouchDevice(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  )
+}
+
 export function PearcePanel({
   title,
   initialPreview,
@@ -134,8 +143,19 @@ export function PearcePanel({
   const [modelFormat, setModelFormat] = useState<ModelFormat>('2D→3D')
   const [modelMeta, setModelMeta] = useState('')
   const [loadingText, setLoadingText] = useState('Preparing local 3D workspace…')
+  const [stageError, setStageError] = useState('')
+  const [contextLost, setContextLost] = useState(false)
+  const [sectionNorm, setSectionNorm] = useState(0.48)
   const [selectedCatalogId, setSelectedCatalogId] = useState<string>('')
   const [draggingFile, setDraggingFile] = useState(false)
+  const lastUiSyncValuesRef = useRef({
+    handsCount: 0,
+    activeAction: 'idle' as ActiveAction,
+    statusLine: '',
+  })
+  const sourcePreviewRef = useRef<string | null>(
+    initialPreview?.startsWith('data:image/') ? initialPreview : null
+  )
 
   // Drawers
   const [partsOpen, setPartsOpen] = useState(false)
@@ -188,7 +208,11 @@ export function PearcePanel({
   )
 
   const loadCatalogById = useCallback(
-    async (catalogId: string, preservePreset?: SpatialWidgetPreset | null): Promise<boolean> => {
+    async (
+      catalogId: string,
+      preservePreset?: SpatialWidgetPreset | null,
+      persist = true
+    ): Promise<boolean> => {
       const item = MODEL_CATALOG.find((m) => m.id === catalogId) ?? MODEL_CATALOG[0]
       const seq = ++loadSeqRef.current
       tutorAbortRef.current?.abort()
@@ -203,22 +227,24 @@ export function PearcePanel({
         const res = await loadModelFromUrl(item.url, item.name)
         if (seq !== loadSeqRef.current) return false
         applyLoadedModel(res, item.credit)
-        savedAssetsRef.current = [
-          {
-            version: 1,
-            kind: 'catalog',
-            destination: 'new',
-            catalogId: item.id,
-            ...(preservePreset ? { spatialPreset: preservePreset } : {}),
-            assets: [],
+        if (persist) {
+          savedAssetsRef.current = [
+            {
+              version: 1,
+              kind: 'catalog',
+              destination: 'new',
+              catalogId: item.id,
+              ...(preservePreset ? { spatialPreset: preservePreset } : {}),
+              assets: [],
+              status: 'ready',
+            },
+          ]
+          onUpdateAttachment?.({
+            title: item.name,
+            assets: savedAssetsRef.current,
             status: 'ready',
-          },
-        ]
-        onUpdateAttachment?.({
-          title: item.name,
-          assets: savedAssetsRef.current,
-          status: 'ready',
-        })
+          })
+        }
         setLoadingText('')
         return true
       } catch (err) {
@@ -258,12 +284,27 @@ export function PearcePanel({
     const video = videoRef.current
     if (!stage || !hudCanvas || !video) return
 
-    const viewer = new PearceStageViewer(stage)
-    const hud = new PearceHudRenderer(hudCanvas, stage)
-    const tracker = new HandTracker(video)
+    let viewer: PearceStageViewer
+    let hud: PearceHudRenderer
+    let tracker: HandTracker
+    try {
+      viewer = new PearceStageViewer(stage)
+      hud = new PearceHudRenderer(hudCanvas, stage)
+      tracker = new HandTracker(video)
+    } catch (err) {
+      setLoadingText('')
+      setStageError(
+        err instanceof Error
+          ? err.message
+          : 'WebGL is temporarily unavailable on this device. Close other tabs or retry.'
+      )
+      return
+    }
     viewerRef.current = viewer
     hudRef.current = hud
     trackerRef.current = tracker
+    viewer.setOnContextLost((lost) => setContextLost(lost))
+    viewer.setOnPartSelected((partId) => setSelectedPartId(partId))
 
     let rafId = 0
     let prev = performance.now()
@@ -306,8 +347,15 @@ export function PearcePanel({
 
       if (now - lastUiSync > 90) {
         lastUiSync = now
-        setHandsCount(snap.activeCount)
-        setActiveAction(g.action)
+        const last = lastUiSyncValuesRef.current
+        if (last.handsCount !== snap.activeCount) {
+          last.handsCount = snap.activeCount
+          setHandsCount(snap.activeCount)
+        }
+        if (last.activeAction !== g.action) {
+          last.activeAction = g.action
+          setActiveAction(g.action)
+        }
         if (callout) {
           hoverKeepUntilRef.current = now + 2200
           setHoveredPartSummary((prev) =>
@@ -318,17 +366,22 @@ export function PearcePanel({
         } else if (!dockHoveringRef.current && now > hoverKeepUntilRef.current) {
           setHoveredPartSummary((prev) => (prev ? null : prev))
         }
+        let nextStatus: string
         if (viewer.currentInteractionMode === 'SECTION') {
           const val = viewer.sectionOffsetMm.toFixed(1)
           const sign = viewer.sectionOffsetMm >= 0 ? '+' : ''
           const unit = viewer.usesRealUnits ? 'mm' : 'u'
-          setStatusLine(`Section · Y ${sign}${val} ${unit}`)
+          nextStatus = `Section · Y ${sign}${val} ${unit}`
         } else if (callout) {
-          setStatusLine(`Inspect · ${callout.name} (${callout.dimensions})`)
+          nextStatus = `Inspect · ${callout.name} (${callout.dimensions})`
         } else if (viewer.explodeFactor > 0.02 && g.action === 'idle') {
-          setStatusLine(`Exploded ${Math.round(viewer.explodeFactor * 100)}%`)
+          nextStatus = `Exploded ${Math.round(viewer.explodeFactor * 100)}%`
         } else {
-          setStatusLine(actionLabel(g.action, viewer.currentInteractionMode))
+          nextStatus = actionLabel(g.action, viewer.currentInteractionMode)
+        }
+        if (last.statusLine !== nextStatus) {
+          last.statusLine = nextStatus
+          setStatusLine(nextStatus)
         }
       }
     }
@@ -465,10 +518,17 @@ export function PearcePanel({
           }
         }
 
-        const loadedFallback = await loadCatalogById(MODEL_CATALOG[0].id, initialPreset)
+        // Never overwrite the attachment's own saved data with the fallback catalog model.
+        const loadedFallback = await loadCatalogById(MODEL_CATALOG[0].id, initialPreset, false)
         if (loadedFallback && !disposed) applySpatialPreset()
-      } catch {
+      } catch (err) {
         setLoadingText('')
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Could not convert this drawing to 3D. Open 2D→3D to adjust Threshold or choose a CAD model.'
+        setDiagramError(msg)
+        setStatusLine(msg)
       }
     })()
 
@@ -524,6 +584,9 @@ export function PearcePanel({
   const handleInteractionMode = (mode: InteractionMode) => {
     setInteractionMode(mode)
     viewerRef.current?.setInteractionMode(mode)
+    if (mode === 'SECTION' && viewerRef.current) {
+      setSectionNorm(viewerRef.current.getSectionNormalized())
+    }
     sfxRef.current?.modeSwitch()
   }
 
@@ -612,7 +675,37 @@ export function PearcePanel({
     const v = viewerRef.current
     if (!v || !onUpdateAttachment) return
     const png = v.captureTransparentSnapshot()
-    onUpdateAttachment({ preview: png, title: modelTitle, status: 'ready' })
+    // Preserve any source 2D diagram image in savedAssets before replacing the card preview
+    // with the rendered 3D snapshot so reopening does not re-trace the 3D render as a 2D drawing.
+    const hasSavedSource = savedAssetsRef.current.some(
+      (entry) => Boolean(entry.catalogId) || (entry.assets && entry.assets.length > 0)
+    )
+    if (!hasSavedSource && sourcePreviewRef.current && modelFormat === '2D→3D') {
+      savedAssetsRef.current = [
+        {
+          version: 1,
+          kind: 'diagram2d',
+          destination: 'new',
+          diagramParams: { ...diagramParams },
+          assets: [
+            {
+              name: modelTitle || 'Notebook diagram',
+              mimeType: 'image/png',
+              dataUrl: sourcePreviewRef.current,
+            },
+          ],
+          status: 'ready',
+        },
+      ]
+      onUpdateAttachment({
+        preview: png,
+        title: modelTitle,
+        assets: savedAssetsRef.current,
+        status: 'ready',
+      })
+    } else {
+      onUpdateAttachment({ preview: png, title: modelTitle, status: 'ready' })
+    }
     setSavedFeedback(true)
     setTimeout(() => setSavedFeedback(false), 1600)
   }
@@ -678,15 +771,16 @@ export function PearcePanel({
 
       {/* Top Chalk-styled header */}
       <header className="pearce-header">
-        <div className="pearce-head-left">
-          <span className="pearce-format-pill">{modelFormat}</span>
-          <span className="pearce-title" title={modelTitle}>
-            {modelTitle}
-          </span>
-          {modelMeta && <span className="pearce-meta">{modelMeta}</span>}
-        </div>
+        <div className="pearce-header-scroll">
+          <div className="pearce-head-left">
+            <span className="pearce-format-pill">{modelFormat}</span>
+            <span className="pearce-title" title={modelTitle}>
+              {modelTitle}
+            </span>
+            {modelMeta && <span className="pearce-meta">{modelMeta}</span>}
+          </div>
 
-        <div className="pearce-head-right">
+          <div className="pearce-head-right">
           <div className="pearce-segmented" role="group" aria-label="3D display style">
             {(
               [
@@ -737,7 +831,13 @@ export function PearcePanel({
                 setDiagramSource(sample)
                 setDiagramParams({ ...DEFAULT_DIAGRAM_PARAMS, mode: 'extrude' })
               }
-              setDiagramOpen((v) => !v)
+              setDiagramOpen((v) => {
+                const next = !v
+                if (next && typeof window !== 'undefined' && window.innerWidth < 960) {
+                  setPartsOpen(false)
+                }
+                return next
+              })
             }}
             title="Convert 2D JPG/PNG CAD diagram to 3D piece & add to assembly"
           >
@@ -750,7 +850,13 @@ export function PearcePanel({
             className={`pearce-btn ${partsOpen ? 'active' : ''}`}
             onClick={() => {
               refreshParts()
-              setPartsOpen((v) => !v)
+              setPartsOpen((v) => {
+                const next = !v
+                if (next && typeof window !== 'undefined' && window.innerWidth < 960) {
+                  setDiagramOpen(false)
+                }
+                return next
+              })
             }}
             title="Assembly parts tree"
           >
@@ -788,17 +894,18 @@ export function PearcePanel({
           >
             Open Pearce <ExternalLink size={13} />
           </a>
-
-          <button
-            type="button"
-            className="pearce-btn icon-only"
-            onClick={onClose}
-            aria-label="Close viewer"
-            title="Close viewer"
-          >
-            <X size={17} />
-          </button>
+          </div>
         </div>
+
+        <button
+          type="button"
+          className="pearce-btn icon-only pearce-close-btn"
+          onClick={onClose}
+          aria-label="Close viewer"
+          title="Close viewer"
+        >
+          <X size={17} />
+        </button>
       </header>
 
       {/* Main 3D Stage */}
@@ -828,10 +935,48 @@ export function PearcePanel({
           </select>
         </div>
 
-        {loadingText && (
+        {loadingText && !stageError && (
           <div className="pearce-loading-scrim" aria-live="polite">
             <LoaderCircle size={22} className="spin" />
             <span>{loadingText}</span>
+          </div>
+        )}
+
+        {(stageError || contextLost) && (
+          <div className="pearce-error-scrim" role="alert">
+            <AlertTriangle size={24} />
+            <strong>
+              {contextLost ? '3D graphics paused' : 'Could not start the 3D viewport'}
+            </strong>
+            <p>
+              {contextLost
+                ? 'Your browser temporarily paused WebGL to free memory. Close and reopen, or wait a moment for it to resume.'
+                : stageError}
+            </p>
+            <button type="button" className="pearce-primary-cta" onClick={onClose}>
+              Return to notebook
+            </button>
+          </div>
+        )}
+
+        {interactionMode === 'SECTION' && !stageError && (
+          <div className="pearce-section-slider" role="group" aria-label="Cross-section height">
+            <Scissors size={13} />
+            <label htmlFor="pearce-section-range">Slice</label>
+            <input
+              id="pearce-section-range"
+              type="range"
+              min={0.05}
+              max={0.95}
+              step={0.005}
+              value={sectionNorm}
+              aria-label="Section cut height"
+              onChange={(e) => {
+                const next = Number(e.target.value)
+                setSectionNorm(next)
+                viewerRef.current?.setSectionNormalized(next)
+              }}
+            />
           </div>
         )}
 
@@ -1295,7 +1440,11 @@ export function PearcePanel({
         type="file"
         hidden
         multiple
-        accept=".step,.stp,.iges,.igs,.brep,.brp,.glb,.gltf,.stl,.obj,.jpg,.jpeg,.png,.webp,.svg"
+        accept={
+          isAppleTouchDevice()
+            ? undefined
+            : '.step,.stp,.iges,.igs,.brep,.brp,.glb,.gltf,.stl,.obj,.jpg,.jpeg,.png,.webp,.svg'
+        }
         onChange={(e) => {
           if (e.target.files?.length) void handleIncomingFiles(e.target.files)
           e.target.value = ''

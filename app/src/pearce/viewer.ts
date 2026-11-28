@@ -19,6 +19,23 @@ const HISTORY_MS = 180
 const ROTATE_GAIN = 4.6
 const SPEED_BOOST = 0.45
 
+function preferredDpr(): number {
+  const raw = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+  const coarse =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches
+  return Math.min(raw, coarse ? 1.5 : 2)
+}
+
+function measureLayoutSize(el: HTMLElement): { width: number; height: number } {
+  const w = el.clientWidth
+  const h = el.clientHeight
+  if (w > 0 && h > 0) return { width: w, height: h }
+  const rect = el.getBoundingClientRect()
+  return { width: Math.max(1, rect.width), height: Math.max(1, rect.height) }
+}
+
 const THEME_BG: Record<RenderMode, number> = {
   paper: 0xf6f4ee,
   machined: 0xedeae3,
@@ -70,7 +87,9 @@ export class PearceStageViewer {
   private mouseDragging = false
   private mousePanning = false
   private mouseGrabbingPart = false
-  private lastMouse: Vec2 = { x: 0, y: 0 }
+  private contextLost = false
+  private onContextLostCb: ((lost: boolean) => void) | null = null
+  private onPartSelectedCb: ((partId: number | null) => void) | null = null
   private width = 640
   private height = 480
 
@@ -78,6 +97,7 @@ export class PearceStageViewer {
   private readonly tmpVecB = new THREE.Vector3()
   private readonly tmpQuat = new THREE.Quaternion()
   private cleanupPointers: () => void = () => {}
+  private cleanupContextListeners: () => void = () => {}
 
   constructor(container: HTMLElement) {
     this.container = container
@@ -86,9 +106,11 @@ export class PearceStageViewer {
     container.prepend(canvas)
     this.canvas = canvas
 
-    const rect = container.getBoundingClientRect()
-    this.width = Math.max(1, rect.width)
-    this.height = Math.max(1, rect.height)
+    // Use layout dimensions (clientWidth/Height) rather than getBoundingClientRect() so
+    // an opening CSS scale transform on the modal never locks the WebGL buffer to thumbnail size.
+    const measured = measureLayoutSize(container)
+    this.width = measured.width
+    this.height = measured.height
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -96,7 +118,7 @@ export class PearceStageViewer {
       alpha: true,
       powerPreference: 'high-performance',
     })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.renderer.setPixelRatio(preferredDpr())
     this.renderer.setSize(this.width, this.height, false)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.NeutralToneMapping
@@ -111,9 +133,35 @@ export class PearceStageViewer {
     this.camera.lookAt(0, 0, 0)
 
     this.pmrem = new THREE.PMREMGenerator(this.renderer)
-    this.envTex = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    this.envTex = this.buildEnvironmentTexture()
     this.scene.environment = this.envTex
     this.scene.environmentIntensity = 0.68
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault()
+      this.contextLost = true
+      this.onContextLostCb?.(true)
+    }
+    const onContextRestored = () => {
+      this.contextLost = false
+      try {
+        this.envTex.dispose()
+        this.pmrem.dispose()
+        this.pmrem = new THREE.PMREMGenerator(this.renderer)
+        this.envTex = this.buildEnvironmentTexture()
+        this.scene.environment = this.envTex
+        this.handleResize()
+      } catch {
+        /* ignore transient rebuild errors */
+      }
+      this.onContextLostCb?.(false)
+    }
+    canvas.addEventListener('webglcontextlost', onContextLost, false)
+    canvas.addEventListener('webglcontextrestored', onContextRestored, false)
+    this.cleanupContextListeners = () => {
+      canvas.removeEventListener('webglcontextlost', onContextLost, false)
+      canvas.removeEventListener('webglcontextrestored', onContextRestored, false)
+    }
 
     const hemi = new THREE.HemisphereLight(0xfffdf8, 0xb8c0cc, 1.1)
     this.scene.add(hemi)
@@ -146,6 +194,32 @@ export class PearceStageViewer {
     this.cleanupPointers = this.bindPointerFallback()
     this.resizeObserver = new ResizeObserver(() => this.handleResize())
     this.resizeObserver.observe(container)
+  }
+
+  private buildEnvironmentTexture(): THREE.Texture {
+    const roomEnv = new RoomEnvironment()
+    try {
+      return this.pmrem.fromScene(roomEnv, 0.04).texture
+    } finally {
+      roomEnv.dispose()
+    }
+  }
+
+  setOnContextLost(cb: ((lost: boolean) => void) | null): void {
+    this.onContextLostCb = cb
+  }
+
+  setOnPartSelected(cb: ((partId: number | null) => void) | null): void {
+    this.onPartSelectedCb = cb
+  }
+
+  getSectionNormalized(): number {
+    return Math.max(0, Math.min(1, 0.5 - this.section.offset / 2.25))
+  }
+
+  setSectionNormalized(normY: number): void {
+    this.lastInteractMs = performance.now()
+    this.section.setNormalizedHeight(normY)
   }
 
   get currentRenderMode(): RenderMode {
@@ -679,6 +753,7 @@ export class PearceStageViewer {
   }
 
   render(nowMs: number, dt: number, activeHands: number): void {
+    if (this.contextLost) return
     if (this.inertiaVel > 0.002 && !this.mouseDragging && !this.resetting) {
       this.tmpQuat.setFromAxisAngle(this.inertiaAxis, this.inertiaVel * dt)
       this.targetQuat.premultiply(this.tmpQuat).normalize()
@@ -715,6 +790,20 @@ export class PearceStageViewer {
   }
 
   private bindPointerFallback(): () => void {
+    type ActivePointer = {
+      x: number
+      y: number
+      startX: number
+      startY: number
+      clientX: number
+      clientY: number
+      type: string
+    }
+    const activePointers = new Map<number, ActivePointer>()
+    let gestureMode: 'none' | 'orbit' | 'pan' | 'grab' | 'pinch' | 'pending-inspect' = 'none'
+    let pinchPrev: { dist: number; midX: number; midY: number } | null = null
+    let pendingPart: AssemblyPart | null = null
+
     const toNorm = (e: PointerEvent): Vec2 => {
       const r = this.canvas.getBoundingClientRect()
       return {
@@ -723,70 +812,20 @@ export class PearceStageViewer {
       }
     }
 
-    const onDown = (e: PointerEvent) => {
-      this.canvas.setPointerCapture(e.pointerId)
-      this.lastInteractMs = performance.now()
-      this.resetting = false
-      this.inertiaVel = 0
-      const pt = toNorm(e)
-      this.lastMouse = pt
-
-      if (this.interactionMode === 'INSPECT' && e.button === 0 && !e.shiftKey) {
-        this.pickPartAt(pt.x, pt.y)
-        if (this.hoveredPart) {
-          this.grabbedPart = this.hoveredPart
-          this.mouseGrabbingPart = true
-          this.refreshMaterialHighlights()
-          return
-        }
-      }
-
-      this.mouseDragging = true
-      this.mousePanning = e.button === 2 || e.shiftKey
-    }
-
-    const onMove = (e: PointerEvent) => {
-      const pt = toNorm(e)
-      const dx = pt.x - this.lastMouse.x
-      const dy = pt.y - this.lastMouse.y
-      this.lastMouse = pt
-
-      if (this.mouseGrabbingPart && this.grabbedPart) {
-        this.lastInteractMs = performance.now()
-        this.dragPartByScreenDelta(this.grabbedPart, dx, dy)
-        return
-      }
-
-      if (this.mouseDragging) {
-        this.lastInteractMs = performance.now()
-        if (this.mousePanning) {
-          const right = this.tmpVecA.set(1, 0, 0).applyQuaternion(this.camera.quaternion)
-          const up = this.tmpVecB.set(0, 1, 0).applyQuaternion(this.camera.quaternion)
-          this.targetPos.addScaledVector(right, dx * 2.6)
-          this.targetPos.addScaledVector(up, -dy * 2.6)
-        } else {
-          const dist = Math.hypot(dx, dy)
-          if (dist > 1e-5) {
-            const axis = this.tmpVecA
-              .set(dy, dx, 0)
-              .normalize()
-              .applyQuaternion(this.camera.quaternion)
-            this.tmpQuat.setFromAxisAngle(axis, dist * 4.2)
-            this.targetQuat.premultiply(this.tmpQuat).normalize()
-            this.pivot.quaternion.copy(this.targetQuat)
-          }
-        }
-        return
-      }
-
-      if (this.interactionMode === 'INSPECT') {
-        this.pickPartAt(pt.x, pt.y)
-      } else if (this.interactionMode === 'SECTION' && e.altKey) {
-        this.section.setNormalizedHeight(pt.y)
+    const releaseCaptureSafe = (id: number) => {
+      try {
+        if (this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id)
+      } catch {
+        /* ignore capture errors on WebKit */
       }
     }
 
-    const onUp = () => {
+    const resetAllPointers = () => {
+      for (const id of activePointers.keys()) releaseCaptureSafe(id)
+      activePointers.clear()
+      gestureMode = 'none'
+      pinchPrev = null
+      pendingPart = null
       this.mouseDragging = false
       this.mousePanning = false
       if (this.mouseGrabbingPart) {
@@ -796,7 +835,224 @@ export class PearceStageViewer {
       }
     }
 
+    const startPinch = () => {
+      const pts = [...activePointers.values()]
+      if (pts.length < 2) return
+      if (this.mouseGrabbingPart) {
+        this.mouseGrabbingPart = false
+        this.grabbedPart = null
+        this.refreshMaterialHighlights()
+      }
+      pendingPart = null
+      gestureMode = 'pinch'
+      this.mouseDragging = true
+      this.mousePanning = false
+      pinchPrev = {
+        dist: Math.max(1, Math.hypot(pts[0].clientX - pts[1].clientX, pts[0].clientY - pts[1].clientY)),
+        midX: (pts[0].x + pts[1].x) * 0.5,
+        midY: (pts[0].y + pts[1].y) * 0.5,
+      }
+    }
+
+    const onDown = (e: PointerEvent) => {
+      // Ignore secondary mouse buttons other than right-click pan.
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return
+      // Palm rejection: ignore touch events while Apple Pencil is actively manipulating the model.
+      if (
+        e.pointerType === 'touch' &&
+        [...activePointers.values()].some((p) => p.type === 'pen')
+      ) {
+        return
+      }
+
+      try {
+        this.canvas.setPointerCapture(e.pointerId)
+      } catch {
+        /* ignore synthetic or WebKit pointer capture errors */
+      }
+      this.lastInteractMs = performance.now()
+      this.resetting = false
+      this.inertiaVel = 0
+
+      const pt = toNorm(e)
+      activePointers.set(e.pointerId, {
+        x: pt.x,
+        y: pt.y,
+        startX: e.clientX,
+        startY: e.clientY,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        type: e.pointerType,
+      })
+
+      if (activePointers.size >= 2) {
+        startPinch()
+        return
+      }
+
+      if (this.interactionMode === 'INSPECT' && e.button === 0 && !e.shiftKey) {
+        this.pickPartAt(pt.x, pt.y)
+        if (this.hoveredPart) {
+          if (e.pointerType === 'touch') {
+            // On iPad touch: tap selects/pins a part; dragging an already-pinned part pulls it,
+            // while dragging an unpinned part orbits so the user is never trapped on full-screen models.
+            pendingPart = this.hoveredPart
+            gestureMode = 'pending-inspect'
+            this.mouseDragging = true
+            this.mousePanning = false
+            return
+          }
+          pendingPart = this.hoveredPart
+          this.grabbedPart = this.hoveredPart
+          this.mouseGrabbingPart = true
+          gestureMode = 'grab'
+          this.refreshMaterialHighlights()
+          return
+        }
+      }
+
+      this.mouseDragging = true
+      this.mousePanning = e.button === 2 || e.shiftKey
+      gestureMode = this.mousePanning ? 'pan' : 'orbit'
+    }
+
+    const onMove = (e: PointerEvent) => {
+      const pt = toNorm(e)
+      const tracked = activePointers.get(e.pointerId)
+      if (!tracked) {
+        if (this.interactionMode === 'INSPECT' && e.pointerType !== 'touch') {
+          this.pickPartAt(pt.x, pt.y)
+        } else if (this.interactionMode === 'SECTION' && e.altKey) {
+          this.section.setNormalizedHeight(pt.y)
+        }
+        return
+      }
+
+      const dx = pt.x - tracked.x
+      const dy = pt.y - tracked.y
+      tracked.x = pt.x
+      tracked.y = pt.y
+      tracked.clientX = e.clientX
+      tracked.clientY = e.clientY
+      this.lastInteractMs = performance.now()
+
+      if (gestureMode === 'pinch' && activePointers.size >= 2 && pinchPrev) {
+        const pts = [...activePointers.values()]
+        const dist = Math.max(
+          1,
+          Math.hypot(pts[0].clientX - pts[1].clientX, pts[0].clientY - pts[1].clientY)
+        )
+        const midX = (pts[0].x + pts[1].x) * 0.5
+        const midY = (pts[0].y + pts[1].y) * 0.5
+
+        const scaleRatio = dist / pinchPrev.dist
+        if (Number.isFinite(scaleRatio) && scaleRatio > 0.25 && scaleRatio < 4) {
+          const nextLog = this.targetScaleLog + Math.log(scaleRatio)
+          this.targetScaleLog = Math.max(
+            Math.log(MIN_SCALE),
+            Math.min(Math.log(MAX_SCALE), nextLog)
+          )
+        }
+
+        const panDx = midX - pinchPrev.midX
+        const panDy = midY - pinchPrev.midY
+        const right = this.tmpVecA.set(1, 0, 0).applyQuaternion(this.camera.quaternion)
+        const up = this.tmpVecB.set(0, 1, 0).applyQuaternion(this.camera.quaternion)
+        this.targetPos.addScaledVector(right, panDx * 2.6)
+        this.targetPos.addScaledVector(up, -panDy * 2.6)
+        this.targetPos.x = Math.max(-1.8, Math.min(1.8, this.targetPos.x))
+        this.targetPos.y = Math.max(-1.2, Math.min(1.2, this.targetPos.y))
+
+        pinchPrev = { dist, midX, midY }
+        return
+      }
+
+      if (gestureMode === 'pending-inspect' && pendingPart) {
+        const movedPx = Math.hypot(e.clientX - tracked.startX, e.clientY - tracked.startY)
+        if (movedPx < 10) return
+        if (this.pinnedPartId === pendingPart.id) {
+          this.grabbedPart = pendingPart
+          this.mouseGrabbingPart = true
+          gestureMode = 'grab'
+          this.refreshMaterialHighlights()
+        } else {
+          pendingPart = null
+          gestureMode = 'orbit'
+        }
+      }
+
+      if (gestureMode === 'grab' && this.mouseGrabbingPart && this.grabbedPart) {
+        this.dragPartByScreenDelta(this.grabbedPart, dx, dy)
+        return
+      }
+
+      if (gestureMode === 'pan') {
+        const right = this.tmpVecA.set(1, 0, 0).applyQuaternion(this.camera.quaternion)
+        const up = this.tmpVecB.set(0, 1, 0).applyQuaternion(this.camera.quaternion)
+        this.targetPos.addScaledVector(right, dx * 2.6)
+        this.targetPos.addScaledVector(up, -dy * 2.6)
+        this.targetPos.x = Math.max(-1.8, Math.min(1.8, this.targetPos.x))
+        this.targetPos.y = Math.max(-1.2, Math.min(1.2, this.targetPos.y))
+        return
+      }
+
+      if (gestureMode === 'orbit') {
+        const dist = Math.hypot(dx, dy)
+        if (dist > 1e-5) {
+          const axis = this.tmpVecA
+            .set(dy, dx, 0)
+            .normalize()
+            .applyQuaternion(this.camera.quaternion)
+          this.tmpQuat.setFromAxisAngle(axis, dist * 4.2)
+          this.targetQuat.premultiply(this.tmpQuat).normalize()
+          this.pivot.quaternion.copy(this.targetQuat)
+        }
+      }
+    }
+
+    const onUp = (e: PointerEvent) => {
+      const tracked = activePointers.get(e.pointerId)
+      releaseCaptureSafe(e.pointerId)
+      if (!tracked) return
+      activePointers.delete(e.pointerId)
+
+      const movedPx = Math.hypot(e.clientX - tracked.startX, e.clientY - tracked.startY)
+      if (
+        e.type === 'pointerup' &&
+        (gestureMode === 'pending-inspect' || gestureMode === 'grab') &&
+        pendingPart &&
+        movedPx < 10
+      ) {
+        const nextId = this.pinnedPartId === pendingPart.id ? null : pendingPart.id
+        this.setPinnedPart(nextId)
+        this.onPartSelectedCb?.(nextId)
+      }
+
+      if (activePointers.size >= 2) {
+        startPinch()
+        return
+      }
+
+      if (activePointers.size === 1) {
+        // Rebase after lifting one finger from a pinch without jumping into an unintended drag.
+        gestureMode = 'none'
+        pinchPrev = null
+        pendingPart = null
+        this.mouseDragging = false
+        this.mousePanning = false
+        if (this.mouseGrabbingPart) {
+          this.mouseGrabbingPart = false
+          this.grabbedPart = null
+          this.refreshMaterialHighlights()
+        }
+        return
+      }
+
+      resetAllPointers()
+    }
+
     const onCtx = (e: Event) => e.preventDefault()
+    const onGesture = (e: Event) => e.preventDefault()
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
@@ -817,30 +1073,41 @@ export class PearceStageViewer {
     this.canvas.addEventListener('pointermove', onMove)
     this.canvas.addEventListener('pointerup', onUp)
     this.canvas.addEventListener('pointercancel', onUp)
+    this.canvas.addEventListener('lostpointercapture', onUp)
     this.canvas.addEventListener('contextmenu', onCtx)
+    this.canvas.addEventListener('gesturestart', onGesture, { passive: false })
+    this.canvas.addEventListener('gesturechange', onGesture, { passive: false })
     this.canvas.addEventListener('wheel', onWheel, { passive: false })
+    window.addEventListener('blur', resetAllPointers)
 
     return () => {
+      resetAllPointers()
       this.canvas.removeEventListener('pointerdown', onDown)
       this.canvas.removeEventListener('pointermove', onMove)
       this.canvas.removeEventListener('pointerup', onUp)
       this.canvas.removeEventListener('pointercancel', onUp)
+      this.canvas.removeEventListener('lostpointercapture', onUp)
       this.canvas.removeEventListener('contextmenu', onCtx)
+      this.canvas.removeEventListener('gesturestart', onGesture)
+      this.canvas.removeEventListener('gesturechange', onGesture)
       this.canvas.removeEventListener('wheel', onWheel)
+      window.removeEventListener('blur', resetAllPointers)
     }
   }
 
   private handleResize(): void {
-    const r = this.container.getBoundingClientRect()
-    this.width = Math.max(1, r.width)
-    this.height = Math.max(1, r.height)
+    const measured = measureLayoutSize(this.container)
+    this.width = measured.width
+    this.height = measured.height
     this.camera.aspect = this.width / this.height
     this.camera.updateProjectionMatrix()
+    this.renderer.setPixelRatio(preferredDpr())
     this.renderer.setSize(this.width, this.height, false)
   }
 
   dispose(): void {
     this.cleanupPointers()
+    this.cleanupContextListeners()
     this.resizeObserver.disconnect()
     this.materials.disposeRecords(this.styledRecords)
     this.materials.dispose()

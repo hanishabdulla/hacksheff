@@ -89,8 +89,13 @@ export function Upload({
         const { synthesizeDiagramFromDataUrl, renderObjectToTransparentPng } = await import(
           '../pearce/load'
         )
+        const { disposeObjectTree } = await import('../simulation/offscreen-renderer')
         const synth = await synthesizeDiagramFromDataUrl(image.dataUrl, cleanName)
-        preview3d = renderObjectToTransparentPng(synth.group)
+        try {
+          preview3d = renderObjectToTransparentPng(synth.group)
+        } finally {
+          disposeObjectTree(synth.group)
+        }
         synthNote =
           synth.recommendedMode === 'revolve'
             ? 'Revolved 360° in 3D'

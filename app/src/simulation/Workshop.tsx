@@ -148,7 +148,10 @@ export function Workshop({
     revision: 0,
   });
   const [ready, setReady] = useState(false),
+    [contextLost, setContextLost] = useState(false),
     [error, setError] = useState("");
+  const contextCleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => contextCleanup.current?.(), []);
   const [measurements, setMeasurements] = useState<SimulationSnapshot>(() =>
     runtime.snapshot(),
   );
@@ -285,6 +288,7 @@ export function Workshop({
             orthographic
             shadows
             dpr={[1, 1.5]}
+            resize={{ offsetSize: true }}
             camera={{ position: [1, 0.2, 6], zoom: 110, near: 0.01, far: 200 }}
             gl={{
               antialias: true,
@@ -293,7 +297,24 @@ export function Workshop({
               toneMapping: THREE.ACESFilmicToneMapping,
               toneMappingExposure: 1.06,
             }}
-            onCreated={() => setReady(true)}
+            onCreated={({ gl }) => {
+              setReady(true);
+              const dom = gl.domElement;
+              const onLost = (event: Event) => {
+                event.preventDefault();
+                setContextLost(true);
+              };
+              const onRestored = () => {
+                setContextLost(false);
+              };
+              dom.addEventListener("webglcontextlost", onLost, false);
+              dom.addEventListener("webglcontextrestored", onRestored, false);
+              contextCleanup.current?.();
+              contextCleanup.current = () => {
+                dom.removeEventListener("webglcontextlost", onLost, false);
+                dom.removeEventListener("webglcontextrestored", onRestored, false);
+              };
+            }}
           >
             <WorkshopStage
               scene={scene}
@@ -313,6 +334,17 @@ export function Workshop({
           <div className="workshop-loading">
             <LoaderCircle size={22} />
             Opening the workshop…
+          </div>
+        )}
+        {contextLost && (
+          <div className="workshop-unavailable" role="alert">
+            <AlertTriangle size={24} />
+            <p>3D graphics paused</p>
+            <small>
+              Your browser temporarily paused WebGL to free memory. Return to the notebook and
+              reopen to resume.
+            </small>
+            <button onClick={onClose}>Return to notebook</button>
           </div>
         )}
         {annotations && (
@@ -656,12 +688,26 @@ function WorkshopStage({
     offset: THREE.Vector3;
   } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const allPointers = useRef(new Map<number, { x: number; y: number; type: string }>());
   const multi = useRef<{ distance: number; x: number; y: number } | null>(null);
   const reduced = useRef(
     window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
   const cameraInitialized = useRef(false);
   const lastSize = useRef(size);
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const lastSavedCamera = useRef<{
+    px: number;
+    py: number;
+    pz: number;
+    tx: number;
+    ty: number;
+    tz: number;
+    zoom: number;
+    w: number;
+    h: number;
+  } | null>(null);
   const requestView = (view: WorkshopView, immediate = false) => {
     const b = modelBounds(latest.current.scene, true),
       target = new THREE.Vector3(...b.center);
@@ -780,7 +826,13 @@ function WorkshopStage({
           dom.releasePointerCapture(held.pointer);
         } catch {}
       }
+      for (const pid of pointers.current.keys()) {
+        try {
+          dom.releasePointerCapture(pid);
+        } catch {}
+      }
       pointers.current.clear();
+      allPointers.current.clear();
       multi.current = null;
       if (controls.current) controls.current.enabled = true;
       dom.style.cursor = "grab";
@@ -793,12 +845,19 @@ function WorkshopStage({
           e.preventDefault();
           return;
         }
+        allPointers.current.set(e.pointerId, {
+          x: e.clientX,
+          y: e.clientY,
+          type: e.pointerType,
+        });
         pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (pointers.current.size === 2) {
+        if (pointers.current.size >= 2) {
+          // Transition cleanly from object drag into two-finger pinch/pan; never resume stale object drag.
           runtime.releaseObject(drag.current.id);
+          drag.current = null;
           const p = [...pointers.current.values()];
           multi.current = {
-            distance: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y),
+            distance: Math.max(1, Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y)),
             x: (p[0].x + p[1].x) / 2,
             y: (p[0].y + p[1].y) / 2,
           };
@@ -810,6 +869,36 @@ function WorkshopStage({
         } catch {}
         return;
       }
+      if (multi.current) {
+        allPointers.current.set(e.pointerId, {
+          x: e.clientX,
+          y: e.clientY,
+          type: e.pointerType,
+        });
+        pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const p = [...pointers.current.values()];
+        if (p.length >= 2) {
+          multi.current = {
+            distance: Math.max(1, Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y)),
+            x: (p[0].x + p[1].x) / 2,
+            y: (p[0].y + p[1].y) / 2,
+          };
+        }
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        try {
+          dom.setPointerCapture(e.pointerId);
+        } catch {}
+        return;
+      }
+      allPointers.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        type: e.pointerType,
+      });
+      // If a first finger is already orbiting on the background, let OrbitControls handle
+      // the two-finger pinch/pan instead of hijacking the second finger into an object drag.
+      if (allPointers.current.size > 1) return;
       rayAt(e.clientX, e.clientY);
       const found = ray
         .intersectObjects([...model.objects.values()], true)
@@ -823,7 +912,15 @@ function WorkshopStage({
       const id = found.object.userData.objectId,
         object = latest.current.scene.objects.find((o) => o.id === id)!,
         position = runtime.snapshot().positions[id] || object.position;
-      const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -position[2]);
+      // Fall back to a camera-facing plane if viewing nearly edge-on to Z so side-view drags stay finite.
+      const normal =
+        Math.abs(ray.ray.direction.z) < 0.08
+          ? camera.getWorldDirection(new THREE.Vector3()).negate()
+          : new THREE.Vector3(0, 0, 1);
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+        normal,
+        new THREE.Vector3(...position),
+      );
       if (!ray.ray.intersectPlane(plane, hit)) return;
       const offset =
         object.kind === "gear"
@@ -848,21 +945,28 @@ function WorkshopStage({
       } catch {}
     };
     const move = (e: PointerEvent) => {
-      if (!drag.current || !pointers.current.has(e.pointerId)) return;
+      if (allPointers.current.has(e.pointerId)) {
+        const entry = allPointers.current.get(e.pointerId)!;
+        entry.x = e.clientX;
+        entry.y = e.clientY;
+      }
+      if ((!drag.current && !multi.current) || !pointers.current.has(e.pointerId))
+        return;
       e.stopImmediatePropagation();
       e.preventDefault();
       pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (multi.current && pointers.current.size >= 2) {
+      if (multi.current) {
+        if (pointers.current.size < 2) return;
         const p = [...pointers.current.values()],
-          distance = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y),
+          distance = Math.max(1, Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y)),
           x = (p[0].x + p[1].x) / 2,
           y = (p[0].y + p[1].y) / 2,
           old = multi.current;
         if (camera instanceof THREE.OrthographicCamera) {
           const z = fitZoom(
             modelBounds(latest.current.scene, true),
-            size.width,
-            size.height,
+            sizeRef.current.width,
+            sizeRef.current.height,
           );
           camera.zoom = THREE.MathUtils.clamp(
             (camera.zoom * distance) / Math.max(old.distance, 1),
@@ -885,6 +989,7 @@ function WorkshopStage({
         multi.current = { distance, x, y };
         return;
       }
+      if (!drag.current) return;
       rayAt(e.clientX, e.clientY);
       if (ray.ray.intersectPlane(drag.current.plane, hit)) {
         const point = hit.clone().add(drag.current.offset);
@@ -892,12 +997,22 @@ function WorkshopStage({
       }
     };
     const up = (e: PointerEvent) => {
-      if (!drag.current || !pointers.current.has(e.pointerId)) return;
+      allPointers.current.delete(e.pointerId);
+      if ((!drag.current && !multi.current) || !pointers.current.has(e.pointerId))
+        return;
       e.stopImmediatePropagation();
+      try {
+        dom.releasePointerCapture(e.pointerId);
+      } catch {}
       pointers.current.delete(e.pointerId);
-      if (!pointers.current.size || e.pointerId === drag.current.pointer)
+      if (multi.current) {
+        if (pointers.current.size === 0) finish();
+        return;
+      }
+      if (!pointers.current.size || e.pointerId === drag.current?.pointer)
         finish();
     };
+    const onGesture = (e: Event) => e.preventDefault();
     const visibility = () => {
       if (document.hidden) finish();
     };
@@ -906,6 +1021,8 @@ function WorkshopStage({
     dom.addEventListener("pointerup", up, true);
     dom.addEventListener("pointercancel", up, true);
     dom.addEventListener("lostpointercapture", up, true);
+    dom.addEventListener("gesturestart", onGesture, { passive: false });
+    dom.addEventListener("gesturechange", onGesture, { passive: false });
     window.addEventListener("blur", finish);
     document.addEventListener("visibilitychange", visibility);
     return () => {
@@ -915,10 +1032,12 @@ function WorkshopStage({
       dom.removeEventListener("pointerup", up, true);
       dom.removeEventListener("pointercancel", up, true);
       dom.removeEventListener("lostpointercapture", up, true);
+      dom.removeEventListener("gesturestart", onGesture);
+      dom.removeEventListener("gesturechange", onGesture);
       window.removeEventListener("blur", finish);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [camera, gl, model, runtime, size]);
+  }, [camera, gl, model, runtime]);
   const projected = useMemo(() => new THREE.Vector3(), []);
   useFrame((_, delta) => {
     runtime.step(Math.min(delta, 0.05));
@@ -942,15 +1061,44 @@ function WorkshopStage({
         fit.current = null;
     }
     latest.current.onFrame(snapshot, now);
-    if (controls.current)
-      cameras.set(scene.id, {
-        position: camera.position.toArray(),
-        target: controls.current.target.toArray(),
-        zoom: "zoom" in camera ? Number(camera.zoom) : 100,
-        width: size.width,
-        height: size.height,
-        bounds,
-      });
+    if (controls.current) {
+      const p = camera.position;
+      const t = controls.current.target;
+      const z = "zoom" in camera ? Number(camera.zoom) : 100;
+      const prev = lastSavedCamera.current;
+      if (
+        !prev ||
+        Math.abs(prev.px - p.x) > 1e-5 ||
+        Math.abs(prev.py - p.y) > 1e-5 ||
+        Math.abs(prev.pz - p.z) > 1e-5 ||
+        Math.abs(prev.tx - t.x) > 1e-5 ||
+        Math.abs(prev.ty - t.y) > 1e-5 ||
+        Math.abs(prev.tz - t.z) > 1e-5 ||
+        Math.abs(prev.zoom - z) > 1e-5 ||
+        prev.w !== size.width ||
+        prev.h !== size.height
+      ) {
+        lastSavedCamera.current = {
+          px: p.x,
+          py: p.y,
+          pz: p.z,
+          tx: t.x,
+          ty: t.y,
+          tz: t.z,
+          zoom: z,
+          w: size.width,
+          h: size.height,
+        };
+        cameras.set(scene.id, {
+          position: [p.x, p.y, p.z],
+          target: [t.x, t.y, t.z],
+          zoom: z,
+          width: size.width,
+          height: size.height,
+          bounds,
+        });
+      }
+    }
     if (latest.current.annotations) {
       const items: ProjectedAnnotation[] = [],
         targets = new Map<string, { x: number; y: number }>();

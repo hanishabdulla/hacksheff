@@ -533,9 +533,11 @@ select:focus-visible {
     transform 0.18s,
     filter 0.18s;
 }
-.notebook-attachment:hover > img {
-  transform: scale(1.035);
-  filter: drop-shadow(0 8px 8px #33374016);
+@media (hover: hover) {
+  .notebook-attachment:hover > img {
+    transform: scale(1.035);
+    filter: drop-shadow(0 8px 8px #33374016);
+  }
 }
 .attachment-tools {
   position: absolute;
@@ -623,13 +625,45 @@ select:focus-visible {
   border-radius: 0;
   background: #f7f5f0;
 }
-.viewer-loading {
+.viewer-loading,
+.viewer-error {
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 12px;
   font-size: 14px;
+}
+.viewer-error {
+  flex-direction: column;
+  text-align: center;
+  padding: 28px;
+  background: #f5f3ed;
+  color: #30343b;
+}
+.viewer-error p {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.viewer-error small {
+  max-width: 380px;
+  line-height: 1.55;
+  color: #657082;
+}
+.viewer-error-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+.viewer-error-actions button {
+  padding: 10px 16px;
+  border-radius: 6px;
+  border: 1px solid #c4cdd9 !important;
+  background: #fffefa !important;
+  color: #30343b !important;
+  font-size: 13px;
+  font-weight: 500;
 }
 .pearce-viewer {
   height: 100%;
@@ -1428,7 +1462,10 @@ select:focus-visible {
   }
 }
 
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
+  .attachment-tools {
+    opacity: 1;
+  }
   .attachment-tools button {
     width: 44px;
     height: 44px;
@@ -1442,6 +1479,9 @@ select:focus-visible {
   }
   .drawing-tool {
     min-width: 44px;
+  }
+  .viewer-backdrop {
+    padding: max(8px, var(--sat)) max(8px, var(--sar)) max(8px, var(--sab)) max(8px, var(--sal));
   }
 }
 
