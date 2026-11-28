@@ -500,7 +500,7 @@ export class ChalkSession {
           systemInstruction: buildSystemPrompt(this.tutorStyle),
           tools: [{ functionDeclarations: CANVAS_TOOLS }],
           temperature: 0.35,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          thinkingConfig: this.flashModel.includes('gemini-3') ? { thinkingLevel: ThinkingLevel.LOW } : undefined,
         },
       }), input.signal)
       input.signal?.throwIfAborted()
@@ -550,7 +550,7 @@ export class ChalkSession {
             abortSignal: input.signal,
             systemInstruction: buildSystemPrompt(this.tutorStyle),
             temperature: 0.4,
-            thinkingConfig: { thinkingBudget: 0 },
+            thinkingConfig: this.flashModel.includes('gemini-3') ? { thinkingLevel: ThinkingLevel.LOW } : undefined,
           },
         }), input.signal)
         spokenText = follow.text?.trim() || 'Take a look at what I just put on the board.'

@@ -42,7 +42,7 @@ Final commands: `npm test` **37/37 passed**; `npm run build` **passed**; `npm ru
 
 Browser integration uses Chrome at iPad landscape viewport dimensions, software WebGL, real mouse input, synthetic microphone input, emulated pen events and mocked Gemini responses. It verifies selected-image/audio transport, the same Canvas through single-to-double updates, actual physical dragging, orbit/zoom, controls, reverse transition and saved local playback while the browser is offline. Screenshots in ignored `app/artifacts/browser/` are test evidence from mocked interpretation, not evidence of live recognition.
 
-Viewport checks passed at **1180×820** and **1024×768**, including denied-microphone text fallback. A 1.5 s sample during the double pendulum produced 42 frame intervals: **33.4 ms median, 50 ms p95** on software WebGL. This is about 30 FPS in this test environment and does not establish the target iPad's frame rate.
+Viewport checks passed at **1180×820** and **1024×768**, including denied-microphone text fallback and an assertion that the contextual prompt leaves the drawn bob visible. A 1.5 s sample during the double pendulum produced 45 frame intervals: **33.3 ms median, 50 ms p95** on software WebGL. This is about 30 FPS in this test environment and does not establish the target iPad's frame rate.
 
 The independent reviewer identified seven issues concerning camera framing, stale requests, canceled strokes, annotation cancellation, unrelated selection state, association-envelope drift, and rapid microphone restart. The principal addressed them and added targeted regression coverage.
 

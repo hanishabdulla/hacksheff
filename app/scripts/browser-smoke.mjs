@@ -178,6 +178,11 @@ try {
   await page.screenshot({ path: resolve(output, 'ipad-landscape-1024.png') })
   const panel = await page.locator('.world-panel').boundingBox()
   assert.ok(panel.x + panel.width <= 1025 && panel.y + panel.height <= 769)
+  const promptBox = await page.locator('.chalk-explore-card').boundingBox()
+  const inkBob = await page.locator(`[data-shape-id="${circleId}"]`).first().boundingBox()
+  const coveredArea = Math.max(0, Math.min(promptBox.x + promptBox.width, inkBob.x + inkBob.width) - Math.max(promptBox.x, inkBob.x)) *
+    Math.max(0, Math.min(promptBox.y + promptBox.height, inkBob.y + inkBob.height) - Math.max(promptBox.y, inkBob.y))
+  assert.ok(coveredArea < inkBob.width * inkBob.height * .05, 'Contextual prompt must leave the drawn bob visible')
   // Exercise pen pointer events separately from mouse input, plus denied-mic text fallback.
   await page.reload()
   await page.getByRole('button', { name: 'Open local notebook without a key' }).click()

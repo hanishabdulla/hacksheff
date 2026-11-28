@@ -8,9 +8,11 @@
 .chalk-workspace .chalk-toolbar { max-width: calc(var(--notebook-width) - 24px); left: calc(var(--notebook-width) / 2) !important; transition: left 540ms cubic-bezier(.32,.72,0,1); box-sizing: border-box; }
 .world-is-open .chalk-toolbar { gap: 2px !important; padding: 6px !important; }
 .world-is-open .chalk-toolbar button { flex-shrink: 0; }
-.world-is-open .chalk-voice-controls { left: 20px !important; right: auto !important; bottom: 98px !important; }
+.world-is-open .chalk-voice-controls { left: auto !important; right: calc(48% + 14px) !important; top: 14px !important; bottom: auto !important; }
 .world-is-open .chalk-voice-controls .caption-pill { display: none !important; }
 .world-is-open .chalk-voice-controls > div:last-child > div > button { width: 52px !important; height: 52px !important; }
+.world-is-open .chalk-voice-controls > div:last-child > div > span { display: none; }
+.world-is-open .chalk-voice-controls form { left: 26% !important; top: 74px !important; width: calc(52vw - 40px) !important; }
 .world-is-open .chalk-topbar > button:nth-child(2), .world-is-open .legacy-sim-menu { display: none !important; }
 .world-is-open .chalk-explore-outline { fill: rgb(44 115 103 / 3%); stroke: #528b79; }
 .world-is-open .chalk-explore { --explore-accent: #347b68; }

@@ -244,6 +244,8 @@ export function ExploreOverlay({
       {view.anchor && selection && (
         <ExplorePrompt
           {...promptProps}
+          editor={editor}
+          shapeIds={selection.shapeIds}
           disabled={disabled}
           anchor={view.anchor}
           width={view.width}
@@ -259,6 +261,8 @@ type ExplorePromptProps = Pick<
   ExploreOverlayProps,
   'onPrompt' | 'onRecordStart' | 'onRecordEnd' | 'onRecordCancel' | 'recording' | 'busy' | 'message' | 'disabled' | 'compact'
 > & {
+  editor: Editor
+  shapeIds: string[]
   anchor: VecLike
   width: number
   height: number
@@ -266,6 +270,8 @@ type ExplorePromptProps = Pick<
 }
 
 function ExplorePrompt({
+  editor,
+  shapeIds,
   anchor,
   width,
   height,
@@ -290,6 +296,7 @@ function ExplorePrompt({
   const recordingHere = useRef(false)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [text, setText] = useState('')
+  const placement = useRef(0)
 
   useLayoutEffect(() => {
     const element = card.current
@@ -368,11 +375,33 @@ function ExplorePrompt({
     setText('')
   }
 
-  const left = Math.max(CARD_MARGIN, Math.min(anchor.x + 8, width - size.w - CARD_MARGIN))
+  const clampLeft = (value: number) => Math.max(CARD_MARGIN, Math.min(value, width - size.w - CARD_MARGIN))
+  const clampTop = (value: number) => Math.max(CARD_MARGIN, Math.min(value, height - size.h - CARD_MARGIN))
+  const preferredLeft = clampLeft(anchor.x + 8)
   const preferredTop = anchor.y + 8 + size.h + CARD_MARGIN <= height
     ? anchor.y + 8
     : anchor.y - size.h - 8
-  const top = Math.max(CARD_MARGIN, Math.min(preferredTop, height - size.h - CARD_MARGIN))
+  const candidates = [
+    { left: preferredLeft, top: clampTop(preferredTop) },
+    { left: CARD_MARGIN, top: clampTop(preferredTop) },
+    { left: CARD_MARGIN, top: clampTop(height - size.h - CARD_MARGIN) },
+    { left: preferredLeft, top: clampTop(70) },
+    { left: CARD_MARGIN, top: clampTop(70) },
+  ]
+  const scored = candidates.map((position, index) => {
+    const { left, top } = position
+    const viewport = editor.getViewportScreenBounds()
+    const polygon = new Box(left, top, size.w, size.h).corners.map(point => editor.screenToPage({ x: point.x + viewport.x, y: point.y + viewport.y }))
+    const hits = shapeIds.reduce((total, id) => {
+      const shape = editor.getShape(id as TLShapeId)
+      if (!shape) return total
+      return total + Number(editor.getShapeGeometry(shape).transform(editor.getShapePageTransform(shape)).overlapsPolygon(polygon))
+    }, 0)
+    const distance = Math.hypot(left + size.w / 2 - anchor.x, top + size.h / 2 - anchor.y)
+    return { ...position, index, score: hits * 10000 + distance * .1 - (placement.current === index ? 20 : 0) }
+  }).sort((a, b) => a.score - b.score)
+  const { left, top, index } = scored[0]
+  placement.current = index
   const originX = Math.max(0, Math.min(anchor.x - left, size.w))
   const originY = Math.max(0, Math.min(anchor.y - top, size.h))
 
