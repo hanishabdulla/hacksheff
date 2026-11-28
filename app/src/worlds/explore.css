@@ -1,0 +1,243 @@
+.chalk-explore {
+  --explore-accent: #6d28d9;
+  --explore-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  position: absolute;
+  inset: 0;
+  z-index: 450;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.chalk-explore-lasso-target,
+.chalk-explore-outline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.chalk-explore-lasso-target {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.chalk-explore-outline {
+  pointer-events: none;
+  fill: rgb(124 58 237 / 8%);
+  fill-rule: evenodd;
+  stroke: var(--explore-accent);
+  stroke-width: 2;
+  stroke-dasharray: 7 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chalk-explore-outline-selected {
+  animation: chalk-explore-dashes 800ms linear 2;
+}
+
+.chalk-explore-hint {
+  position: absolute;
+  bottom: calc(86px + var(--sab, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  border: 1px solid #ddd6fe;
+  border-radius: 20px;
+  padding: 8px 14px;
+  background: #f5f3ff;
+  color: #5b21b6;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.chalk-explore-card-position {
+  position: absolute;
+  width: min(278px, calc(100% - 24px));
+  pointer-events: auto;
+}
+
+.chalk-explore-card {
+  position: relative;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #ddd6fe;
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 10px 32px rgb(30 19 64 / 17%);
+  color: #18181b;
+  animation: chalk-explore-enter 200ms var(--explore-ease-out) both;
+}
+
+.chalk-explore-card button {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chalk-explore-card button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.chalk-explore-card :is(button, input):focus-visible {
+  outline: 2px solid var(--explore-accent);
+  outline-offset: 2px;
+}
+
+.chalk-explore-card .chalk-explore-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: transparent;
+  color: #52525b;
+}
+
+.chalk-explore-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 18px;
+}
+
+.chalk-explore-card .chalk-explore-mic {
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--explore-accent);
+  color: #fff;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 125ms var(--explore-ease-out);
+}
+
+.chalk-explore-card .chalk-explore-mic:active {
+  transform: scale(0.94);
+}
+
+.chalk-explore-card .chalk-explore-mic[aria-pressed='true'] {
+  background: #be123c;
+}
+
+.chalk-explore-card-header h2 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.22;
+}
+
+.chalk-explore-card-header p,
+.chalk-explore-message {
+  margin: 4px 0 0;
+  color: #52525b;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.chalk-explore-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid #e4e4e7;
+  border-radius: 9px;
+}
+
+.chalk-explore-form:focus-within {
+  border-color: var(--explore-accent);
+}
+
+.chalk-explore-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+
+.chalk-explore-form input:focus-visible {
+  outline: 0;
+}
+
+.chalk-explore-form button {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--explore-accent);
+}
+
+.chalk-explore-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.chalk-explore-suggestions button {
+  min-height: 29px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: #f5f3ff;
+  color: #5b21b6;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chalk-explore-message {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chalk-explore-card button:not(:disabled):not(.chalk-explore-mic):hover {
+    background: #ede9fe;
+  }
+}
+
+@keyframes chalk-explore-dashes {
+  to { stroke-dashoffset: -12; }
+}
+
+@keyframes chalk-explore-enter {
+  from { opacity: 0; transform: translateY(-3px) scale(0.95); }
+  65% { opacity: 1; transform: scale(1.015); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes chalk-explore-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chalk-explore-outline-selected {
+    animation: none;
+  }
+
+  .chalk-explore-card {
+    animation-name: chalk-explore-fade;
+  }
+
+  .chalk-explore-card .chalk-explore-mic:active {
+    transform: none;
+  }
+}
