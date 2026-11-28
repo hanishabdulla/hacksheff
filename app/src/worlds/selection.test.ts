@@ -135,3 +135,14 @@ test('capture never falls back to whole-notebook export for an empty or invalid 
   )
   assert.equal(exportCalls.length, 0)
 })
+
+test('capture recovers when notebook asset export never settles', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const student = shapeFixture('student', new Rectangle2d({ width: 5, height: 5, isFilled: true }))
+  const { editor } = editorFixture([student])
+  editor.toImage = () => new Promise(() => {})
+  const pending = captureSelection(editor, { shapeIds: [student.shape.id], bounds, imageDataUrl: '' })
+  const rejection = assert.rejects(pending, /capture took too long/)
+  t.mock.timers.tick(12_000)
+  await rejection
+})

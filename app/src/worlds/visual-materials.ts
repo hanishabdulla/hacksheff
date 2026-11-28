@@ -99,7 +99,7 @@ export function detectWebGLSupport(): { supported: boolean; reason?: string } {
  */
 export function createMuseumEnvironmentMap(
   renderer: THREE.WebGLRenderer
-): THREE.Texture | null {
+): { texture: THREE.Texture; dispose: () => void } | null {
   try {
     const pmrem = new THREE.PMREMGenerator(renderer)
     pmrem.compileEquirectangularShader()
@@ -145,7 +145,7 @@ export function createMuseumEnvironmentMap(
     materials.forEach((m) => m.dispose())
     pmrem.dispose()
 
-    return target.texture
+    return { texture: target.texture, dispose: () => target.dispose() }
   } catch {
     return null
   }

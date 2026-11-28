@@ -26,6 +26,7 @@ export interface ExploreOverlayProps {
   busy: boolean
   message?: string
   disabled?: boolean
+  compact?: boolean
 }
 
 type Bounds = DiagramSelection['bounds']
@@ -85,7 +86,7 @@ export function ExploreOverlay({
 
     return {
       width: viewport.w,
-      height: viewport.h,
+      height: Math.max(180, viewport.h - 96), // Keep the prompt clear of the drawing toolbar.
       points: points ? points.map((point) => editor.pageToViewport(point)) : [],
       anchor: showSelection ? editor.pageToViewport({
         x: bounds.x + bounds.w,
@@ -256,7 +257,7 @@ export function ExploreOverlay({
 
 type ExplorePromptProps = Pick<
   ExploreOverlayProps,
-  'onPrompt' | 'onRecordStart' | 'onRecordEnd' | 'onRecordCancel' | 'recording' | 'busy' | 'message' | 'disabled'
+  'onPrompt' | 'onRecordStart' | 'onRecordEnd' | 'onRecordCancel' | 'recording' | 'busy' | 'message' | 'disabled' | 'compact'
 > & {
   anchor: VecLike
   width: number
@@ -277,6 +278,7 @@ function ExplorePrompt({
   busy,
   message,
   disabled,
+  compact,
 }: ExplorePromptProps) {
   const card = useRef<HTMLDivElement>(null)
   const micPress = useRef<{
@@ -426,7 +428,7 @@ function ExplorePrompt({
             {recording ? <Square size={17} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
           </button>
           <div>
-            <h2>What would you like to explore?</h2>
+            <h2>{compact ? 'Ask about this world' : 'What would you like to explore?'}</h2>
             <p>{recording ? 'Listening…' : 'Hold or tap to ask'}</p>
           </div>
         </div>

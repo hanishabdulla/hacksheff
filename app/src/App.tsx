@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   DefaultColorStyle,
   Tldraw,
@@ -21,6 +21,8 @@ import {
   X,
   CheckCircle2,
   AlertCircle,
+  LassoSelect,
+  Orbit,
 } from 'lucide-react'
 import { WidgetShapeUtil } from './shapes/WidgetShapeUtil'
 import { AudioEngine } from './ai/audioEngine'
@@ -34,6 +36,12 @@ import {
   type VoiceMode,
 } from './ai/geminiSession'
 import { loadDemoSketch, retryWidgetIfNeeded } from './ai/canvasActions'
+import { useWorlds } from './worlds/useWorlds'
+import { ExploreOverlay } from './worlds/ExploreOverlay'
+import { loadPendulumSketch } from './worlds/demoSketch'
+import './worlds/workspace.css'
+
+const WorldPanel = lazy(() => import('./worlds/WorldPanel').then(module => ({ default: module.WorldPanel })))
 
 const STORAGE_KEY = 'chalk_gemini_api_key'
 const SHAPE_UTILS = [WidgetShapeUtil]
@@ -47,6 +55,7 @@ const INK_COLORS: Array<{ id: TLDefaultColorStyle; hex: string; label: string }>
 
 export default function App() {
   const editorRef = useRef<Editor | null>(null)
+  const [editor, setEditor] = useState<Editor | null>(null)
   const audioRef = useRef<AudioEngine | null>(null)
   const sessionRef = useRef<ChalkSession | null>(null)
 
@@ -67,7 +76,7 @@ export default function App() {
   const [caption, setCaption] = useState<{ text: string; speaker: 'ai' | 'user' } | null>(null)
   const [audioLevel, setAudioLevel] = useState(0)
 
-  const [activeTool, setActiveTool] = useState<'draw' | 'highlight' | 'eraser' | 'select'>('draw')
+  const [activeTool, setActiveTool] = useState<'draw' | 'highlight' | 'eraser' | 'select' | 'explore'>('draw')
   const [activeColor, setActiveColor] = useState<TLDefaultColorStyle>('black')
   const [penModeActive, setPenModeActive] = useState(false)
 
@@ -75,6 +84,7 @@ export default function App() {
   const [textDraft, setTextDraft] = useState('')
   const [showSettings, setShowSettings] = useState(false)
   const [showSimMenu, setShowSimMenu] = useState(false)
+  const [showWorldMenu, setShowWorldMenu] = useState(false)
   const [logs, setLogs] = useState<string[]>([])
   const [selfTestResult, setSelfTestResult] = useState<string | null>(null)
 
@@ -84,6 +94,20 @@ export default function App() {
     const ts = new Date().toLocaleTimeString([], { hour12: false })
     setLogs((prev) => [`[${ts}] ${msg}`, ...prev].slice(0, 30))
   }, [])
+
+  const worlds = useWorlds({ editor, apiKey, model: models?.flashModel || 'gemini-flash-latest',
+    tutorStyle, audio: () => {
+      if (!audioRef.current) audioRef.current = new AudioEngine()
+      return audioRef.current
+    }, session: () => sessionRef.current,
+    onMessage: text => setCaption({ text, speaker: 'ai' }),
+  })
+  const [worldMounted, setWorldMounted] = useState(false)
+  useEffect(() => {
+    if (worlds.open) { setWorldMounted(true); return }
+    const timer = window.setTimeout(() => setWorldMounted(false), 560)
+    return () => window.clearTimeout(timer)
+  }, [worlds.open])
 
   // Prevent iPad pinch-to-zoom on browser chrome
   useEffect(() => {
@@ -225,6 +249,7 @@ export default function App() {
 
   const handleMount = useCallback((editor: Editor) => {
     editorRef.current = editor
+    setEditor(editor)
     editor.setCurrentTool('draw')
     editor.setStyleForNextShapes(DefaultColorStyle, 'black')
 
@@ -237,11 +262,13 @@ export default function App() {
       }
     }
     container.addEventListener('pointerdown', onPointerDown, { passive: true })
+    return () => container.removeEventListener('pointerdown', onPointerDown)
   }, [])
 
-  const selectTool = (tool: 'draw' | 'highlight' | 'eraser' | 'select') => {
+  const selectTool = (tool: 'draw' | 'highlight' | 'eraser' | 'select' | 'explore') => {
     setActiveTool(tool)
-    editorRef.current?.setCurrentTool(tool)
+    worlds.setExploring(tool === 'explore')
+    editorRef.current?.setCurrentTool(tool === 'explore' ? 'select' : tool)
   }
 
   const selectColor = (color: TLDefaultColorStyle) => {
@@ -249,7 +276,7 @@ export default function App() {
     const editor = editorRef.current
     if (!editor) return
     editor.setStyleForNextShapes(DefaultColorStyle, color)
-    if (activeTool === 'eraser' || activeTool === 'select') {
+    if (activeTool === 'eraser' || activeTool === 'select' || activeTool === 'explore') {
       selectTool('draw')
     }
   }
@@ -259,6 +286,7 @@ export default function App() {
     e.currentTarget.setPointerCapture(e.pointerId)
     if (orbPressedRef.current) return
     orbPressedRef.current = true
+    if (worlds.selection) { worlds.recordStart(); return }
     sessionRef.current?.onOrbPress()
   }
 
@@ -266,15 +294,26 @@ export default function App() {
     e.preventDefault()
     if (!orbPressedRef.current) return
     orbPressedRef.current = false
+    if (worlds.selection) {
+      if (e.type === 'pointercancel') worlds.recordCancel()
+      else worlds.recordEnd()
+      return
+    }
     sessionRef.current?.onOrbRelease()
   }
 
   const handleTextSend = async (e: React.FormEvent) => {
     e.preventDefault()
     const q = textDraft.trim()
-    if (!q || !sessionRef.current) return
+    if (!q) return
     setTextDraft('')
-    await sessionRef.current.sendTextPrompt(q)
+    if (worlds.selection) {
+      await worlds.runPrompt(q)
+    } else if (sessionRef.current) {
+      await sessionRef.current.sendTextPrompt(q)
+    } else {
+      setCaption({ text: 'Add your Gemini key in Settings to connect the tutor.', speaker: 'ai' })
+    }
   }
 
   const handleSwitchMode = async (nextMode: VoiceMode) => {
@@ -325,19 +364,38 @@ export default function App() {
       : 1
 
   return (
-    <div style={{ position: 'relative', width: '100vw', height: '100dvh', overflow: 'hidden' }}>
+    <div className={`chalk-workspace ${worlds.open ? 'world-is-open' : ''}`} style={{ position: 'relative', width: '100vw', height: '100dvh', overflow: 'hidden' }}>
       {/* Full-bleed local-first tldraw canvas */}
+      <div className="chalk-notebook">
       <Tldraw
         hideUi
         persistenceKey="chalk-tutor-v1"
         shapeUtils={SHAPE_UTILS}
         onMount={handleMount}
       />
+      {started && editor && <ExploreOverlay
+        editor={editor} active={worlds.exploring} selection={worlds.selection}
+        onSelection={value => { worlds.select(value); selectTool('draw') }}
+        onActiveChange={active => selectTool(active ? 'explore' : 'draw')}
+        onPrompt={prompt => void worlds.runPrompt(prompt)}
+        onRecordStart={worlds.recordStart} onRecordEnd={worlds.recordEnd}
+        onRecordCancel={worlds.recordCancel}
+        recording={worlds.recording} busy={worlds.busy} message={worlds.message}
+        compact={worlds.open}
+      />}
+      </div>
+      <div className="chalk-world-pane" aria-hidden={!worlds.open} inert={!worlds.open}>
+        {worlds.scene && (worlds.open || worldMounted) && <Suspense fallback={<div className="world-materializing"><Orbit size={32}/><span>Building your experiment…</span></div>}>
+          <WorldPanel scene={worlds.scene} onClose={worlds.close} onSceneChange={worlds.updateScene}
+            onSnapshot={worlds.onSnapshot} sourceLabel={worlds.sourceLabel}
+            syncState={worlds.syncState} message={worlds.message}/>
+        </Suspense>}
+      </div>
 
       {/* Top-Left Minimal Status Pill */}
       {started && (
         <div
-          className="chalk-chrome"
+          className="chalk-chrome chalk-topbar"
           style={{
             position: 'fixed',
             top: 'calc(14px + var(--sat))',
@@ -378,7 +436,7 @@ export default function App() {
             />
             <span>Chalk</span>
             <span style={{ fontSize: 11, fontWeight: 500, color: '#64748b' }}>
-              {voiceMode === 'live' ? 'Live' : 'Turn'} · {tutorStyle === 'tutor' ? 'Tutor' : 'Explain'}
+              {models ? (voiceMode === 'live' ? 'Live' : 'Turn') : 'Local'} · {tutorStyle === 'tutor' ? 'Tutor' : 'Explain'}
             </span>
             {penModeActive && (
               <span
@@ -419,7 +477,20 @@ export default function App() {
             Demo Sketch
           </button>
 
-          <div style={{ position: 'relative' }}>
+          <div className="chalk-world-menu">
+            <button className="world-menu-trigger" onClick={() => setShowWorldMenu(v => !v)} aria-expanded={showWorldMenu}><Orbit size={15}/> Worlds</button>
+            {showWorldMenu && <div className="world-menu-content">
+              <strong>Sketch → explore → experiment</strong>
+              <button onClick={() => { if (editor) loadPendulumSketch(editor); setShowWorldMenu(false) }}>Draw a sample pendulum</button>
+              <span>Local reference experiments</span>
+              <button onClick={() => { worlds.reference(false); setShowWorldMenu(false) }}>Open single pendulum</button>
+              <button onClick={() => { worlds.reference(true); setShowWorldMenu(false) }}>Open double pendulum</button>
+              {worlds.canResume && <button onClick={() => { worlds.resume(); setShowWorldMenu(false) }}>Resume saved experiment</button>}
+              <small>Reference scenes are not AI recognition.</small>
+            </div>}
+          </div>
+
+          <div className="legacy-sim-menu" style={{ position: 'relative' }}>
             <button
               onClick={() => setShowSimMenu((v) => !v)}
               title="Spawn an interactive AI simulation"
@@ -518,7 +589,7 @@ export default function App() {
       {/* Bottom-Center Minimal Apple-Grade Drawing Pill */}
       {started && (
         <div
-          className="chalk-chrome"
+          className="chalk-chrome chalk-toolbar"
           style={{
             position: 'fixed',
             bottom: 'calc(20px + var(--sab))',
@@ -543,6 +614,7 @@ export default function App() {
               { id: 'highlight', icon: Highlighter, label: 'Highlighter' },
               { id: 'eraser', icon: Eraser, label: 'Eraser' },
               { id: 'select', icon: MousePointer2, label: 'Select / Drag' },
+              { id: 'explore', icon: LassoSelect, label: 'Explore — circle a diagram' },
             ] as const
           ).map(({ id, icon: Icon, label }) => {
             const active = activeTool === id
@@ -641,7 +713,7 @@ export default function App() {
       {/* Bottom-Right Voice Orb + Live Caption + Optional Text Bar */}
       {started && (
         <div
-          className="chalk-chrome"
+          className="chalk-chrome chalk-voice-controls"
           style={{
             position: 'fixed',
             bottom: 'calc(44px + var(--sab))',
@@ -712,7 +784,7 @@ export default function App() {
                   border: 'none',
                   outline: 'none',
                   background: 'transparent',
-                  fontSize: 15,
+                  fontSize: 16,
                   color: '#0f172a',
                 }}
               />
@@ -764,7 +836,7 @@ export default function App() {
                 onPointerDown={handleOrbPointerDown}
                 onPointerUp={handleOrbPointerUp}
                 onPointerCancel={handleOrbPointerUp}
-                className={orbState === 'idle' ? 'orb-idle' : undefined}
+                className={orbState === 'idle' && !worlds.recording ? 'orb-idle' : undefined}
                 aria-label="Hold to talk to AI tutor"
                 style={{
                   width: 72,
@@ -780,7 +852,7 @@ export default function App() {
                   transform: `scale(${orbScale})`,
                   transition: 'transform 0.08s ease-out, background 0.2s ease',
                   background:
-                    orbState === 'listening'
+                    orbState === 'listening' || worlds.recording
                       ? 'radial-gradient(circle at 30% 30%, #f43f5e, #e11d48 70%)'
                       : orbState === 'speaking'
                         ? 'radial-gradient(circle at 30% 30%, #38bdf8, #6366f1 70%)'
@@ -824,7 +896,7 @@ export default function App() {
                   boxShadow: '0 2px 6px rgba(0,0,0,0.06)',
                 }}
               >
-                {orbState === 'listening'
+                {orbState === 'listening' || worlds.recording
                   ? 'Listening…'
                   : orbState === 'thinking'
                     ? 'Looking…'
@@ -914,7 +986,7 @@ export default function App() {
                   padding: '12px 14px',
                   borderRadius: 12,
                   border: '1.5px solid #e2e8f0',
-                  fontSize: 14,
+                  fontSize: 16,
                   outline: 'none',
                   color: '#0f172a',
                 }}
@@ -962,6 +1034,7 @@ export default function App() {
             <p style={{ margin: '14px 0 0', fontSize: 11.5, color: '#94a3b8' }}>
               Local-first board · Stored in IndexedDB · iPad + Apple Pencil ready
             </p>
+            <button className="open-local-notebook" onClick={() => { setStarted(true); setConnDetail('Local notebook · AI disconnected'); setShowTextBar(false) }}>Open local notebook without a key <span>↗</span></button>
           </div>
         </div>
       )}
@@ -1135,9 +1208,13 @@ export default function App() {
                   padding: '8px 10px',
                   borderRadius: 8,
                   border: '1px solid #e2e8f0',
-                  fontSize: 12.5,
+                  fontSize: 16,
                 }}
               />
+              <button className="world-menu-trigger" style={{ marginTop: 10 }} onClick={() => void handleStart()} disabled={starting || !apiKey.trim()}>
+                {starting ? 'Connecting…' : 'Connect tutor with this key'}
+              </button>
+              {startError && <p role="alert">{startError}</p>}
             </div>
 
             {/* Activity Log */}

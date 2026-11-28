@@ -57,7 +57,7 @@ export function createDiagramSynchronizer(
   editor: Editor,
   initial: DiagramSelection,
   onChange: (selection: DiagramSelection) => void,
-  { debounceMs = 550 }: { debounceMs?: number } = {},
+  { debounceMs = 550, onInvalidate }: { debounceMs?: number; onInvalidate?: () => void } = {},
 ): { dispose(): void; updateSelection(selection: DiagramSelection): void } {
   let pageId = editor.getCurrentPageId()
   let selection = initial
@@ -69,11 +69,18 @@ export function createDiagramSynchronizer(
   let selectedChanged = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
+  let invalidatedSinceFlush = false
+
+  function invalidate() {
+    invalidatedSinceFlush = true
+    onInvalidate?.()
+  }
 
   function resetPending() {
     clearTimeout(timer)
     addedIds.clear()
     selectedChanged = false
+    invalidatedSinceFlush = false
   }
 
   function onPage(id: TLShapeId) {
@@ -134,7 +141,8 @@ export function createDiagramSynchronizer(
       }
     } while (foundAttachment && candidates.size > 0)
 
-    const shouldNotify = selectedChanged || admitted > 0
+    // A canceled or overlong stroke can invalidate a request without joining the diagram.
+    const shouldNotify = selectedChanged || admitted > 0 || invalidatedSinceFlush
     resetPending()
     if (!shouldNotify) return
 
@@ -154,31 +162,64 @@ export function createDiagramSynchronizer(
     return !!shape && isDiagramShape(shape)
   }
 
+  function potentiallyRelevant(shape: TLShape) {
+    if (selectedIds.has(shape.id)) return true
+    const bounds = editor.getShapePageBounds(shape)
+    if (!bounds || !contains(referenceBounds, bounds, expansion)) return false
+    return contains(selection.bounds, bounds) || [...selectedIds].some(id => {
+      const member = onPage(id as TLShapeId)
+      const memberBounds = member && editor.getShapePageBounds(member)
+      return !!memberBounds && touches(memberBounds, bounds)
+    })
+  }
+
+  // Store listeners flush on the next frame. Side effects run synchronously inside
+  // document transactions, closing the window in which an old Promise could apply.
+  const immediate = (record: TLRecord, source: string) => {
+    if (source !== 'user' || editor.getCurrentPageId() !== pageId) return
+    if ((isStudentShape(record) && (selectedIds.has(record.id) || isDiagramShape(record)) && potentiallyRelevant(record)) || isSelectedBinding(record)) invalidate()
+  }
+  const sideEffects = editor.sideEffects
+  const synchronousDisposers = sideEffects ? [
+    sideEffects.registerAfterCreateHandler('shape', immediate),
+    sideEffects.registerAfterChangeHandler('shape', (before, after, source) => {
+      if (drawingChanged(before, after)) { immediate(before, source); immediate(after, source) }
+    }),
+    sideEffects.registerBeforeDeleteHandler('shape', (shape, source) => { immediate(shape, source) }),
+    sideEffects.registerAfterCreateHandler('binding', immediate),
+    sideEffects.registerAfterChangeHandler('binding', (before, after, source) => { immediate(before, source); immediate(after, source) }),
+    sideEffects.registerBeforeDeleteHandler('binding', (binding, source) => { immediate(binding, source) }),
+  ] : []
+
   const unsubscribe = editor.store.listen(({ changes }) => {
     if (editor.getCurrentPageId() !== pageId) return
     let changed = false
+    let invalidatesCapture = false
     for (const record of Object.values(changes.added)) {
       if (isDiagramShape(record) && editor.isShapeInPage(record, pageId)) {
         addedIds.add(record.id)
         changed = true
+        invalidatesCapture ||= potentiallyRelevant(record)
       } else if (isSelectedBinding(record)) {
         selectedChanged = changed = true
       }
     }
     for (const [before, after] of Object.values(changes.updated)) {
-      if (isDiagramShape(before) && after.typeName === 'shape' && drawingChanged(before, after)) {
-        if (selectedIds.has(after.id)) selectedChanged = changed = true
-        else if (addedIds.has(after.id)) changed = true
+      if (isStudentShape(before) && after.typeName === 'shape' && drawingChanged(before, after)) {
+        if (selectedIds.has(after.id)) { selectedChanged = changed = true; invalidatesCapture = true }
+        else if (addedIds.has(after.id)) { changed = true; invalidatesCapture ||= potentiallyRelevant(after) }
       } else if (isSelectedBinding(before) || isSelectedBinding(after)) {
         selectedChanged = changed = true
       }
     }
     for (const record of Object.values(changes.removed)) {
-      if ((isDiagramShape(record) && selectedIds.has(record.id)) || isSelectedBinding(record)) {
+      if ((isStudentShape(record) && selectedIds.has(record.id)) || isSelectedBinding(record)) {
         selectedChanged = changed = true
+        invalidatesCapture = true
       }
     }
     if (changed) {
+      if (invalidatesCapture || selectedChanged) invalidate()
       clearTimeout(timer)
       timer = setTimeout(flush, debounceMs)
     }
@@ -198,6 +239,7 @@ export function createDiagramSynchronizer(
     dispose() {
       disposed = true
       unsubscribe()
+      synchronousDisposers.forEach(dispose => dispose())
       resetPending()
     },
   }

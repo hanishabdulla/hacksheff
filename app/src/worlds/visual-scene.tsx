@@ -140,6 +140,8 @@ export function PendulumStage({
 }: PendulumStageProps) {
   const { camera, gl, scene: threeScene } = useThree()
   const orbitRef = useRef<ComponentRef<typeof OrbitControls> | null>(null)
+  const fitGoal = useRef<{ position: THREE.Vector3; target: THREE.Vector3 } | null>(null)
+  const previousReach = useRef(scene.connections.reduce((sum, link) => sum + link.length, 0))
 
   // Refs driven at 60fps in useFrame without touching React state
   const anchorGroupRefs = useRef<Map<string, THREE.Group>>(new Map())
@@ -178,20 +180,22 @@ export function PendulumStage({
 
   // Procedural museum gallery environment reflections (no network HDRI)
   useEffect(() => {
-    const envMap = createMuseumEnvironmentMap(gl)
-    if (envMap) {
-      threeScene.environment = envMap
+    const environment = createMuseumEnvironmentMap(gl)
+    if (environment) {
+      threeScene.environment = environment.texture
     }
     return () => {
-      if (threeScene.environment === envMap) {
+      if (threeScene.environment === environment?.texture) {
         threeScene.environment = null
       }
-      envMap?.dispose()
+      environment?.dispose()
     }
   }, [gl, threeScene])
 
   // Camera framing on first mount or explicit View Reset
   useEffect(() => {
+    fitGoal.current = null
+    previousReach.current = scene.connections.reduce((sum, link) => sum + link.length, 0)
     const distance = Math.max(4.4, stage.apparatusHeight * 1.48)
     camera.position.set(
       stage.centerX + distance * 0.14,
@@ -207,6 +211,18 @@ export function PendulumStage({
     // Only re-frame automatically when scene.id changes or user clicks Reset View
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene.id, cameraResetCounter])
+
+  useEffect(() => {
+    const reach = scene.connections.reduce((sum, link) => sum + link.length, 0)
+    if (reach > previousReach.current + .02 && orbitRef.current) {
+      const target = new THREE.Vector3(stage.centerX, stage.centerY, stage.centerZ)
+      const direction = camera.position.clone().sub(orbitRef.current.target).normalize()
+      const aspect = 'aspect' in camera ? Number(camera.aspect) : 1
+      const distance = Math.max(camera.position.distanceTo(orbitRef.current.target), stage.apparatusHeight * 1.65, (stage.frameMaxX - stage.frameMinX) * 1.65 / Math.max(.5, aspect))
+      fitGoal.current = { target, position: target.clone().addScaledVector(direction, distance) }
+    }
+    previousReach.current = reach
+  }, [scene, stage, camera])
 
   // Track bob materialization progress across reconciliations before paint (no 1-frame flash)
   useLayoutEffect(() => {
@@ -443,6 +459,14 @@ export function PendulumStage({
   // Advance physics & update all 3D transforms, materializations, and trails via refs
   useFrame((_, rawDelta) => {
     const dt = Math.min(Math.max(rawDelta, 0), 0.05)
+    if (fitGoal.current && orbitRef.current && !dragRef.current) {
+      const goal = fitGoal.current
+      const alpha = 1 - Math.exp(-dt * 7)
+      camera.position.lerp(goal.position, alpha)
+      orbitRef.current.target.lerp(goal.target, alpha)
+      orbitRef.current.update()
+      if (camera.position.distanceToSquared(goal.position) < .0001) fitGoal.current = null
+    }
     runtime.step(dt)
     const snap = runtime.snapshot()
     const activeScene = runtime.scene
@@ -571,7 +595,13 @@ export function PendulumStage({
       )
       dirVecRef.current.set(dx / len, dy / len, dz / len)
       group.quaternion.setFromUnitVectors(UP_AXIS, dirVecRef.current)
-      group.scale.set(1, len, 1)
+      const progress = bobSpawnProgressRef.current.get(conn.to) ?? 1
+      const grown = 1 - Math.pow(1 - progress, 3)
+      group.scale.set(1, len * Math.max(0.01, grown), 1)
+      // Extend a new link from its supporting joint; never animate the solver constraint.
+      if (progress < 1) {
+        group.position.set(fromPos[0] + dx * grown * .5, fromPos[1] + dy * grown * .5, fromPos[2] + dz * grown * .5)
+      }
     }
 
     onFrameSnapshotRef.current(snap)
@@ -609,11 +639,12 @@ export function PendulumStage({
       <OrbitControls
         ref={orbitRef}
         makeDefault
+        onStart={() => { fitGoal.current = null }}
         enableDamping
         dampingFactor={0.08}
         enablePan={false}
         minDistance={2.2}
-        maxDistance={15}
+        maxDistance={40}
         minPolarAngle={0.25}
         maxPolarAngle={Math.PI * 0.62}
       />
@@ -822,6 +853,7 @@ export function PendulumStage({
         return (
           <group
             key={bob.id}
+            name={`world-bob-${bob.id}`}
             position={bob.position}
             ref={(el) => {
               if (el) bobGroupRefs.current.set(bob.id, el)
@@ -839,10 +871,10 @@ export function PendulumStage({
                 color={ceramicHex}
                 roughness={0.18}
                 metalness={0.04}
-                clearcoat={0.92}
+                clearcoat={0.75}
                 clearcoatRoughness={0.1}
                 reflectivity={0.85}
-                envMapIntensity={1.15}
+                envMapIntensity={0.65}
               />
             </mesh>
 

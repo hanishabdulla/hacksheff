@@ -161,9 +161,9 @@ test('fixed stepping, control changes, bounded background gaps and reset', () =>
 test('strongly unequal masses and short links pass through near alignment with finite energy', () => {
   const scene = createPendulumScene(true)
   const bobs = scene.objects.filter(obj => obj.kind === 'bob')
-  bobs[0].mass = 0.01
-  bobs[1].mass = 1000
-  scene.connections.forEach(link => { link.length = 0.05 })
+  bobs[0].mass = 0.05
+  bobs[1].mass = 20
+  scene.connections.forEach(link => { link.length = 0.1 })
   scene.gravity = 100
   const runtime = new PendulumRuntime(scene)
   const initial = runtime.snapshot().totalEnergy

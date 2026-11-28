@@ -27,6 +27,21 @@ For example, an anchor at `[0, 0, 0]` and a bob at `[0.6, -0.8, 0]` connected by
 
 ## Delivery order
 
+```mermaid
+flowchart LR
+  Baseline[Inspect latest source and baseline build] --> Contracts[Shared scene contracts]
+  Contracts --> Physics[Physics and validation]
+  Contracts --> Render[3D exhibit]
+  Contracts --> Select[Lasso and microphone]
+  Contracts --> Interpret[Interpretation and sync]
+  Physics --> Integrate[Principal integration]
+  Render --> Integrate
+  Select --> Integrate
+  Interpret --> Integrate
+  Integrate --> Review[Independent review]
+  Review --> Proof[Fixes, browser verification and build]
+```
+
 1. **Architecture** publishes the shared types, units, coordinate convention and sample geometry above.
 2. **Four specialists work in parallel** against the same scene and selection contracts.
 
@@ -39,3 +54,26 @@ For example, an anchor at `[0, 0, 0]` and a bob at `[0.6, -0.8, 0]` connected by
 
 3. **Principal integration** connects capture, interpretation, physics initialization and the world view. Surface validation failures before playback. Exercise the existing tutor path alongside the selected-world action and verify that a second action supersedes the first cleanly.
 4. **Independent QA** runs the production build and exercises both pendulum examples, reordered arrays, malformed model JSON, unsupported graphs, empty selections and off-screen selections. Check that explanation and clarification produce the intended message, simulation starts once, reset restores the original geometry, and dismissal returns control to the board.
+
+## Integrated ownership and request lifecycle
+
+Specialists delivered isolated commits. The principal alone integrated `App.tsx`, `useWorlds.ts`, audio/session changes, dependencies, and the split-screen layout. The original tldraw instance stays mounted. Scene changes reconcile within the same Canvas and solver. Closing reverses the layout and restores the saved notebook camera; the renderer is disposed after its exit completes.
+
+An explicit lasso starts one association session. Its synchronizer persists across interpreted edits, preserving the original admission envelope. Synchronous tldraw shape/binding side effects invalidate old requests inside the mutation transaction; a document-store listener debounces recapture until the pointer is up. Canceled strokes still settle pending work. Each capture, interpretation, annotation request, grounding call, and canvas write respects the current revision. Captures and network calls have bounded deadlines. Selecting unrelated ink starts a fresh physical scene rather than inheriting the previous experiment's motion.
+
+Explore uses the existing AudioEngine but suppresses Gemini Live PCM streaming while its structured turn is being recorded. Completed recordings detach their chunk buffer before yielding; recording tokens prevent a late completion from releasing the next recording's suppression.
+
+## Motion timeline
+
+| Element | Role | Start | Duration | Motion and relationship |
+| --- | --- | --- | --- | --- |
+| Selected diagram | Lead | Lasso completion | 200 ms | Temporary outline settles; no permanent ink |
+| Contextual microphone | Support | Capture completes | 200 ms | Anchored opacity/scale entrance from the drawing |
+| Notebook viewport | Lead | World opens | 540 ms | One deliberate layout contraction; editor remains interactive |
+| World panel | Support | World opens | 540 ms | Translates from the right, overlapping the contraction |
+| Notebook camera | Support | 400 ms | 480 ms | Reframes selected ink while the panel settles; resize observer corrects final framing |
+| Added bob/link | Lead | Validated reconciliation | 450 ms | Materializes and extends visually; solver constraints apply atomically |
+| 3D camera | Support | Reach grows | ~650 ms | Smoothly widens along the existing orbit direction |
+| World close | Lead | Close action | 540 ms | Reverses the panel/viewport relationship; camera restores |
+
+Tool icons, measurements, and routine pen actions do not enter in a stagger. Measurements update directly through DOM refs. Reduced-motion preferences collapse notebook and panel movement; the physical simulation remains explicitly controllable with Pause. Real-device feel and sustained frame rate remain to be checked on the demo iPad.

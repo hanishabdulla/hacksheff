@@ -12,7 +12,7 @@ export function createPendulumScene(double = false): WorldScene {
     gravity: 9.81,
     objects: [
       { id: 'anchor', kind: 'anchor', position: [0, 1.5, 0] },
-      { id: 'bob-1', kind: 'bob', position: [x, y, 0], mass: 1, radius: 0.12, color: '#3977b9' },
+      { id: 'bob-1', kind: 'bob', position: [x, y, 0], mass: 1, radius: 0.12, color: '#237b80' },
     ],
     connections: [{ id: 'rod-1', kind: 'rod', from: 'anchor', to: 'bob-1', length }],
     assumptions: [

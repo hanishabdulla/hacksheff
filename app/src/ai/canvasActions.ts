@@ -11,6 +11,7 @@ import { arrayBufferToBase64 } from './audioEngine'
 export interface CanvasSnapshot {
   bounds: Box
   jpegBase64: string
+  mimeType?: string
   isEmpty: boolean
 }
 
@@ -74,8 +75,10 @@ export async function groundTarget(
   flashModel: string,
   editor: Editor,
   snap: CanvasSnapshot,
-  target: string
+  target: string,
+  signal?: AbortSignal,
 ): Promise<Box> {
+  signal?.throwIfAborted()
   const fallbackBox = new Box(
     snap.bounds.midX - 90,
     snap.bounds.midY - 50,
@@ -96,7 +99,7 @@ export async function groundTarget(
           parts: [
             {
               inlineData: {
-                mimeType: 'image/jpeg',
+                mimeType: snap.mimeType || 'image/jpeg',
                 data: snap.jpegBase64,
               },
             },
@@ -108,6 +111,7 @@ Return ONLY a JSON object with a single key "box_2d" as [ymin, xmin, ymax, xmax]
         },
       ],
       config: {
+        abortSignal: signal,
         responseMimeType: 'application/json',
         temperature: 0,
         thinkingConfig: { thinkingBudget: 0 },
@@ -115,6 +119,7 @@ Return ONLY a JSON object with a single key "box_2d" as [ymin, xmin, ymax, xmax]
     })
 
     const raw = res.text?.trim() || ''
+    signal?.throwIfAborted()
     const parsed = JSON.parse(raw) as { box_2d?: number[] }
     const b2d = parsed.box_2d
     if (!Array.isArray(b2d) || b2d.length !== 4) return fallbackBox
@@ -148,6 +153,7 @@ Return ONLY a JSON object with a single key "box_2d" as [ymin, xmin, ymax, xmax]
 
     return box.expandBy(8)
   } catch {
+    signal?.throwIfAborted()
     return fallbackBox
   }
 }
@@ -155,8 +161,10 @@ Return ONLY a JSON object with a single key "box_2d" as [ymin, xmin, ymax, xmax]
 export async function animateLaserTo(
   editor: Editor,
   toPt: { x: number; y: number },
-  durationMs = 240
+  durationMs = 240,
+  signal?: AbortSignal,
 ): Promise<void> {
+  signal?.throwIfAborted()
   try {
     const vb = editor.getViewportPageBounds()
     const fromPt = { x: vb.maxX - 70, y: vb.maxY - 70 }
@@ -170,6 +178,7 @@ export async function animateLaserTo(
 
     const steps = 10
     for (let i = 0; i <= steps; i++) {
+      if (signal?.aborted) { editor.scribbles.stop(scribble.id); return }
       const t = i / steps
       const ease = 1 - Math.pow(1 - t, 3)
       const arcY = Math.sin(t * Math.PI) * -40
@@ -353,8 +362,12 @@ export async function executeCanvasTool(
   flashModel: string,
   imageModel: string,
   snap: CanvasSnapshot,
-  call: ToolCallInput
+  call: ToolCallInput,
+  signal?: AbortSignal,
 ): Promise<string> {
+  signal?.throwIfAborted()
+  // A selected explanation annotates the existing drawing; generation has a separate owner.
+  if (signal && !['highlight', 'draw_arrow', 'add_note', 'clear_my_marks'].includes(call.name)) return 'Use the existing drawing and world for this explanation.'
   const args = call.args || {}
 
   if (call.name === 'clear_my_marks') {
@@ -375,8 +388,9 @@ export async function executeCanvasTool(
     const color =
       tone === 'mistake' ? 'red' : tone === 'correct' ? 'green' : 'violet'
 
-    const box = await groundTarget(ai, flashModel, editor, snap, target)
-    await animateLaserTo(editor, { x: box.midX, y: box.midY })
+    const box = await groundTarget(ai, flashModel, editor, snap, target, signal)
+    await animateLaserTo(editor, { x: box.midX, y: box.midY }, 240, signal)
+    signal?.throwIfAborted()
 
     const id = createShapeId()
     if (style === 'underline') {
@@ -428,11 +442,12 @@ export async function executeCanvasTool(
     const label = args.label ? String(args.label).slice(0, 32) : ''
 
     const [fromBox, toBox] = await Promise.all([
-      groundTarget(ai, flashModel, editor, snap, fromDesc),
-      groundTarget(ai, flashModel, editor, snap, toDesc),
+      groundTarget(ai, flashModel, editor, snap, fromDesc, signal),
+      groundTarget(ai, flashModel, editor, snap, toDesc, signal),
     ])
 
-    await animateLaserTo(editor, { x: fromBox.midX, y: fromBox.midY }, 200)
+    await animateLaserTo(editor, { x: fromBox.midX, y: fromBox.midY }, 200, signal)
+    signal?.throwIfAborted()
 
     const id = createShapeId()
     editor.createShape({
@@ -462,7 +477,7 @@ export async function executeCanvasTool(
     const text = String(args.text || '').trim().slice(0, 80)
     if (!text) return 'Empty note skipped.'
 
-    const box = await groundTarget(ai, flashModel, editor, snap, nearTarget)
+    const box = await groundTarget(ai, flashModel, editor, snap, nearTarget, signal)
     const vb = editor.getViewportPageBounds()
 
     let x = box.maxX + 20
@@ -472,7 +487,8 @@ export async function executeCanvasTool(
       y = box.maxY + 18
     }
 
-    await animateLaserTo(editor, { x, y }, 200)
+    await animateLaserTo(editor, { x, y }, 200, signal)
+    signal?.throwIfAborted()
 
     const id = createShapeId()
     editor.createShape({

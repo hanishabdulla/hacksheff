@@ -47,14 +47,14 @@ function readObject(value: unknown, index: number): WorldObject {
   const obj = record(value, path)
   const objectId = id(obj.id, `${path}.id`)
   const p = list(obj.position, `${path}.position`, 3, 3)
-  const coord = (i: number) => number(p[i], `${path}.position[${i}]`, -10_000, 10_000)
+  const coord = (i: number) => number(p[i], `${path}.position[${i}]`, -20, 20)
   const position: [number, number, number] = [coord(0), coord(1), coord(2)]
   if (obj.kind === 'anchor') return { id: objectId, kind: 'anchor', position }
   if (obj.kind !== 'bob') fail(`${path}.kind`, 'expected anchor or bob')
   return {
     id: objectId, kind: 'bob', position,
-    mass: number(obj.mass, `${path}.mass`, 0.01, 1000),
-    radius: number(obj.radius, `${path}.radius`, 0.001, 100),
+    mass: number(obj.mass, `${path}.mass`, 0.05, 20),
+    radius: number(obj.radius, `${path}.radius`, 0.02, 0.5),
     color: string(obj.color, `${path}.color`, 64),
   }
 }
@@ -66,7 +66,7 @@ function readConnection(value: unknown, i: number): WorldConnection {
   return {
     id: id(c.id, `${path}.id`), kind: c.kind,
     from: id(c.from, `${path}.from`), to: id(c.to, `${path}.to`),
-    length: number(c.length, `${path}.length`, 0.05, 100),
+    length: number(c.length, `${path}.length`, 0.1, 5),
   }
 }
 

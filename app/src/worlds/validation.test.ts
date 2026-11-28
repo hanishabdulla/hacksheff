@@ -29,10 +29,14 @@ test('rejects malformed scalar and array values with a field name', () => {
     [{ ...base, objects: [base.objects[0], { ...bob, position: [0, 1] }] }, /position/],
     [{ ...base, objects: [base.objects[0], { ...bob, kind: 'wheel' }] }, /kind/],
     [{ ...base, objects: [base.objects[0], { ...bob, mass: 0 }] }, /mass/],
+    [{ ...base, objects: [base.objects[0], { ...bob, mass: 1000 }] }, /mass/],
+    [{ ...base, objects: [base.objects[0], { ...bob, position: [1e4, 0, 0] }] }, /position/],
     [{ ...base, objects: [base.objects[0], { ...bob, color: 10 }] }, /color/],
     [{ ...base, objects: [base.objects[0], { ...bob, radius: -0.1 }] }, /radius/],
+    [{ ...base, objects: [base.objects[0], { ...bob, radius: 100 }] }, /radius/],
     [{ ...base, connections: [{ ...rod, length: NaN }] }, /length/],
     [{ ...base, connections: [{ ...rod, length: 0 }] }, /length/],
+    [{ ...base, connections: [{ ...rod, length: 100 }] }, /length/],
     [{ ...base, connections: [{ ...rod, kind: 'spring' }] }, /kind/],
   ]
   for (const [value, message] of cases) assert.throws(() => validateScene(value), message)

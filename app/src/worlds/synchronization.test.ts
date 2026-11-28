@@ -22,12 +22,28 @@ function mockEditor(...initial: Shape[]) {
   let page = 'page:main'
   type Changes = { added: Record<string, TLRecord>; updated: Record<string, [TLRecord, TLRecord]>; removed: Record<string, TLRecord> }
   let listener: ((entry: { changes: Changes }) => void) | undefined
+  const hooks = new Map<string, Set<(...args: any[]) => void>>()
+  const pendingEntries: Changes[] = []
+  function register(kind: string, type: string, callback: (...args: any[]) => void) {
+    const key = `${kind}:${type}`
+    if (!hooks.has(key)) hooks.set(key, new Set())
+    hooks.get(key)!.add(callback)
+    return () => { hooks.get(key)!.delete(callback) }
+  }
+  function fire(kind: string, type: string, ...args: unknown[]) {
+    hooks.get(`${kind}:${type}`)?.forEach(callback => callback(...args, 'user'))
+  }
   const editor = {
     inputs,
     getCurrentPageId: () => page,
     getShape: (id: string) => shapes.get(id),
     isShapeInPage: (record: Shape, pageId: string) => record.parentId === pageId,
     getShapePageBounds: ({ x, y, props: { w, h } }: Shape) => ({ x, y, w, h }),
+    sideEffects: {
+      registerAfterCreateHandler: (type: string, callback: (...args: any[]) => void) => register('create', type, callback),
+      registerAfterChangeHandler: (type: string, callback: (...args: any[]) => void) => register('change', type, callback),
+      registerBeforeDeleteHandler: (type: string, callback: (...args: any[]) => void) => register('delete', type, callback),
+    },
     store: {
       listen(callback: typeof listener, filter: unknown) {
         assert.deepEqual(filter, { source: 'user', scope: 'document' })
@@ -40,21 +56,27 @@ function mockEditor(...initial: Shape[]) {
     editor,
     inputs,
     switchPage(next: string) { page = next },
-    edit({ add = [], update = [], remove = [] }: { add?: Shape[]; update?: Shape[]; remove?: Shape[] }) {
+    flushListener() { pendingEntries.splice(0).forEach(changes => listener?.({ changes })) },
+    edit({ add = [], update = [], remove = [], deferListener = false }: { add?: Shape[]; update?: Shape[]; remove?: Shape[]; deferListener?: boolean }) {
       const changes: Changes = { added: {}, updated: {}, removed: {} }
       for (const record of add) {
         shapes.set(record.id, record)
         changes.added[record.id] = record as unknown as TLRecord
+        fire('create', 'shape', record)
       }
       for (const record of update) {
-        changes.updated[record.id] = [shapes.get(record.id), record] as unknown as [TLRecord, TLRecord]
+        const before = shapes.get(record.id)
+        changes.updated[record.id] = [before, record] as unknown as [TLRecord, TLRecord]
         shapes.set(record.id, record)
+        fire('change', 'shape', before, record)
       }
       for (const record of remove) {
+        fire('delete', 'shape', record)
         shapes.delete(record.id)
         changes.removed[record.id] = record as unknown as TLRecord
       }
-      listener?.({ changes })
+      if (deferListener) pendingEntries.push(changes)
+      else listener?.({ changes })
     },
   }
 }
@@ -178,4 +200,73 @@ test('only the newest capture or interpretation can apply after rapid revisions'
   assert.equal(third.signal.aborted, true)
   assert.equal(gate.isCurrent(third.revision), false)
   assert.ok(gate.next().revision > third.revision)
+})
+
+test('invalidates in-flight capture immediately on relevant ink, before the stroke debounce', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const board = mockEditor(pivot, bob)
+  const gate = new LatestRequestGate()
+  const request = gate.next()
+  let notifications = 0
+  const sync = createDiagramSynchronizer(board.editor, selection, () => notifications++, {
+    debounceMs, onInvalidate: () => gate.cancel(),
+  })
+  t.after(sync.dispose)
+  board.edit({ add: [shape('distant', 500, 500, 10, 10)] })
+  assert.equal(gate.isCurrent(request.revision), true)
+  board.inputs.isPointing = true
+  board.edit({ add: [shape('new-link', 80, 98, 3, 61)] })
+  assert.equal(gate.isCurrent(request.revision), false)
+  assert.equal(request.signal.aborted, true)
+  assert.equal(notifications, 0)
+  board.inputs.isPointing = false
+  t.mock.timers.tick(debounceMs)
+  assert.equal(notifications, 1)
+})
+
+test('changes to a selected typed mass label trigger a new interpretation', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const label = shape('mass', 80, 78, 12, 10, 'text')
+  const board = mockEditor(pivot, bob, label)
+  let notifications = 0
+  const sync = createDiagramSynchronizer(board.editor, { ...selection, shapeIds: [...selection.shapeIds, label.id] }, () => notifications++, { debounceMs })
+  t.after(sync.dispose)
+  board.edit({ update: [{ ...label, props: { ...label.props, text: '2 kg' } } as Shape] })
+  t.mock.timers.tick(debounceMs)
+  assert.equal(notifications, 1)
+})
+
+test('synchronous side effects cancel stale work before the deferred store listener flushes', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const board = mockEditor(pivot, bob)
+  const gate = new LatestRequestGate()
+  const request = gate.next()
+  let notifications = 0
+  const sync = createDiagramSynchronizer(board.editor, selection, () => notifications++, { debounceMs, onInvalidate: () => gate.cancel() })
+  t.after(sync.dispose)
+  board.edit({ update: [{ ...bob, x: 72 }], deferListener: true })
+  assert.equal(request.signal.aborted, true)
+  assert.equal(gate.isCurrent(request.revision), false)
+  assert.equal(notifications, 0)
+  board.flushListener()
+  t.mock.timers.tick(debounceMs)
+  assert.equal(notifications, 1)
+})
+
+test('a canceled attached stroke still settles the invalidated selection', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const board = mockEditor(pivot, bob)
+  const changes: DiagramSelection[] = []
+  const sync = createDiagramSynchronizer(board.editor, selection, value => changes.push(value), { debounceMs })
+  t.after(sync.dispose)
+  const contact = shape('canceled', 82, 90, 1, 1)
+  const overlong = { ...contact, props: { w: 1, h: 800 } }
+  board.inputs.isPointing = true
+  board.edit({ add: [contact] })
+  board.edit({ update: [overlong] })
+  board.edit({ remove: [overlong] })
+  board.inputs.isPointing = false
+  t.mock.timers.tick(debounceMs)
+  assert.equal(changes.length, 1)
+  assert.deepEqual(new Set(changes[0].shapeIds), new Set(selection.shapeIds))
 })

@@ -8,4 +8,4 @@ The single pendulum obeys θ″ = −(g/L) sin θ. For two bobs, the solver inte
 
 Reconciliation preserves the simulated angle and angular velocity of a link when the world, connection, supporting object and bob IDs match. A new link takes its authored angle and starts at rest. Edits to gravity, mass and length take effect immediately and can change the system's energy. Reset uses the latest authored pose. A drag holds the system, projects the pointer onto the link's circle around its current parent, and releases both bobs from rest.
 
-The validator admits gravity from 0 to 100 m/s², link lengths from 0.05 to 100 m, masses from 0.01 to 1000 kg, and visual radii from 0.001 to 100 m. World coordinates are finite and bounded to ±10,000 m.
+The validator admits gravity from 0 to 100 m/s², link lengths from 0.1 to 5 m, masses from 0.05 to 20 kg, and visual radii from 0.02 to 0.5 m. World coordinates are finite and bounded to ±20 m. These lab-scale limits protect interpretation and interactive rendering; the mathematical solver is tested at the accepted mass/length extremes.

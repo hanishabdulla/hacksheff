@@ -80,7 +80,7 @@ export async function captureSelection(
   // An empty ID list instructs tldraw to export the whole page.
   if (ids.length === 0) throw new Error('Circle some of your drawing to explore it.')
 
-  const { blob } = await editor.toImage(ids, {
+  const exportImage = editor.toImage(ids, {
     format: 'png',
     bounds: new Box(x, y, w, h),
     padding: 0,
@@ -88,6 +88,14 @@ export async function captureSelection(
     pixelRatio: 1,
     scale: Math.min(2, MAX_CAPTURE_SIZE / Math.max(w, h)),
   })
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => reject(new Error('The drawing capture took too long. Try again when notebook assets finish loading.')), 12_000)
+  })
+  let result: Awaited<typeof exportImage>
+  try { result = await Promise.race([exportImage, deadline]) }
+  finally { clearTimeout(timeout) }
+  const { blob } = result
   if (blob.size === 0) throw new Error('The diagram capture was empty.')
 
   return {

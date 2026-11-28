@@ -41,3 +41,7 @@ export interface SelectedDiagram {
   bounds: { x: number; y: number; w: number; h: number }
   imageDataUrl: string
 }
+
+/** Short integration names retained across notebook and interpreter modules. */
+export type DiagramSelection = SelectedDiagram
+export type InterpretationResult = SceneInterpretationResult

@@ -124,8 +124,6 @@ function formatAssumptionsNote(assumptions: WorldScene['assumptions']): string {
     if (items.length > 0) {
       return items.join(' · ')
     }
-  } else if (typeof assumptions === 'string' && assumptions.trim().length > 0) {
-    return assumptions.trim()
   }
   return baseline
 }

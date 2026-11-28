@@ -194,13 +194,16 @@ export class AudioEngine {
   async stopCapture(): Promise<{ wavBase64: string; durationMs: number }> {
     this.isCapturing = false
     this.workletNode?.port.postMessage({ capturing: false })
+    // Detach this turn before yielding: a new capture owns a different buffer.
+    const finishedChunks = this.recordedChunks
+    this.recordedChunks = []
     // Give worklet a tiny tick to flush final tail buffer
     await new Promise((r) => setTimeout(r, 45))
 
     let totalSamples = 0
-    for (const c of this.recordedChunks) totalSamples += c.length
+    for (const c of finishedChunks) totalSamples += c.length
     const durationMs = Math.round((totalSamples / 16000) * 1000)
-    const wavBuf = encodeWavFromInt16Chunks(this.recordedChunks, 16000)
+    const wavBuf = encodeWavFromInt16Chunks(finishedChunks, 16000)
     return {
       wavBase64: arrayBufferToBase64(wavBuf),
       durationMs,
