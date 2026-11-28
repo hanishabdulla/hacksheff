@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "vite --host",
     "build": "tsc -b && vite build",
-    "preview": "vite preview --host",
-    "test": "NODE_ENV=test tsx --test src/worlds/*.test.ts",
-    "test:browser": "node scripts/browser-smoke.mjs"
+    "preview": "node server/index.mjs",
+    "start": "node server/index.mjs",
+    "test": "NODE_ENV=test tsx --test src/worlds/*.test.ts src/notebook/*.test.ts server/*.test.mjs",
+    "test:browser": "node scripts/notebook-smoke.mjs"
   },
   "dependencies": {
     "@google/genai": "latest",

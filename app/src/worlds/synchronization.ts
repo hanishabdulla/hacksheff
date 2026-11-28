@@ -5,7 +5,7 @@ type Bounds = DiagramSelection['bounds']
 const attachmentGap = 18
 
 function isStudentShape(record: TLRecord): record is TLShape {
-  return record.typeName === 'shape' && !record.meta.ai
+  return record.typeName === 'shape' && !record.meta.ai && record.type !== 'attachment'
 }
 
 function isDiagramShape(record: TLRecord): record is TLShape {

@@ -7,9 +7,26 @@ import {
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { Mic, Send, Square, X } from 'lucide-react'
+import {
+  Mic,
+  Send,
+  Square,
+  X,
+  Keyboard,
+  Box as BoxIcon,
+  Play,
+  MessageCircle,
+  LoaderCircle,
+  Volume2,
+} from 'lucide-react'
 import { Box, useValue, type Editor, type TLPageId, type TLShapeId, type VecLike } from 'tldraw'
-import { captureSelection, collectDiagramShapes, getLassoBounds, type DiagramSelection } from './selection'
+import {
+  captureSelection,
+  collectDiagramShapes,
+  getLassoBounds,
+  getTextSwipeBounds,
+  type DiagramSelection,
+} from './selection'
 import './explore.css'
 
 export interface ExploreOverlayProps {
@@ -27,6 +44,8 @@ export interface ExploreOverlayProps {
   message?: string
   disabled?: boolean
   compact?: boolean
+  onDismiss?: () => void
+  speaking?: boolean
 }
 
 type Bounds = DiagramSelection['bounds']
@@ -58,6 +77,7 @@ export function ExploreOverlay({
   onSelection,
   onActiveChange,
   disabled,
+  onDismiss,
   ...promptProps
 }: ExploreOverlayProps) {
   const stroke = useRef<LassoStroke | null>(null)
@@ -72,28 +92,35 @@ export function ExploreOverlay({
   const [notice, setNotice] = useState('')
   const [capturing, setCapturing] = useState(false)
   const pageId = useValue('Explore page', () => editor.getCurrentPageId(), [editor])
-  const view = useValue('Explore projection', () => {
-    const viewport = editor.getViewportScreenBounds()
-    const bounds = selection?.bounds
-    const ownOutline = outline && sameBounds(outline.bounds, bounds) ? outline : null
-    const onPage = ownOutline
-      ? ownOutline.pageId === pageId
-      : selection?.shapeIds.some((id) => editor.getCurrentPageShapeIds().has(id as TLShapeId))
-    const showSelection = !active && bounds && onPage && !sameBounds(dismissed, bounds)
-    const points = active
-      ? draft
-      : showSelection && (ownOutline?.points ?? new Box(bounds.x, bounds.y, bounds.w, bounds.h).corners)
+  const view = useValue(
+    'Explore projection',
+    () => {
+      const viewport = editor.getViewportScreenBounds()
+      const bounds = selection?.bounds
+      const ownOutline = outline && sameBounds(outline.bounds, bounds) ? outline : null
+      const onPage = ownOutline
+        ? ownOutline.pageId === pageId
+        : selection?.shapeIds.some((id) => editor.getCurrentPageShapeIds().has(id as TLShapeId))
+      const showSelection = !active && bounds && onPage && !sameBounds(dismissed, bounds)
+      const points = active
+        ? draft
+        : showSelection &&
+          (ownOutline?.points ?? new Box(bounds.x, bounds.y, bounds.w, bounds.h).corners)
 
-    return {
-      width: viewport.w,
-      height: Math.max(180, viewport.h - 96), // Keep the prompt clear of the drawing toolbar.
-      points: points ? points.map((point) => editor.pageToViewport(point)) : [],
-      anchor: showSelection ? editor.pageToViewport({
-        x: bounds.x + bounds.w,
-        y: bounds.y + bounds.h,
-      }) : null,
-    }
-  }, [editor, pageId, active, draft, outline, selection, dismissed])
+      return {
+        width: viewport.w,
+        height: Math.max(180, viewport.h - 48), // Keep the prompt clear of the drawing toolbar.
+        points: points ? points.map((point) => editor.pageToViewport(point)) : [],
+        anchor: showSelection
+          ? editor.pageToViewport({
+              x: bounds.x + bounds.w,
+              y: bounds.y + bounds.h,
+            })
+          : null,
+      }
+    },
+    [editor, pageId, active, draft, outline, selection, dismissed]
+  )
 
   const endStroke = () => {
     const current = stroke.current
@@ -155,7 +182,8 @@ export function ExploreOverlay({
     if (!current || current.id !== event.pointerId) return
     const point = editor.screenToPage({ x: event.clientX, y: event.clientY })
     const last = current.points[current.points.length - 1]
-    if (Math.hypot(point.x - last.x, point.y - last.y) * editor.getZoomLevel() < SAMPLE_DISTANCE) return
+    if (Math.hypot(point.x - last.x, point.y - last.y) * editor.getZoomLevel() < SAMPLE_DISTANCE)
+      return
     current.points = [...current.points, point]
     setDraft(current.points)
   }
@@ -172,14 +200,15 @@ export function ExploreOverlay({
     const points = [...current.points, editor.screenToPage({ x: event.clientX, y: event.clientY })]
     endStroke()
 
-    const bounds = getLassoBounds(points, editor.getZoomLevel())
+    const swipe = getTextSwipeBounds(points, editor.getZoomLevel())
+    const bounds = getLassoBounds(points, editor.getZoomLevel()) || swipe
     if (!bounds) {
       setDraft(null)
       setNotice('Draw a larger loop around your diagram.')
       return
     }
 
-    const shapeIds = collectDiagramShapes(editor, points)
+    const shapeIds = collectDiagramShapes(editor, swipe || points)
     if (shapeIds.length === 0) {
       setDraft(null)
       setNotice('No drawing inside that loop. Try circling part of your diagram.')
@@ -207,7 +236,11 @@ export function ExploreOverlay({
     setCapturing(false)
     setDraft(null)
     setDismissed(null)
-    setOutline({ pageId, bounds, points })
+    setOutline({
+      pageId,
+      bounds,
+      points: swipe ? new Box(bounds.x, bounds.y, bounds.w, bounds.h).corners : points,
+    })
     onSelection(captured)
     onActiveChange(false)
   }
@@ -250,7 +283,10 @@ export function ExploreOverlay({
           anchor={view.anchor}
           width={view.width}
           height={view.height}
-          onDismiss={() => setDismissed(selection.bounds)}
+          onDismiss={() => {
+            setDismissed(selection.bounds)
+            onDismiss?.()
+          }}
         />
       )}
     </div>
@@ -259,7 +295,15 @@ export function ExploreOverlay({
 
 type ExplorePromptProps = Pick<
   ExploreOverlayProps,
-  'onPrompt' | 'onRecordStart' | 'onRecordEnd' | 'onRecordCancel' | 'recording' | 'busy' | 'message' | 'disabled' | 'compact'
+  | 'onPrompt'
+  | 'onRecordStart'
+  | 'onRecordEnd'
+  | 'onRecordCancel'
+  | 'recording'
+  | 'busy'
+  | 'message'
+  | 'disabled'
+  | 'speaking'
 > & {
   editor: Editor
   shapeIds: string[]
@@ -268,7 +312,6 @@ type ExplorePromptProps = Pick<
   height: number
   onDismiss: () => void
 }
-
 function ExplorePrompt({
   editor,
   shapeIds,
@@ -284,209 +327,160 @@ function ExplorePrompt({
   busy,
   message,
   disabled,
-  compact,
+  speaking,
 }: ExplorePromptProps) {
-  const card = useRef<HTMLDivElement>(null)
-  const micPress = useRef<{
-    id: number
-    target: HTMLButtonElement
-    startedAt: number
-    wasRecording: boolean
-  } | null>(null)
-  const recordingHere = useRef(false)
-  const [size, setSize] = useState({ w: 0, h: 0 })
   const [text, setText] = useState('')
-  const placement = useRef(0)
-
-  useLayoutEffect(() => {
-    const element = card.current
-    if (!element) return
-    const measure = () => setSize({ w: element.offsetWidth, h: element.offsetHeight })
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-
-  const cancelRecording = () => {
-    const press = micPress.current
-    micPress.current = null
-    if (press) releasePointer(press.target, press.id)
-    if (!recordingHere.current) return
-    recordingHere.current = false
-    onRecordCancel?.()
-  }
-  const cancelAfterInterruption = useEffectEvent(cancelRecording)
-  useEffect(() => {
-    if (!recording) recordingHere.current = false
-  }, [recording])
-  useEffect(() => {
-    const onVisibilityChange = () => {
-      if (document.hidden) cancelAfterInterruption()
-    }
-    const onBlur = () => cancelAfterInterruption()
-    window.addEventListener('blur', onBlur)
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    return () => {
-      window.removeEventListener('blur', onBlur)
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-      cancelAfterInterruption()
-    }
-  }, [])
-
-  const startRecording = () => {
-    recordingHere.current = true
-    onRecordStart()
-  }
-  const endRecording = () => {
-    recordingHere.current = false
-    onRecordEnd()
-  }
-  const micDisabled = Boolean((disabled || busy) && !recording)
-  const promptDisabled = Boolean(disabled || busy || recording)
-
-  const micDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!event.isPrimary || event.button !== 0 || micPress.current || micDisabled) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-    const wasRecording = recording || recordingHere.current
-    micPress.current = {
-      id: event.pointerId,
-      target: event.currentTarget,
-      startedAt: event.timeStamp,
-      wasRecording,
-    }
-    if (!wasRecording) startRecording()
-  }
-  const micUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const press = micPress.current
-    if (!press || press.id !== event.pointerId) return
-    micPress.current = null
-    releasePointer(event.currentTarget, event.pointerId)
-    if (press.wasRecording || event.timeStamp - press.startedAt >= HOLD_TIME) endRecording()
-  }
-  const micCancel = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (micPress.current?.id === event.pointerId) cancelRecording()
-  }
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (promptDisabled || !text.trim()) return
-    onPrompt(text.trim())
-    setText('')
-  }
-
-  const clampLeft = (value: number) => Math.max(CARD_MARGIN, Math.min(value, width - size.w - CARD_MARGIN))
-  const clampTop = (value: number) => Math.max(CARD_MARGIN, Math.min(value, height - size.h - CARD_MARGIN))
-  const preferredLeft = clampLeft(anchor.x + 8)
-  const preferredTop = anchor.y + 8 + size.h + CARD_MARGIN <= height
-    ? anchor.y + 8
-    : anchor.y - size.h - 8
+  const [typing, setTyping] = useState(false)
+  const w = 244,
+    h = (typing ? 124 : 74) + (message && !speaking ? 54 : 0)
+  const clamp = (v: number, max: number) => Math.max(12, Math.min(v, max - 12))
   const candidates = [
-    { left: preferredLeft, top: clampTop(preferredTop) },
-    { left: CARD_MARGIN, top: clampTop(preferredTop) },
-    { left: CARD_MARGIN, top: clampTop(height - size.h - CARD_MARGIN) },
-    { left: preferredLeft, top: clampTop(70) },
-    { left: CARD_MARGIN, top: clampTop(70) },
+    { left: anchor.x + 16, top: anchor.y - 56 },
+    { left: anchor.x - w - 16, top: anchor.y + 16 },
+    { left: width - w - 18, top: height - h - 20 },
+    { left: 12, top: 16 },
   ]
-  const scored = candidates.map((position, index) => {
-    const { left, top } = position
-    const viewport = editor.getViewportScreenBounds()
-    const polygon = new Box(left, top, size.w, size.h).corners.map(point => editor.screenToPage({ x: point.x + viewport.x, y: point.y + viewport.y }))
-    const hits = shapeIds.reduce((total, id) => {
-      const shape = editor.getShape(id as TLShapeId)
-      if (!shape) return total
-      return total + Number(editor.getShapeGeometry(shape).transform(editor.getShapePageTransform(shape)).overlapsPolygon(polygon))
-    }, 0)
-    const distance = Math.hypot(left + size.w / 2 - anchor.x, top + size.h / 2 - anchor.y)
-    return { ...position, index, score: hits * 10000 + distance * .1 - (placement.current === index ? 20 : 0) }
-  }).sort((a, b) => a.score - b.score)
-  const { left, top, index } = scored[0]
-  placement.current = index
-  const originX = Math.max(0, Math.min(anchor.x - left, size.w))
-  const originY = Math.max(0, Math.min(anchor.y - top, size.h))
-
+  const scored = candidates
+    .map((p) => {
+      const left = clamp(p.left, width - w),
+        top = clamp(p.top, height - h)
+      const viewport = editor.getViewportScreenBounds()
+      const polygon = new Box(left, top, w, h).corners.map((p) =>
+        editor.screenToPage({ x: p.x + viewport.x, y: p.y + viewport.y })
+      )
+      const hits = [...editor.getCurrentPageShapeIds()].reduce((count, id) => {
+        const s = editor.getShape(id as TLShapeId)
+        return (
+          count +
+          Number(
+            !!s &&
+              editor
+                .getShapeGeometry(s)
+                .transform(editor.getShapePageTransform(s))
+                .overlapsPolygon(polygon)
+          )
+        )
+      }, 0)
+      return { left, top, score: hits * 10000 + Math.hypot(left - anchor.x, top - anchor.y) }
+    })
+    .sort((a, b) => a.score - b.score)
+  const { left, top } = scored[0]
   return (
     <div
-      className="chalk-explore-card-position"
-      ref={card}
+      className="context-explore"
       style={{ left, top }}
-      onPointerDown={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        event.stopPropagation()
-        if (event.key === 'Escape') {
-          cancelRecording()
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Escape') {
+          onRecordCancel?.()
           onDismiss()
         }
       }}
     >
-      <section
-        className="chalk-explore-card"
-        aria-label="Explore your diagram"
-        aria-busy={busy}
-        style={{
-          maxHeight: Math.max(0, height - 2 * CARD_MARGIN),
-          transformOrigin: `${originX}px ${originY}px`,
-        }}
-      >
+      <div className="context-main">
         <button
-          className="chalk-explore-close"
-          type="button"
-          aria-label="Dismiss Explore prompt"
-          onClick={onDismiss}
+          className={`context-mic ${recording ? 'listening' : ''}`}
+          aria-label={recording ? 'Stop recording' : 'Record a question'}
+          aria-pressed={recording}
+          disabled={busy || disabled}
+          onClick={() => (recording ? onRecordEnd() : onRecordStart())}
         >
-          <X size={16} aria-hidden="true" />
+          {recording ? (
+            <Square size={16} />
+          ) : busy ? (
+            <LoaderCircle size={19} className="spin" />
+          ) : speaking ? (
+            <Volume2 size={19} />
+          ) : (
+            <Mic size={19} />
+          )}
         </button>
-        <div className="chalk-explore-card-header">
-          <button
-            className="chalk-explore-mic"
-            type="button"
-            aria-label={recording ? 'Stop recording' : 'Record a question'}
-            aria-pressed={recording}
-            disabled={micDisabled}
-            onPointerDown={micDown}
-            onPointerUp={micUp}
-            onPointerCancel={micCancel}
-            onLostPointerCapture={micCancel}
-            onContextMenu={(event) => event.preventDefault()}
-            onClick={(event) => {
-              if (event.detail !== 0) return
-              if (recording || recordingHere.current) endRecording()
-              else startRecording()
-            }}
-          >
-            {recording ? <Square size={17} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
-          </button>
-          <div>
-            <h2>{compact ? 'Ask about this world' : 'What would you like to explore?'}</h2>
-            <p>{recording ? 'Listening…' : 'Hold or tap to ask'}</p>
-          </div>
-        </div>
-        <form className="chalk-explore-form" onSubmit={submit}>
+        <span className="context-state" role="status">
+          {recording
+            ? 'Listening…'
+            : busy
+              ? 'Thinking…'
+              : speaking
+                ? 'Speaking…'
+                : 'Ask about this'}
+        </span>
+        <button
+          title="Type a question"
+          aria-label="Type a question"
+          onClick={() => {
+            onRecordCancel?.()
+            setTyping((v) => !v)
+          }}
+        >
+          <Keyboard size={17} />
+        </button>
+        <button
+          aria-label="Dismiss Explore prompt"
+          onClick={() => {
+            onRecordCancel?.()
+            onDismiss()
+          }}
+        >
+          <X size={15} />
+        </button>
+      </div>
+      <div className="context-actions">
+        <button
+          disabled={busy || recording}
+          onClick={() => onPrompt('Explain this selection briefly.')}
+        >
+          <MessageCircle size={12} />
+          Explain
+        </button>
+        <button
+          disabled={busy || recording}
+          onClick={() =>
+            onPrompt('Create an interactive simulation faithful to the selected diagram.')
+          }
+        >
+          <Play size={12} />
+          Simulate
+        </button>
+        <button
+          disabled={busy || recording}
+          onClick={() =>
+            onPrompt('Open this selection for 3D inspection and component exploration in Pearce.')
+          }
+        >
+          <BoxIcon size={12} />
+          3D
+        </button>
+      </div>
+      {typing && (
+        <form
+          className="context-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (text.trim()) {
+              onPrompt(text)
+              setText('')
+            }
+          }}
+        >
           <input
+            autoFocus
             aria-label="Ask about your diagram"
-            placeholder="Type a question"
+            placeholder="What would you like to know?"
             value={text}
-            onChange={(event) => setText(event.target.value)}
-            disabled={promptDisabled}
+            onChange={(e) => setText(e.target.value)}
+            disabled={busy}
           />
-          <button type="submit" disabled={promptDisabled || !text.trim()} aria-label="Send question">
-            <Send size={16} aria-hidden="true" />
+          <button aria-label="Send question" disabled={busy || !text.trim()}>
+            <Send size={15} />
           </button>
         </form>
-        <div className="chalk-explore-suggestions">
-          <button type="button" disabled={promptDisabled} onClick={() => onPrompt('Explain this diagram.')}>
-            Explain
-          </button>
-          <button
-            type="button"
-            disabled={promptDisabled}
-            onClick={() => onPrompt('Build an interactive simulation of this diagram.')}
-          >
-            Simulate
-          </button>
-        </div>
-        {(message || busy) && <p className="chalk-explore-message" role="status">{message || 'Working on it…'}</p>}
-      </section>
+      )}
+      {message && !busy && !speaking && (
+        <p className="context-message" role="status">
+          {message}
+        </p>
+      )}
     </div>
   )
 }

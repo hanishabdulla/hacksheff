@@ -649,173 +649,12 @@ export function PendulumStage({
         maxPolarAngle={Math.PI * 0.62}
       />
 
-      {/* Grounded limestone gallery floor & walnut/stone exhibit plinth */}
-      <group>
-        <mesh
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[stage.centerX, stage.floorY, stage.centerZ]}
-          receiveShadow
-        >
-          <circleGeometry args={[18, 64]} />
-          <meshStandardMaterial
-            color={MUSEUM_PALETTE.limestoneFloor}
-            roughness={0.94}
-            metalness={0.0}
-          />
-        </mesh>
-
-        {/* Museum exhibit plinth beneath the brass frame */}
-        <mesh
-          position={[stage.centerX, stage.floorY + 0.035, stage.centerZ]}
-          receiveShadow
-          castShadow
-        >
-          <boxGeometry args={[beamWidth + 0.72, 0.07, 1.05]} />
-          <meshStandardMaterial
-            color={MUSEUM_PALETTE.plinthStone}
-            roughness={0.78}
-            metalness={0.05}
-          />
-        </mesh>
-        <mesh
-          position={[stage.centerX, stage.floorY + 0.08, stage.centerZ]}
-          receiveShadow
-          castShadow
-        >
-          <boxGeometry args={[beamWidth + 0.54, 0.035, 0.88]} />
-          <meshStandardMaterial
-            color={MUSEUM_PALETTE.plinthWalnut}
-            roughness={0.58}
-            metalness={0.06}
-          />
-        </mesh>
-      </group>
-
-      {/* Burnished brass museum frame */}
-      <group>
-        {/* Top horizontal brass gantry beam */}
-        <mesh
-          position={[stage.centerX, stage.beamY, stage.centerZ]}
-          rotation={[0, 0, Math.PI / 2]}
-          castShadow
-        >
-          <cylinderGeometry args={[0.036, 0.036, beamWidth + 0.16, 20]} />
-          <meshStandardMaterial
-            color={MUSEUM_PALETTE.brassMid}
-            metalness={0.88}
-            roughness={0.24}
-          />
-        </mesh>
-
-        {/* Left & right vertical brass pillars + corner finials + base collars */}
-        {[stage.frameMinX, stage.frameMaxX].map((px, i) => (
-          <group key={`pillar-${i}`} position={[px, 0, stage.centerZ]}>
-            <mesh position={[0, pillarCenterY, 0]} castShadow>
-              <cylinderGeometry args={[0.032, 0.036, pillarHeight, 20]} />
-              <meshStandardMaterial
-                color={MUSEUM_PALETTE.brassMid}
-                metalness={0.88}
-                roughness={0.26}
-              />
-            </mesh>
-            {/* Top corner joint sphere */}
-            <mesh position={[0, stage.beamY, 0]} castShadow>
-              <sphereGeometry args={[0.052, 20, 16]} />
-              <meshStandardMaterial
-                color={MUSEUM_PALETTE.brassBright}
-                metalness={0.9}
-                roughness={0.2}
-              />
-            </mesh>
-            {/* Base brass foot collar */}
-            <mesh position={[0, stage.floorY + 0.115, 0]} castShadow receiveShadow>
-              <cylinderGeometry args={[0.065, 0.08, 0.045, 24]} />
-              <meshStandardMaterial
-                color={MUSEUM_PALETTE.brassDark}
-                metalness={0.85}
-                roughness={0.3}
-              />
-            </mesh>
-          </group>
-        ))}
-
-        {/* Anchors: vertical drop stems from gantry + machined brass pivot gimbals + faint degree arc */}
-        {stage.anchors.map((anchor, idx) => {
-          const [ax, ay, az] = anchor.position
-          const dropLen = Math.max(0.04, stage.beamY - ay)
-          const dropY = dropLen * 0.5
-          return (
-            <group
-              key={anchor.id}
-              position={[ax, ay, az]}
-              ref={(el) => {
-                if (el) anchorGroupRefs.current.set(anchor.id, el)
-                else anchorGroupRefs.current.delete(anchor.id)
-              }}
-            >
-              {/* Stem from gantry beam to anchor pivot */}
-              <mesh position={[0, dropY, 0]} castShadow>
-                <cylinderGeometry args={[0.018, 0.018, dropLen, 14]} />
-                <meshStandardMaterial
-                  color={MUSEUM_PALETTE.brassDark}
-                  metalness={0.85}
-                  roughness={0.28}
-                />
-              </mesh>
-              {/* Gantry clamp collar */}
-              <mesh position={[0, dropLen, 0]}>
-                <cylinderGeometry args={[0.048, 0.048, 0.065, 20]} />
-                <meshStandardMaterial
-                  color={MUSEUM_PALETTE.brassBright}
-                  metalness={0.9}
-                  roughness={0.22}
-                />
-              </mesh>
-              {/* Pivot gimbal housing */}
-              <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
-                <cylinderGeometry args={[0.056, 0.056, 0.075, 24]} />
-                <meshStandardMaterial
-                  color={MUSEUM_PALETTE.brassBright}
-                  metalness={0.9}
-                  roughness={0.2}
-                />
-              </mesh>
-              <mesh rotation={[Math.PI / 2, 0, 0]}>
-                <cylinderGeometry args={[0.024, 0.024, 0.095, 16]} />
-                <meshStandardMaterial
-                  color={MUSEUM_PALETTE.ink}
-                  metalness={0.5}
-                  roughness={0.4}
-                />
-              </mesh>
-              {/* Discreet museum protractor arc behind primary anchor */}
-              {idx < 2 && (
-                <group position={[0, 0, -0.045]}>
-                  <mesh rotation={[0, 0, -Math.PI * 0.85]}>
-                    <ringGeometry args={[0.34, 0.355, 48, 1, 0, Math.PI * 0.7]} />
-                    <meshBasicMaterial
-                      color={MUSEUM_PALETTE.brassDark}
-                      transparent
-                      opacity={0.32}
-                      side={THREE.DoubleSide}
-                    />
-                  </mesh>
-                  {/* Vertical equilibrium plumb line reference */}
-                  <mesh position={[0, -0.22, 0]}>
-                    <planeGeometry args={[0.006, 0.44]} />
-                    <meshBasicMaterial
-                      color={MUSEUM_PALETTE.brassDark}
-                      transparent
-                      opacity={0.22}
-                      side={THREE.DoubleSide}
-                    />
-                  </mesh>
-                </group>
-              )}
-            </group>
-          )
-        })}
-      </group>
+      {/* Only the fixed support present in the source; no invented laboratory stand. */}
+      {stage.anchors.map(anchor => <group key={anchor.id} position={anchor.position}
+        ref={el => { if(el) anchorGroupRefs.current.set(anchor.id,el); else anchorGroupRefs.current.delete(anchor.id) }}>
+        <mesh position={[0,.03,0]}><boxGeometry args={[.65,.06,.18]}/><meshStandardMaterial color="#666a70" roughness={.5}/></mesh>
+        <mesh><sphereGeometry args={[.032,16,12]}/><meshStandardMaterial color="#444a52"/></mesh>
+      </group>)}
 
       {/* Connections: rigid rods and braided ropes (poses driven by useFrame refs) */}
       {scene.connections.map((conn: SceneConnection) => {
@@ -832,7 +671,7 @@ export function PendulumStage({
             <mesh castShadow>
               <cylinderGeometry args={[radius, radius, 1, 14]} />
               <meshStandardMaterial
-                color={isRope ? MUSEUM_PALETTE.ropeLinen : MUSEUM_PALETTE.rodBronze}
+                color={isRope ? '#77736b' : '#555b64'}
                 metalness={isRope ? 0.05 : 0.78}
                 roughness={isRope ? 0.85 : 0.32}
               />

@@ -128,6 +128,8 @@ function formatAssumptionsNote(assumptions: WorldScene['assumptions']): string {
   return baseline
 }
 
+const retainedRuntimes = new Map<string, PendulumRuntime>()
+
 export function WorldPanel({
   scene,
   onClose,
@@ -140,7 +142,9 @@ export function WorldPanel({
   // Single persistent PendulumRuntime mounted once; reconciled without remounting Canvas
   const runtimeRef = useRef<PendulumRuntime | null>(null)
   if (!runtimeRef.current) {
-    runtimeRef.current = new PendulumRuntime(scene)
+    runtimeRef.current = retainedRuntimes.get(scene.id) || new PendulumRuntime(scene)
+    retainedRuntimes.set(scene.id, runtimeRef.current)
+    if (retainedRuntimes.size > 12) retainedRuntimes.delete(retainedRuntimes.keys().next().value!)
   }
   const runtime = runtimeRef.current
 

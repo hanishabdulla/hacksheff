@@ -104,3 +104,13 @@ export async function captureSelection(
     imageDataUrl: `data:${blob.type};base64,${arrayBufferToBase64(await blob.arrayBuffer())}`,
   }
 }
+
+/** A thin, mostly horizontal swipe is a temporary text-selection region. */
+export function getTextSwipeBounds(points: VecLike[], zoom: number): Bounds | null {
+  if (points.length < 3 || zoom <= 0) return null
+  const b = Box.FromPoints(points)
+  const first=points[0], last=points[points.length-1]
+  if (b.w*zoom < 36 || b.h*zoom > 18 || Math.abs(last.x-first.x)*zoom < 28) return null
+  const pad=10/zoom
+  return {x:b.x-pad,y:b.y-pad,w:b.w+pad*2,h:Math.max(b.h,1)+pad*2}
+}

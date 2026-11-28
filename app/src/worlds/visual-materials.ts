@@ -25,11 +25,11 @@ const NAMED_CERAMIC_COLORS: Record<string, string> = {
   amber: MUSEUM_PALETTE.ochre,
   gold: MUSEUM_PALETTE.brassBright,
   cobalt: MUSEUM_PALETTE.cobalt,
-  blue: MUSEUM_PALETTE.cobalt,
+  blue: '#3265b0',
   plum: MUSEUM_PALETTE.plum,
   purple: MUSEUM_PALETTE.plum,
-  red: MUSEUM_PALETTE.terracotta,
-  green: MUSEUM_PALETTE.teal,
+  red: '#d93030',
+  green: '#2d784a',
   black: '#2a2723',
   ivory: '#e8dfd0',
 }
@@ -44,7 +44,7 @@ const FALLBACK_CERAMIC_CYCLE = [
 
 export function normalizeCeramicColor(raw?: string, index = 0): string {
   if (!raw || typeof raw !== 'string') {
-    return FALLBACK_CERAMIC_CYCLE[index % FALLBACK_CERAMIC_CYCLE.length]
+    return '#555b64'
   }
   const trimmed = raw.trim().toLowerCase()
   if (NAMED_CERAMIC_COLORS[trimmed]) {
@@ -53,7 +53,7 @@ export function normalizeCeramicColor(raw?: string, index = 0): string {
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(trimmed)) {
     return trimmed
   }
-  return FALLBACK_CERAMIC_CYCLE[index % FALLBACK_CERAMIC_CYCLE.length]
+  return '#555b64'
 }
 
 export function detectWebGLSupport(): { supported: boolean; reason?: string } {

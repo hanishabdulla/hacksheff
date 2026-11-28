@@ -28,7 +28,7 @@ export interface WorldScene {
 }
 
 export interface SceneInterpretationResult {
-  intent: 'explain' | 'simulate' | 'both' | 'clarify'
+  intent: 'explain' | 'simulate' | 'both' | 'clarify' | 'inspect' | 'advise' | 'annotate' | 'modify_attachment'
   /** Interpreter confidence from 0 to 1. */
   confidence: number
   message: string

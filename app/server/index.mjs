@@ -1,0 +1,54 @@
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { resolve, extname } from 'node:path'
+import { handleTts } from './tts.mjs'
+try {
+  process.loadEnvFile('.env.local')
+} catch {
+  /* Production injects runtime environment. */
+}
+const root = resolve('dist')
+const mime = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json',
+}
+createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost')
+  if (url.pathname === '/api/tts') return handleTts(req, res)
+  if (!['GET', 'HEAD'].includes(req.method)) {
+    res.writeHead(405)
+    res.end()
+    return
+  }
+  let path
+  try {
+    path = resolve(
+      root,
+      '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)
+    )
+  } catch {
+    res.writeHead(400)
+    res.end('Invalid path')
+    return
+  }
+  if (!path.startsWith(root + '/')) {
+    res.writeHead(403)
+    res.end()
+    return
+  }
+  try {
+    const data = await readFile(path)
+    res.setHeader('Content-Type', mime[extname(path)] || 'application/octet-stream')
+    res.end(req.method === 'HEAD' ? undefined : data)
+  } catch {
+    res.writeHead(404)
+    res.end('Not found')
+  }
+}).listen(Number(process.env.PORT || 4173), '0.0.0.0', () =>
+  console.log('Chalk listening on port ' + (process.env.PORT || 4173))
+)

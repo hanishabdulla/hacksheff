@@ -76,6 +76,11 @@ export class AudioEngine {
   public onPlaybackStateChange: ((playing: boolean) => void) | null = null
 
   public isInitialized = false
+  private workletLoaded = false
+  private micSource: MediaStreamAudioSourceNode | null = null
+  private micSilent: GainNode | null = null
+  private micGeneration = 0
+  private micInit: Promise<boolean> | null = null
   public micReady = false
   public micError: string | null = null
 
@@ -119,26 +124,26 @@ export class AudioEngine {
         // ignore if unsupported
       }
     }
-
-    // Unlock SpeechSynthesis for turn-based fallback in the same gesture
-    if ('speechSynthesis' in window) {
-      try {
-        const u = new SpeechSynthesisUtterance('')
-        u.volume = 0
-        window.speechSynthesis.speak(u)
-      } catch {
-        // ignore
-      }
-    }
   }
 
   async initMic(): Promise<boolean> {
     if (this.micReady) return true
+    if (this.micInit) return this.micInit
+    this.micInit = this.initializeMic()
+    try {
+      return await this.micInit
+    } finally {
+      this.micInit = null
+    }
+  }
+
+  private async initializeMic(): Promise<boolean> {
+    const generation = this.micGeneration
     this.unlockSync()
     if (!this.ctx) return false
 
     try {
-      this.mediaStream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
@@ -148,8 +153,21 @@ export class AudioEngine {
         video: false,
       })
 
-      await this.ctx.audioWorklet.addModule('/capture.worklet.js')
-      const source = this.ctx.createMediaStreamSource(this.mediaStream)
+      if (generation !== this.micGeneration) {
+        stream.getTracks().forEach((t) => t.stop())
+        return false
+      }
+      this.mediaStream = stream
+      if (!this.workletLoaded) {
+        await this.ctx.audioWorklet.addModule('/capture.worklet.js')
+        this.workletLoaded = true
+      }
+      if (generation !== this.micGeneration) {
+        stream.getTracks().forEach((t) => t.stop())
+        return false
+      }
+      const source = this.ctx.createMediaStreamSource(stream)
+      this.micSource = source
       this.workletNode = new AudioWorkletNode(this.ctx, 'capture-processor')
 
       this.workletNode.port.onmessage = (e) => {
@@ -166,6 +184,7 @@ export class AudioEngine {
 
       // Connect through a silent gain to keep worklet alive on Safari without mic feedback
       const silent = this.ctx.createGain()
+      this.micSilent = silent
       silent.gain.value = 0
       source.connect(this.workletNode)
       this.workletNode.connect(silent)
@@ -176,10 +195,26 @@ export class AudioEngine {
       this.isInitialized = true
       return true
     } catch (err) {
+      this.releaseMic()
       this.micError = err instanceof Error ? err.message : String(err)
       this.isInitialized = true
       return false
     }
+  }
+
+  releaseMic(): void {
+    this.micGeneration++
+    this.isCapturing = false
+    this.mediaStream?.getTracks().forEach((track) => track.stop())
+    this.mediaStream = null
+    this.micSource?.disconnect()
+    this.micSource = null
+    this.micSilent?.disconnect()
+    this.micSilent = null
+    this.workletNode?.disconnect()
+    this.workletNode = null
+    this.micReady = false
+    this.onMicRms = null
   }
 
   startCapture(): void {
@@ -294,8 +329,9 @@ export class AudioEngine {
       utterance.pitch = 1.0
       const voices = window.speechSynthesis.getVoices()
       const preferred =
-        voices.find((v) => /Samantha|Daniel|Karen|Google US English|Google UK English/i.test(v.name)) ||
-        voices.find((v) => v.lang.startsWith('en'))
+        voices.find((v) =>
+          /Samantha|Daniel|Karen|Google US English|Google UK English/i.test(v.name)
+        ) || voices.find((v) => v.lang.startsWith('en'))
       if (preferred) utterance.voice = preferred
 
       utterance.onstart = () => this.onPlaybackStateChange?.(true)
