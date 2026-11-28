@@ -35,7 +35,7 @@ import type {
   Vector3,
 } from "./contracts";
 import { normalizeScene } from "./validation";
-import { createSimulationRuntime } from "./runtime";
+import { createSimulationRuntime, PendulumSimulationRuntime } from "./runtime";
 import {
   createModelGraph,
   reconcileModelGraph,
@@ -173,6 +173,9 @@ export function Workshop({
     runtime.reconcile(incoming);
     setScene(runtime.scene);
   }, [runtime, incoming]);
+  useEffect(() => {
+    if (runtime instanceof PendulumSimulationRuntime) return runtime.observeLab();
+  }, [runtime]);
   useEffect(() => {
     runtime.setPaused(paused);
     saved.paused = paused;

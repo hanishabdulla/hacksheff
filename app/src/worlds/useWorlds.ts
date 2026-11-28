@@ -1,3 +1,4 @@
+import { recordEvent } from '../telemetry/outbox'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
 import type { AudioEngine } from '../ai/audioEngine'
@@ -137,6 +138,11 @@ export function useWorlds(options: Options) {
           } catch {
             /* A fresh scene can recover a corrupt cache. */
           }
+        }
+        if (!updated) {
+          const topic = /pendulum/i.test(prompt) && /period/i.test(prompt)
+            ? 'pendulum-period' : previous?.family === 'pendulum' ? 'pendulum' : undefined
+          recordEvent({ kind: 'question', topic })
         }
         const result = await interpretDiagram({
           apiKey: current.apiKey,

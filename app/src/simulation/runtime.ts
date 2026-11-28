@@ -1,4 +1,5 @@
 import { PendulumRuntime } from '../worlds/physics'
+import { labSharingEnabled, recordRunEnd, recordRunStart, recordSample, subscribeLab } from '../telemetry/outbox'
 import type {
   GearObject,
   ParameterValue,
@@ -96,6 +97,59 @@ abstract class RuntimeBase implements SimulationRuntime {
 }
 export class PendulumSimulationRuntime extends RuntimeBase {
   private solver: PendulumRuntime
+  private labRun: ReturnType<typeof recordRunStart> = null
+  private labStart = 0
+
+  private endLabRun() {
+    if (this.labRun) recordRunEnd(this.labRun)
+    this.labRun = null
+  }
+
+  observeLab() {
+    const configure = () => {
+      const enabled = labSharingEnabled()
+      if (!enabled) {
+        this.labRun = null
+        this.solver.onSample = undefined
+      } else if (!this.solver.onSample) {
+        this.solver.onSample = snapshot => {
+          const { gravity, objects, connections } = this.solver.scene
+          const first = connections.find(link => objects.find(obj => obj.id === link.from)?.kind === 'anchor')!
+          const second = connections.find(link => link.from === first.to)
+          const bob = objects.find(obj => obj.id === first.to)
+          if (bob?.kind !== 'bob') return
+          const theta1 = snapshot.angles[first.to]
+          if (!this.labRun) {
+            this.labStart = snapshot.time
+            // For a resumed single pendulum, use the equivalent release angle.
+            // A trial opened mid-swing should not enter the small-angle fit just for passing vertical.
+            const energyScale = bob.mass * gravity * first.length
+            const releaseAngle = !second && energyScale > 0
+              ? Math.acos(Math.max(-1, Math.min(1, 1 - snapshot.totalEnergy / energyScale)))
+              : Math.abs(theta1)
+            this.labRun = recordRunStart({
+              model: second ? 'pendulum2' : 'pendulum1', gravity,
+              length_m: first.length, length2_m: second?.length, mass_kg: bob.mass,
+              initial_angle_deg: releaseAngle * 180 / Math.PI,
+            })
+          }
+          if (this.labRun) recordSample(this.labRun, {
+            t_sim: snapshot.time - this.labStart, theta1, omega1: snapshot.velocities[first.to],
+            theta2: second && snapshot.angles[second.to],
+            omega2: second && snapshot.velocities[second.to],
+            energy: snapshot.totalEnergy,
+          })
+        }
+      }
+    }
+    configure()
+    const unsubscribe = subscribeLab(configure)
+    return () => {
+      unsubscribe()
+      this.solver.onSample = undefined
+      this.endLabRun()
+    }
+  }
   constructor(scene: SceneInput) {
     super(scene)
     if (this.definition.family !== 'pendulum') throw new Error('Expected a pendulum')
@@ -105,6 +159,7 @@ export class PendulumSimulationRuntime extends RuntimeBase {
     this.solver.step(dt)
   }
   reset() {
+    this.endLabRun()
     this.solver.reset()
   }
   setPaused(paused: boolean) {
@@ -116,16 +171,27 @@ export class PendulumSimulationRuntime extends RuntimeBase {
     this.solver.setSpeed(speed)
   }
   reconcile(scene: SceneInput) {
+    const previous = this.solver.scene
     this.accept(scene)
-    this.solver.reconcile(toLegacyPendulum(this.definition))
+    const next = toLegacyPendulum(this.definition)
+    const physicalParameters = (definition: typeof previous) => JSON.stringify([
+      definition.id, definition.gravity,
+      definition.objects.map(object => [object.kind, object.id, object.kind === 'bob' ? object.mass : null]),
+      definition.connections.map(link => [link.id, link.from, link.to, link.length]),
+    ])
+    if (this.labRun && physicalParameters(previous) !== physicalParameters(next))
+      this.endLabRun()
+    this.solver.reconcile(next)
   }
   setParameter(id: string, value: ParameterValue) {
     const p = this.change(id, value)
+    this.endLabRun()
     this.solver.reconcile(toLegacyPendulum(this.definition))
     if (p.property === 'initialAngle') this.solver.reset()
     return this.scene
   }
   dragObject(id: string, position: Vector3) {
+    this.endLabRun()
     this.solver.dragBob(id, position)
   }
   releaseObject(id: string) {
