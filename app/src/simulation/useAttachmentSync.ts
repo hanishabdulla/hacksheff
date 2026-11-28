@@ -1,0 +1,418 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Editor, TLPageId, TLShapeId } from 'tldraw'
+import type { DiagramSelection } from '../worlds/contracts'
+import type { TutorStyle } from '../ai/geminiSession'
+import { withAbort } from '../ai/cancellation'
+import { captureSelection } from '../worlds/selection'
+import { createDiagramSynchronizer, LatestRequestGate } from '../worlds/synchronization'
+import type { AttachmentShape } from '../notebook/AttachmentShape'
+import type { ScientificScene, SceneInput } from './contracts'
+import { normalizeScene } from './validation'
+import { mergeUserParameters, parameterBindingKey, readParameterValue } from './parameters'
+import {
+  type AttachmentAssociation,
+  type AttachmentSyncStatus,
+  type AttachmentLink,
+  persistAttachmentLink,
+  readAttachmentAssociation,
+  setAttachmentSyncStatus,
+  sourceFingerprint,
+} from './associations'
+
+export interface AttachmentInterpretRequest {
+  apiKey: string
+  model: string
+  tutorStyle: TutorStyle
+  prompt: string
+  selection: DiagramSelection
+  previousScene: ScientificScene
+  currentScene: ScientificScene
+  signal: AbortSignal
+}
+export interface AttachmentSceneApplication {
+  attachmentId: TLShapeId
+  pageId: TLPageId
+  selection: DiagramSelection
+  scene: ScientificScene
+  sourceScene: ScientificScene
+  isCurrent: () => boolean
+}
+export interface AttachmentSyncOptions {
+  editor: Editor | null
+  apiKey: string
+  model: string
+  tutorStyle: TutorStyle
+  interpret: (
+    request: AttachmentInterpretRequest
+  ) => Promise<{ intent: string; message: string; scene: SceneInput | null }>
+  applyScene: (request: AttachmentSceneApplication) => Promise<unknown>
+  onError?: (message: string, attachmentId: TLShapeId) => void
+  maxAssociations?: number
+  debounceMs?: number
+}
+export interface AttachmentSyncState {
+  syncingIds: Set<TLShapeId>
+  errors: Record<string, string>
+}
+interface Entry {
+  association: AttachmentAssociation
+  gate: LatestRequestGate
+  watcher: ReturnType<typeof createDiagramSynchronizer>
+  selection: DiagramSelection
+  pending: boolean
+  running: boolean
+  disposed: boolean
+  status: AttachmentSyncStatus
+  signature: string
+}
+export interface AssociationManagerDependencies {
+  capture?: typeof captureSelection
+  watch?: typeof createDiagramSynchronizer
+}
+const equalParameter = (a: unknown, b: unknown) =>
+  typeof a === 'number' && typeof b === 'number'
+    ? Math.abs(a - b) <= 1e-5 * Math.max(1, Math.abs(a))
+    : a === b
+const cleanError = (error: unknown, key: string) => {
+  const message =
+    error instanceof Error
+      ? error.message
+      : 'Could not update this model. Its last valid scene is preserved.'
+  return (key ? message.replaceAll(key, '[redacted]') : message).slice(0, 280)
+}
+/** Independent jobs and observers per saved attachment. No current Explore selection is required. */
+export function createAttachmentAssociationManager(
+  editor: Editor,
+  options: () => AttachmentSyncOptions,
+  onState: (state: AttachmentSyncState) => void = () => {},
+  dependencies: AssociationManagerDependencies = {}
+) {
+  const entries = new Map<TLShapeId, Entry>()
+  const capture = dependencies.capture || captureSelection,
+    watch = dependencies.watch || createDiagramSynchronizer
+  const queue: Array<() => Promise<void>> = []
+  let active = 0,
+    disposed = false,
+    refreshing = false,
+    lastPublished = ''
+  let configuration = options().apiKey + '\0' + options().model
+  const publish = () => {
+    const syncingIds = new Set<TLShapeId>(),
+      errors: Record<string, string> = {}
+    for (const [id, entry] of entries) {
+      if (['waiting', 'syncing', 'preview'].includes(entry.status)) syncingIds.add(id)
+      const shape = editor.getShape<AttachmentShape>(id)
+      const state = shape?.meta.chalkSync as { error?: string } | undefined
+      if (state?.error) errors[id] = state.error
+    }
+    const signature = JSON.stringify([[...syncingIds].sort(), errors])
+    if (signature !== lastPublished) {
+      lastPublished = signature
+      onState({ syncingIds, errors })
+    }
+  }
+  const status = (entry: Entry, value: AttachmentSyncStatus, message = '') => {
+    if (entry.disposed) return
+    entry.status = value
+    setAttachmentSyncStatus(editor, entry.association.attachmentId, value, message)
+    publish()
+  }
+  const drain = () => {
+    while (!disposed && active < 2 && queue.length) {
+      const job = queue.shift()!
+      active++
+      void job().finally(() => {
+        active--
+        drain()
+      })
+    }
+  }
+  const isLive = (entry: Entry, revision: number) =>
+    !disposed &&
+    !entry.disposed &&
+    entries.get(entry.association.attachmentId) === entry &&
+    entry.gate.isCurrent(revision) &&
+    editor.getCurrentPageId() === entry.association.pageId &&
+    editor.getShape(entry.association.attachmentId)?.type === 'attachment'
+  const schedule = (entry: Entry, selection: DiagramSelection) => {
+    if (entry.disposed || disposed) return
+    entry.selection = { ...selection, imageDataUrl: '' }
+    entry.pending = true
+    // Persist membership even while offline, while retaining the last interpreted fingerprint.
+    const shape = editor.getShape<AttachmentShape>(entry.association.attachmentId)
+    if (shape?.type !== 'attachment') return
+    const latest = readAttachmentAssociation(editor, shape)
+    if (latest) entry.association = { ...latest, selection: entry.selection }
+    const link = { ...entry.association.link, sourceBounds: { ...selection.bounds } }
+    entry.association.link = link
+    persistAttachmentLink(editor, entry.association.attachmentId, link, selection)
+    if (!selection.shapeIds.length) {
+      status(entry, 'error', 'The source drawing was removed. The last valid model is preserved.')
+      return
+    }
+    const current = options()
+    if (!current.apiKey.trim()) {
+      status(entry, 'paused')
+      return
+    }
+    const request = entry.gate.next()
+    entry.pending = false
+    entry.running = true
+    status(entry, 'waiting')
+    queue.push(async () => {
+      if (!isLive(entry, request.revision)) return
+      status(entry, 'syncing')
+      try {
+        const captured = await withAbort(capture(editor, selection), request.signal)
+        if (!isLive(entry, request.revision)) return
+        // The source baseline is separate from UI-adjusted values, so changed handwriting can win.
+        const baseline = entry.association.link.sourceScene
+        const result = await withAbort(
+          current.interpret({
+            apiKey: current.apiKey,
+            model: current.model,
+            tutorStyle: current.tutorStyle,
+            selection: captured,
+            previousScene: baseline,
+            currentScene: entry.association.scene,
+            signal: request.signal,
+            prompt:
+              'Update this saved simulation to match the edited source drawing. Preserve IDs for unchanged objects, use only visible physical components, and keep unchanged source quantities. Return simulate with the revised structured scene, or clarify when connectivity is uncertain. Never replace a supported gear train with a pendulum.',
+          }),
+          request.signal
+        )
+        if (!isLive(entry, request.revision)) return
+        if (!result.scene || !['simulate', 'both'].includes(result.intent))
+          throw new Error(
+            result.message ||
+              'The revised drawing needs clarification. The last valid model is preserved.'
+          )
+        const sourceScene = normalizeScene(result.scene)
+        // Source identity is owned by the saved attachment, not a newly generated response ID.
+        const returnedId = sourceScene.id
+        sourceScene.id = entry.association.scene.id
+        sourceScene.parameters = sourceScene.parameters.map((p) =>
+          p.targetId === returnedId ? { ...p, targetId: sourceScene.id } : p
+        )
+        sourceScene.measurements = sourceScene.measurements.map((m) =>
+          m.targetId === returnedId ? { ...m, targetId: sourceScene.id } : m
+        )
+        const merged = normalizeScene(
+          mergeUserParameters(sourceScene, baseline, entry.association.link.overrides)
+        )
+        if (!isLive(entry, request.revision)) return
+        status(entry, 'preview')
+        await withAbort(
+          current.applyScene({
+            attachmentId: entry.association.attachmentId,
+            pageId: entry.association.pageId,
+            selection: captured,
+            scene: merged,
+            sourceScene,
+            isCurrent: () => isLive(entry, request.revision),
+          }),
+          request.signal
+        )
+        if (!isLive(entry, request.revision)) return
+        const savedTarget = editor.getShape<AttachmentShape>(entry.association.attachmentId)
+        const savedAssociation = savedTarget && readAttachmentAssociation(editor, savedTarget)
+        const actualScene = savedAssociation?.scene || merged
+        const nextOverrides: AttachmentLink['overrides'] = {}
+        // Retain only overrides that still apply to an unchanged source binding.
+        for (const [id, value] of Object.entries(entry.association.link.overrides)) {
+          const old =
+            baseline.parameters.find((p) => p.id === id) ||
+            sourceScene.parameters.find((p) => p.id === id)
+          const next =
+            old &&
+            sourceScene.parameters.find((p) => parameterBindingKey(p) === parameterBindingKey(old))
+          const actual =
+            next &&
+            actualScene.parameters.find((p) => parameterBindingKey(p) === parameterBindingKey(next))
+          if (
+            next &&
+            actual &&
+            !equalParameter(readParameterValue(sourceScene, next), value) &&
+            equalParameter(readParameterValue(actualScene, actual), value)
+          )
+            nextOverrides[next.id] = value
+        }
+        entry.association = {
+          ...entry.association,
+          selection: captured,
+          scene: actualScene,
+          link: {
+            ...entry.association.link,
+            sourceBounds: { ...captured.bounds },
+            sourceScene,
+            sourceFingerprint: sourceFingerprint(editor, captured.shapeIds),
+            overrides: nextOverrides,
+          },
+        }
+        persistAttachmentLink(
+          editor,
+          entry.association.attachmentId,
+          entry.association.link,
+          captured
+        )
+        const previewStatus = editor.getShape<AttachmentShape>(entry.association.attachmentId)?.meta
+          .chalkSync as { status?: string; error?: string } | undefined
+        if (previewStatus?.status === 'error' && previewStatus.error)
+          status(entry, 'error', previewStatus.error)
+        else status(entry, 'idle')
+      } catch (error) {
+        if (!isLive(entry, request.revision)) return
+        const message = cleanError(error, current.apiKey)
+        status(entry, 'error', message)
+        current.onError?.(message, entry.association.attachmentId)
+      } finally {
+        if (entry.gate.isCurrent(request.revision)) entry.running = false
+      }
+    })
+    drain()
+  }
+  const remove = (entry: Entry) => {
+    entry.disposed = true
+    entry.gate.cancel()
+    entry.watcher.dispose()
+    entries.delete(entry.association.attachmentId)
+    setAttachmentSyncStatus(editor, entry.association.attachmentId, 'idle')
+  }
+  const refresh = () => {
+    if (disposed || refreshing) return
+    refreshing = true
+    try {
+      const nextConfiguration = options().apiKey + '\0' + options().model
+      if (nextConfiguration !== configuration) {
+        configuration = nextConfiguration
+        for (const entry of entries.values()) {
+          if (entry.running || entry.status === 'paused' || entry.status === 'error') {
+            entry.gate.cancel()
+            entry.running = false
+            entry.pending = true
+          }
+        }
+      }
+      const page = editor.getCurrentPageId(),
+        max = Math.max(1, Math.min(12, options().maxAssociations || 8))
+      const associations = editor
+        .getCurrentPageShapes()
+        .filter((s): s is AttachmentShape => s.type === 'attachment')
+        .map((s) => readAttachmentAssociation(editor, s))
+        .filter((a): a is AttachmentAssociation => !!a && a.pageId === page)
+        .sort((a, b) => a.attachmentId.localeCompare(b.attachmentId))
+        .slice(0, max)
+      const ids = new Set(associations.map((a) => a.attachmentId))
+      for (const entry of [...entries.values()])
+        if (!ids.has(entry.association.attachmentId) || entry.association.pageId !== page)
+          remove(entry)
+      for (const association of associations) {
+        const signature = JSON.stringify([
+          association.pageId,
+          association.link.originalSourceIds,
+          association.link.originalBounds,
+        ])
+        let existing = entries.get(association.attachmentId)
+        if (existing?.signature !== signature && existing) {
+          remove(existing)
+          existing = undefined
+        }
+        if (existing) {
+          existing.association = { ...association, selection: existing.selection }
+          if (existing.pending && !existing.running && options().apiKey.trim())
+            schedule(existing, existing.selection)
+          continue
+        }
+        const entry = {} as Entry
+        Object.assign(entry, {
+          association,
+          gate: new LatestRequestGate(),
+          selection: association.selection,
+          pending: false,
+          running: false,
+          disposed: false,
+          status: 'idle',
+          signature,
+        })
+        entries.set(association.attachmentId, entry)
+        entry.watcher = watch(
+          editor,
+          association.selection,
+          (updated) => schedule(entry, updated),
+          {
+            debounceMs: options().debounceMs ?? 1100,
+            originalSourceIds: association.link.originalSourceIds,
+            referenceBounds: association.link.originalBounds,
+            onInvalidate: () => {
+              entry.gate.cancel()
+              entry.running = false
+              entry.pending = false
+              status(entry, 'waiting')
+            },
+          }
+        )
+        // Adopt old saved source IDs without regenerating merely because the app opened.
+        const shape = editor.getShape<AttachmentShape>(association.attachmentId)
+        if (shape && !shape.meta.chalkLink)
+          persistAttachmentLink(editor, association.attachmentId, association.link)
+        if (
+          association.link.sourceFingerprint !==
+          sourceFingerprint(editor, association.selection.shapeIds)
+        )
+          schedule(entry, association.selection)
+      }
+      publish()
+    } finally {
+      refreshing = false
+    }
+  }
+  const unsubscribe = editor.store.listen(refresh)
+  // Cancel stale work synchronously when a source switches pages or a target is deleted.
+  const disposePageHook = editor.sideEffects?.registerAfterChangeHandler(
+    'instance',
+    (before, after) => {
+      if (before.currentPageId !== after.currentPageId) {
+        for (const entry of entries.values()) entry.gate.cancel()
+        refresh()
+      }
+    }
+  )
+  const disposeDeleteHook = editor.sideEffects?.registerBeforeDeleteHandler('shape', (shape) => {
+    const entry = entries.get(shape.id)
+    if (entry) remove(entry)
+  })
+  refresh()
+  return {
+    refresh,
+    dispose() {
+      disposed = true
+      unsubscribe()
+      disposePageHook?.()
+      disposeDeleteHook?.()
+      for (const entry of [...entries.values()]) remove(entry)
+      queue.length = 0
+      onState({ syncingIds: new Set(), errors: {} })
+    },
+  }
+}
+export function useAttachmentSync(options: AttachmentSyncOptions): AttachmentSyncState {
+  const [state, setState] = useState<AttachmentSyncState>({ syncingIds: new Set(), errors: {} })
+  const latest = useRef(options)
+  latest.current = options
+  const manager = useRef<ReturnType<typeof createAttachmentAssociationManager> | null>(null)
+  useEffect(() => {
+    if (!options.editor) return
+    const instance = createAttachmentAssociationManager(
+      options.editor,
+      () => latest.current,
+      setState
+    )
+    manager.current = instance
+    return () => {
+      manager.current = null
+      instance.dispose()
+    }
+  }, [options.editor])
+  useEffect(() => manager.current?.refresh(), [options.apiKey, options.model, options.tutorStyle])
+  return state
+}

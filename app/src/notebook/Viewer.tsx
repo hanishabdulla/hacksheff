@@ -3,41 +3,41 @@ import { LoaderCircle } from 'lucide-react'
 import { useValue, type Editor } from 'tldraw'
 import type { AttachmentShape, AttachmentOpenDetail } from './AttachmentShape'
 import type { PartQuestionContext } from '../pearce/spatialPresets'
-import type { WorldScene } from '../worlds/contracts'
-import { validateScene } from '../worlds/validation'
-
+import type { ScientificScene } from '../simulation/contracts'
+import { normalizeScene } from '../simulation/validation'
+import { updateAttachmentScene } from './attachments'
+import { recordAttachmentParameterOverride } from '../simulation/associations'
 const WorldPanel = lazy(() =>
   import('../worlds/WorldPanel').then((m) => ({ default: m.WorldPanel }))
 )
 const PearcePanel = lazy(() =>
   import('../pearce/PearcePanel').then((m) => ({ default: m.PearcePanel }))
 )
-
 export function Viewer({
   editor,
   detail,
   onClose,
-  onSceneChange,
+  onAnnotationSpeak,
   onSnapshot,
   onAskChalkPart,
 }: {
   editor: Editor
   detail: AttachmentOpenDetail
   onClose: () => void
-  onSceneChange: (scene: WorldScene) => void
+  onAnnotationSpeak?: (text: string) => void
   onSnapshot: (snapshot: any) => void
   onAskChalkPart?: (context: PartQuestionContext, signal?: AbortSignal) => Promise<string> | string
 }) {
-  const shape = useValue('expanded attachment', () => editor.getShape<AttachmentShape>(detail.id), [
-    editor,
-    detail.id,
-  ])
+  const shape = useValue(
+    'expanded attachment',
+    () => editor.getShape<AttachmentShape>(detail.id),
+    [editor, detail.id]
+  )
   const [closing, setClosing] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const oldFocus = useRef(document.activeElement as HTMLElement | null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
-
   const close = () => {
     if (closing) return
     setClosing(true)
@@ -58,7 +58,6 @@ export function Viewer({
       )
     setTimeout(() => closeRef.current(), reduced ? 0 : 280)
   }
-
   useEffect(() => {
     const node = panel.current
     node?.focus({ preventScroll: true })
@@ -76,18 +75,15 @@ export function Viewer({
       )
     return () => oldFocus.current?.focus({ preventScroll: true })
   }, [])
-
   useEffect(() => {
     if (!shape) onClose()
   }, [shape, onClose])
-
-  let scene: WorldScene | null = null
+  let scene: ScientificScene | null = null
   try {
-    if (shape?.props.scene) scene = validateScene(JSON.parse(shape.props.scene))
+    if (shape?.props.scene) scene = normalizeScene(JSON.parse(shape.props.scene))
   } catch {
     /* Corrupt saved model is recoverable without breaking the notebook. */
   }
-
   return (
     <div
       className={`viewer-backdrop ${closing ? 'is-closing' : ''}`}
@@ -137,17 +133,27 @@ export function Viewer({
               scene={scene}
               onClose={close}
               onSceneChange={(value) => {
-                editor.run(
-                  () =>
-                    editor.updateShape({
-                      id: detail.id,
-                      type: 'attachment',
-                      props: { scene: JSON.stringify(value) },
-                    }),
-                  { ignoreShapeLock: true }
-                )
-                onSceneChange(value)
+                // Parameter edits target this attachment, independently of the last Explore selection.
+                let before: ScientificScene | null = null
+                try {
+                  const saved = editor.getShape<AttachmentShape>(detail.id)
+                  if (saved?.props.scene) before = normalizeScene(JSON.parse(saved.props.scene))
+                } catch {
+                  /* Invalid cache can be recovered by a valid edit. */
+                }
+                for (const parameter of value.parameters) {
+                  const previous = before?.parameters.find((p) => p.id === parameter.id)
+                  if (previous && previous.value !== parameter.value)
+                    recordAttachmentParameterOverride(
+                      editor,
+                      detail.id,
+                      parameter.id,
+                      parameter.value
+                    )
+                }
+                void updateAttachmentScene(editor, detail.id, value).catch(() => {})
               }}
+              onAnnotationSpeak={onAnnotationSpeak}
               onSnapshot={onSnapshot}
             />
           </Suspense>

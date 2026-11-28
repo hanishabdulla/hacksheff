@@ -1,4 +1,5 @@
 import type { SpatialWidgetPreset } from '../pearce/spatialPresets'
+import type { SceneInput } from '../simulation/contracts'
 
 /** Initial world coordinates in metres. +x points right and +y points up. */
 export type WorldPosition = [number, number, number]
@@ -34,7 +35,7 @@ export interface SceneInterpretationResult {
   /** Interpreter confidence from 0 to 1. */
   confidence: number
   message: string
-  scene: WorldScene | null
+  scene: SceneInput | null
   /** Optional Pearce 3D spatial configuration when intent is `inspect`. */
   spatial?: SpatialWidgetPreset
 }

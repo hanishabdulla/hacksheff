@@ -270,3 +270,24 @@ test('a canceled attached stroke still settles the invalidated selection', t => 
   assert.equal(changes.length, 1)
   assert.deepEqual(new Set(changes[0].shapeIds), new Set(selection.shapeIds))
 })
+
+
+test('restored source IDs keep the original admission envelope instead of drifting after reload', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const restoredLink = shape('restored-link', 80, 96, 3, 110)
+  const board = mockEditor(pivot, bob, restoredLink)
+  const changes: DiagramSelection[] = []
+  const restored = { ...selection, shapeIds: [...selection.shapeIds, restoredLink.id], bounds: { x: 10, y: 8, w: 80, h: 198 } }
+  const sync = createDiagramSynchronizer(board.editor, restored, next => changes.push(next), {
+    debounceMs, originalSourceIds: selection.shapeIds, referenceBounds: selection.bounds,
+  })
+  t.after(sync.dispose)
+  board.edit({ add: [shape('drift-after-reload', 80, 207, 3, 40)] })
+  t.mock.timers.tick(debounceMs)
+  assert.equal(changes.length, 0)
+  board.edit({ add: [shape('near-source', 96, 80, 8, 12)] })
+  t.mock.timers.tick(debounceMs)
+  assert.equal(changes.length, 1)
+  assert.ok(changes[0].shapeIds.includes('shape:near-source'))
+  assert.ok(!changes[0].shapeIds.includes('shape:drift-after-reload'))
+})
