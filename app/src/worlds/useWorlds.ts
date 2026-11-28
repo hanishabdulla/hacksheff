@@ -30,6 +30,8 @@ const CACHE_KEY = 'chalk-world-v1'
 interface Options {
   editor: Editor | null
   apiKey: string
+  /** The server holds a Gemini key (/api/gemini), so a browser key is optional. */
+  proxyAvailable?: boolean
   model: string
   tutorStyle: TutorStyle
   audio: () => AudioEngine | null
@@ -130,7 +132,8 @@ export function useWorlds(options: Options) {
         )
         return
       }
-      if (!current.apiKey.trim()) {
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
+      if (isOffline || (!current.apiKey.trim() && !current.proxyAvailable)) {
         setBusy(false)
         const offlineSpatial = inferSpatialPresetFromText(prompt, '', {
           requireExplicitSpatial: true,
@@ -156,7 +159,11 @@ export function useWorlds(options: Options) {
           setMessage(offline)
           return
         }
-        setMessage('Add your Gemini key in Settings to ask about these notes.')
+        setMessage(
+          isOffline
+            ? 'You are offline, so Gemini can’t read this drawing right now. Reference worlds, 3D models and items saved offline in the library still work.'
+            : 'Add your Gemini key in Settings to ask about these notes.'
+        )
         return
       }
       current.onInterrupt?.()
@@ -219,6 +226,7 @@ export function useWorlds(options: Options) {
           previousScene: previous,
           tutorStyle: current.tutorStyle,
           signal: request.signal,
+          useProxy: !!current.proxyAvailable,
         })
         if (
           !gate.current.isCurrent(request.revision) ||
@@ -229,26 +237,33 @@ export function useWorlds(options: Options) {
         if (visible.current) setSelection(captured)
         setMessage(result.message)
         current.onMessage(result.message)
+        const browserAi = current.apiKey.trim()
+          ? new GoogleGenAI({ apiKey: current.apiKey, httpOptions: { apiVersion: 'v1beta' } })
+          : null
         if (result.intent === 'annotate' || result.intent === 'advise') {
           setSyncState('Marking your notes')
-          try {
-            const marked = await annotateSelection({
-              editor: current.editor,
-              ai: new GoogleGenAI({ apiKey: current.apiKey, httpOptions: { apiVersion: 'v1beta' } }),
-              model: current.model,
-              selection: captured,
-              prompt,
-              message: result.message,
-              intent: result.intent,
-              signal: request.signal,
-            })
-            if (marked === 0) {
+          if (!browserAi) {
+            annotateLocalMistake(current.editor, captured.shapeIds, current.tutorStyle)
+          } else {
+            try {
+              const marked = await annotateSelection({
+                editor: current.editor,
+                ai: browserAi,
+                model: current.model,
+                selection: captured,
+                prompt,
+                message: result.message,
+                intent: result.intent,
+                signal: request.signal,
+              })
+              if (marked === 0) {
+                annotateLocalMistake(current.editor, captured.shapeIds, current.tutorStyle)
+              }
+            } catch (error) {
+              if (request.signal.aborted || !gate.current.isCurrent(request.revision)) throw error
+              // Marks are a bonus on top of the spoken reply; use the deterministic checker instead.
               annotateLocalMistake(current.editor, captured.shapeIds, current.tutorStyle)
             }
-          } catch (error) {
-            if (request.signal.aborted || !gate.current.isCurrent(request.revision)) throw error
-            // Marks are a bonus on top of the spoken reply; use the deterministic checker instead.
-            annotateLocalMistake(current.editor, captured.shapeIds, current.tutorStyle)
           }
           if (!gate.current.isCurrent(request.revision)) return
         }
@@ -273,7 +288,7 @@ export function useWorlds(options: Options) {
         ) {
           const title = ownLocal?.title || 'Interactive explorer'
           spawnWidgetBesideSelection(current.editor, {
-            ai: new GoogleGenAI({ apiKey: current.apiKey, httpOptions: { apiVersion: 'v1beta' } }),
+            ai: browserAi,
             model: current.model,
             selection: captured,
             title,
@@ -516,6 +531,22 @@ export function useWorlds(options: Options) {
       setCanResume(false)
     }
   }, [dismiss, updateScene])
+  /** Replays a world from the offline vault locally; a fresh interpretation reconnects it. */
+  const openSaved = useCallback(
+    (saved: SceneInput) => {
+      dismiss()
+      try {
+        const checked = normalizeScene(saved)
+        setSourceLabel('Saved offline · local playback')
+        updateScene(checked)
+        setSyncState('Saved locally')
+        setMessage('Playing a scene saved on this device. It runs fully offline.')
+      } catch {
+        setMessage('That saved scene could not be read. Open a reference experiment instead.')
+      }
+    },
+    [dismiss, updateScene]
+  )
   return {
     selection,
     scene,
@@ -536,6 +567,7 @@ export function useWorlds(options: Options) {
     dismiss,
     reference,
     resume,
+    openSaved,
     onSnapshot: useCallback((value: SimulationSnapshot) => {
       snapshot.current = value
     }, []),

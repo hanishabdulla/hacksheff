@@ -73,6 +73,37 @@ interface InterpretDiagramOptions {
   audio?: { wavBase64: string; durationMs: number }
   tutorStyle?: 'tutor' | 'explain'
   signal?: AbortSignal
+  /** With no browser key, send the request through the same-origin server proxy instead. */
+  useProxy?: boolean
+  proxyUrl?: string
+}
+
+/** Proxy errors already carry student-facing text; never wrap them in API-key advice. */
+class ProxyRequestError extends Error {}
+
+function proxyRequestError(status: number): Error {
+  if (status === 503) return new ProxyRequestError('Server-side Gemini is not configured. Add your Gemini key in Settings.')
+  if (status === 404) return new ProxyRequestError('The selected Gemini Flash model is unavailable on the server.')
+  if (status === 429) return new ProxyRequestError('Gemini reached a rate or quota limit. Wait a moment or check your Gemini quota.')
+  if (status === 413) return new ProxyRequestError('This selection is too large to send. Select a smaller part of the page.')
+  return new ProxyRequestError('Gemini could not read the diagram. Check your connection and try again.')
+}
+
+async function generateViaProxy(url: string, body: unknown, signal: AbortSignal): Promise<string | undefined> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  if (!response.ok) throw proxyRequestError(response.status)
+  const data = (await response.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: unknown; thought?: unknown }> } }>
+  }
+  const parts = data?.candidates?.[0]?.content?.parts
+  if (!Array.isArray(parts)) return undefined
+  const text = parts.map(part => (typeof part?.text === 'string' && !part.thought ? part.text : '')).join('')
+  return text || undefined
 }
 
 function hasFields(value: unknown, fields: string[]): value is Record<string, unknown> {
@@ -267,10 +298,14 @@ export async function interpretDiagram({
   audio,
   tutorStyle = 'explain',
   signal,
+  useProxy = false,
+  proxyUrl = '/api/gemini',
 }: InterpretDiagramOptions): Promise<InterpretationResult> {
   const canceled = new DOMException('Diagram interpretation was canceled.', 'AbortError')
   if (signal?.aborted) throw canceled
-  if (!apiKey.trim()) throw new Error('Connect a Gemini API key to interpret diagrams.')
+  // A browser key always takes the direct path; the proxy is only a fallback when none is set.
+  const viaProxy = !apiKey.trim() && useProxy
+  if (!apiKey.trim() && !viaProxy) throw new Error('Connect a Gemini API key to interpret diagrams.')
   if (!model.trim())
     throw new Error('Reconnect Gemini to detect a Flash model for diagram interpretation.')
 
@@ -322,30 +357,53 @@ export async function interpretDiagram({
 
   let responseText: string | undefined
   try {
-    // Match ChalkSession: Flash aliases and structured multimodal output use v1beta.
-    // The SDK defaults to v1, where the same valid key/model can return 404.
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { apiVersion: 'v1beta' },
-    })
-    const response = await Promise.race([
-      ai.models.generateContent({
-        model,
-        contents: [{ role: 'user', parts }],
-        config: {
-          abortSignal: controller.signal,
-          systemInstruction,
-          responseMimeType: 'application/json',
-          responseJsonSchema: interpretationSchema,
-          temperature: 0.2,
-        },
-      }),
-      interrupted,
-    ])
-    if (controller.signal.aborted) throw controller.signal.reason
-    responseText = response.text
+    if (viaProxy) {
+      // Same REST body the SDK sends; the server adds the key and forwards to v1beta.
+      responseText = await Promise.race([
+        generateViaProxy(
+          proxyUrl,
+          {
+            model,
+            contents: [{ role: 'user', parts }],
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            generationConfig: {
+              responseMimeType: 'application/json',
+              responseJsonSchema: interpretationSchema,
+              temperature: 0.2,
+            },
+          },
+          controller.signal
+        ),
+        interrupted,
+      ])
+      if (controller.signal.aborted) throw controller.signal.reason
+    } else {
+      // Match ChalkSession: Flash aliases and structured multimodal output use v1beta.
+      // The SDK defaults to v1, where the same valid key/model can return 404.
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { apiVersion: 'v1beta' },
+      })
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model,
+          contents: [{ role: 'user', parts }],
+          config: {
+            abortSignal: controller.signal,
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseJsonSchema: interpretationSchema,
+            temperature: 0.2,
+          },
+        }),
+        interrupted,
+      ])
+      if (controller.signal.aborted) throw controller.signal.reason
+      responseText = response.text
+    }
   } catch (error) {
     if (controller.signal.aborted) throw controller.signal.reason
+    if (error instanceof ProxyRequestError) throw error
     throw geminiRequestError(error)
   } finally {
     clearTimeout(timeout)
