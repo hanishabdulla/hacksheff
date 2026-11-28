@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { resolve, extname } from 'node:path'
 import { handleTts } from './tts.mjs'
+import { handleGemini } from './gemini.mjs'
 try {
   process.loadEnvFile('.env.local')
 } catch {
@@ -20,6 +21,7 @@ const mime = {
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.wasm': 'application/wasm',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
@@ -30,9 +32,11 @@ const mime = {
   '.igs': 'text/plain; charset=utf-8',
   '.brep': 'text/plain; charset=utf-8',
 }
+const NO_CACHE = new Set(['/', '/index.html', '/sw.js', '/manifest.webmanifest', '/asset-manifest.json'])
 createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost')
   if (url.pathname === '/api/tts') return handleTts(req, res)
+  if (url.pathname === '/api/gemini') return handleGemini(req, res)
   if (!['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(405)
     res.end()
@@ -57,6 +61,8 @@ createServer(async (req, res) => {
   try {
     const data = await readFile(path)
     res.setHeader('Content-Type', mime[extname(path)] || 'application/octet-stream')
+    // The service worker, HTML shell and offline asset list must revalidate so new builds install.
+    if (NO_CACHE.has(url.pathname)) res.setHeader('Cache-Control', 'no-cache')
     res.end(req.method === 'HEAD' ? undefined : data)
   } catch {
     res.writeHead(404)

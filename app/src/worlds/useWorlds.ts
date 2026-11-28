@@ -15,6 +15,8 @@ type Snapshot = ReturnType<PendulumRuntime['snapshot']>
 interface Options {
   editor: Editor | null
   apiKey: string
+  /** The server holds a Gemini key (/api/gemini), so a browser key is optional. */
+  proxyAvailable?: boolean
   model: string
   tutorStyle: TutorStyle
   audio: () => AudioEngine | null
@@ -89,7 +91,14 @@ export function useWorlds(options: Options) {
         setMessage('The selected diagram was removed. Draw a pendulum and circle it again.')
         return
       }
-      if (!current.apiKey.trim()) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setBusy(false)
+        setMessage(
+          'You are offline, so Gemini can’t read this drawing right now. Reference worlds, 3D models and items saved offline in the library still work.'
+        )
+        return
+      }
+      if (!current.apiKey.trim() && !current.proxyAvailable) {
         setBusy(false)
         setMessage(
           'Add your Gemini key in Settings to ask about these notes. The library also has a labelled local reference pendulum.'
@@ -128,6 +137,7 @@ export function useWorlds(options: Options) {
           previousScene: linked ? sceneRef.current || undefined : undefined,
           tutorStyle: current.tutorStyle,
           signal: request.signal,
+          useProxy: !!current.proxyAvailable,
         })
         if (!gate.current.isCurrent(request.revision)) return
         if (current.editor.getCurrentPageId() !== originatingPage) {
@@ -406,6 +416,29 @@ export function useWorlds(options: Options) {
     }
   }, [updateScene])
 
+  /** Replays a world from the offline vault locally; a fresh interpretation reconnects it. */
+  const openSaved = useCallback(
+    (saved: WorldScene) => {
+      gate.current.cancel()
+      inFlight.current = false
+      replay.current = null
+      associatedIds.current.clear()
+      snapshot.current = null
+      setBusy(false)
+      try {
+        const checked = validateScene(saved)
+        sourceRef.current = 'Saved offline · local playback'
+        setSourceLabel(sourceRef.current)
+        updateScene(checked)
+        setSyncState('Saved locally')
+        setMessage('Playing a scene saved on this device. It runs fully offline.')
+      } catch {
+        setMessage('That saved scene could not be read. Open a reference experiment instead.')
+      }
+    },
+    [updateScene]
+  )
+
   const dismiss = useCallback(
     (clearSource = false) => {
       gate.current.cancel()
@@ -456,6 +489,7 @@ export function useWorlds(options: Options) {
     recordCancel,
     reference,
     resume,
+    openSaved,
     updateScene,
     onSnapshot: useCallback((value: Snapshot) => {
       snapshot.current = value

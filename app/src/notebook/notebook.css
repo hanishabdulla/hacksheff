@@ -313,6 +313,20 @@ select:focus-visible {
   font-size: 10px;
   opacity: 0.75;
 }
+/* Honest offline status: a quiet pill only when it carries news. */
+.page-save.offline-ready {
+  color: #5c7495;
+  opacity: 0.9;
+}
+.page-save.offline {
+  color: var(--header);
+  opacity: 1;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 9px 3px 7px;
+  box-shadow: 0 1px 4px #1e2a3b12;
+}
 .page-count-divider {
   margin: 0 9px;
   opacity: 0.5;
@@ -916,6 +930,109 @@ select:focus-visible {
   line-height: 1.6;
   margin-top: 5px;
 }
+.offline-vault {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e5e8ed;
+}
+.offline-vault h3 {
+  margin: 0 0 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1.4px;
+  color: #8490a1;
+  font-weight: 500;
+}
+.offline-vault h3 span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 10px;
+  color: var(--header);
+}
+.offline-vault ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(240px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.offline-vault li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+}
+.offline-vault li:hover {
+  background: var(--toolbar);
+}
+.offline-vault .vault-insert {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 7px 6px;
+  text-align: left;
+  color: #5c7495;
+  font-size: 12px;
+}
+.offline-vault .vault-insert > svg {
+  flex-shrink: 0;
+}
+.offline-vault .vault-insert > span {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  color: var(--ink);
+}
+.offline-vault .vault-insert > span,
+.offline-vault .vault-insert small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.offline-vault .vault-insert small {
+  font-size: 10px;
+  color: #8e98a7;
+}
+.offline-vault .vault-remove {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  color: #8e98a7;
+}
+.offline-vault .vault-remove:hover {
+  color: var(--ink);
+  background: #e5e8ed;
+}
+.offline-vault > small {
+  font-size: 10px;
+  display: block;
+  color: #8e98a7;
+  line-height: 1.6;
+}
+.proxy-note {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  color: #5c7495;
+}
+.proxy-note svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
 .search-popover {
   left: 160px;
   top: calc(65px + var(--sat));
@@ -1247,6 +1364,11 @@ select:focus-visible {
   .page-save {
     visibility: hidden;
     width: 50px;
+  }
+  .page-save.offline {
+    visibility: visible;
+    width: auto;
+    white-space: nowrap;
   }
   .page-footer {
     padding-left: 12px;

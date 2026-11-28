@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Box,
+  createShapeId,
   DefaultColorStyle,
   PageRecordType,
   useValue,
@@ -24,12 +25,16 @@ import {
   Expand,
   Check,
   FlaskConical,
+  WifiOff,
+  Boxes,
+  Sparkles,
 } from 'lucide-react'
 import { AudioEngine } from './ai/audioEngine'
 import { useWorlds } from './worlds/useWorlds'
 import { ExploreOverlay } from './worlds/ExploreOverlay'
 import { type AttachmentOpenDetail } from './notebook/AttachmentShape'
 import { addAttachment, addCadCatalogAttachment } from './notebook/attachments'
+import { PAPER } from './notebook/placement'
 import { NotebookViewport } from './notebook/NotebookViewport'
 import { usePagePreviews } from './notebook/usePagePreviews'
 import { Toolbar, type NotebookTool } from './notebook/Toolbar'
@@ -39,6 +44,15 @@ import { TutorVoice, SilenceDetector } from './notebook/voice'
 import { Viewer } from './notebook/Viewer'
 import { Upload, readImage, type UploadedImage } from './notebook/Upload'
 import type { DiagramSelection, WorldScene } from './worlds/contracts'
+import {
+  listVaultEntries,
+  removeVaultEntry,
+  saveVaultEntry,
+  VAULT_CHANGE_EVENT,
+  type VaultEntry,
+} from './notebook/offlineVault'
+import { useOfflineStatus } from './notebook/serviceWorker'
+import { OFFLINE_STATUS_LABEL, type OfflineStatus } from './notebook/offlinePolicy'
 import './notebook/notebook.css'
 
 const KEY = 'chalk_gemini_api_key'
@@ -71,6 +85,9 @@ export default function App() {
     state: 'idle',
   })
   const [muted, setMuted] = useState(false)
+  const [proxyAvailable, setProxyAvailable] = useState(false)
+  const [vault, setVault] = useState<VaultEntry[]>(() => listVaultEntries())
+  const offline = useOfflineStatus()
   const file = useRef<HTMLInputElement>(null)
   const voice = useRef<TutorVoice | null>(null)
   voice.current ??= new TutorVoice((text, state, error) => setCaption({ text, state, error }))
@@ -82,6 +99,7 @@ export default function App() {
   const generation = useRef(0)
   const queue = useRef(Promise.resolve())
   const previewRevision = useRef(0)
+  const vaultTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const attach = useCallback(
     (scene: WorldScene | null, selection: DiagramSelection | null) => {
       const version = generation.current,
@@ -109,12 +127,19 @@ export default function App() {
   const worlds = useWorlds({
     editor,
     apiKey,
+    proxyAvailable,
     model: 'gemini-flash-latest',
     tutorStyle,
     audio: getAudio,
     session: () => null,
     onMessage: (text) => void voice.current?.speak(text),
-    onScene: (scene, selection) => attach(scene, selection),
+    onScene: (scene, selection) => {
+      attach(scene, selection)
+      // Every local or interpreted world is kept on this device for offline replay
+      // (debounced: slider drags in the 3D panel update the scene many times a second).
+      clearTimeout(vaultTimer.current)
+      vaultTimer.current = setTimeout(() => saveVaultEntry({ kind: 'world', scene }), 400)
+    },
     onInspect: (selection) => attach(null, selection),
     onInterrupt: () => {
       generation.current++
@@ -194,6 +219,7 @@ export default function App() {
       window.removeEventListener('chalk-open-attachment', open)
       window.removeEventListener('blur', cancel)
       document.removeEventListener('visibilitychange', visibility)
+      clearTimeout(vaultTimer.current)
       audio.current?.releaseMic()
       voice.current?.dismiss()
     }
@@ -203,6 +229,79 @@ export default function App() {
     const timer = setTimeout(() => setNotice(''), 9000)
     return () => clearTimeout(timer)
   }, [notice])
+  useEffect(() => {
+    // Optional server-side Gemini; silently unavailable offline or on static hosting.
+    const controller = new AbortController()
+    fetch('/api/gemini', { signal: controller.signal, cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((status) => {
+        if (status?.configured === true) setProxyAvailable(true)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+  useEffect(() => {
+    const refresh = () => setVault(listVaultEntries())
+    const storage = (event: StorageEvent) => {
+      if (event.key === null || event.key === 'chalk-offline-vault-v1') refresh()
+    }
+    window.addEventListener(VAULT_CHANGE_EVENT, refresh)
+    window.addEventListener('storage', storage)
+    return () => {
+      window.removeEventListener(VAULT_CHANGE_EVENT, refresh)
+      window.removeEventListener('storage', storage)
+    }
+  }, [])
+  useEffect(() => {
+    if (!editor) return
+    // Keep finished interactive widgets for offline reopening.
+    const keep = (shape: { type: string; props: unknown }) => {
+      if (shape.type !== 'widget') return
+      const props = shape.props as { status: string; html: string; title: string }
+      if (props.status === 'ready' && props.html) {
+        saveVaultEntry({ kind: 'widget', title: props.title, html: props.html })
+      }
+    }
+    const offCreate = editor.sideEffects.registerAfterCreateHandler('shape', (shape) => keep(shape))
+    const offChange = editor.sideEffects.registerAfterChangeHandler('shape', (prev, next) => {
+      if (next.type !== 'widget' || prev.type !== 'widget') return
+      if (prev.props.html !== next.props.html || prev.props.status !== next.props.status) keep(next)
+    })
+    return () => {
+      offCreate()
+      offChange()
+    }
+  }, [editor])
+  const addCad = (catalogId: string, title: string) => {
+    if (!editor) return
+    void addCadCatalogAttachment(editor, catalogId, title)
+      .then((id) => {
+        if (id) saveVaultEntry({ kind: 'cad', catalogId, title })
+      })
+      .catch((e) => setNotice(e instanceof Error ? e.message : 'Could not add the 3D model.'))
+  }
+  const insertSaved = (entry: VaultEntry) => {
+    setLibrary(false)
+    if (!editor) return
+    if (entry.kind === 'world') {
+      worlds.openSaved(entry.scene)
+    } else if (entry.kind === 'cad') {
+      addCad(entry.catalogId, entry.title)
+    } else {
+      const viewport = editor.getViewportPageBounds()
+      const w = Math.min(560, Math.max(320, viewport.w - 80)),
+        h = Math.round(w * 0.75)
+      const x = Math.max(PAPER.x + 40, Math.min(PAPER.x + PAPER.w - 40 - w, viewport.center.x - w / 2))
+      const y = Math.max(PAPER.y + 40, Math.min(PAPER.y + PAPER.h - 40 - h, viewport.center.y - h / 2))
+      editor.createShape({
+        id: createShapeId(),
+        type: 'widget',
+        x,
+        y,
+        props: { w, h, title: entry.title, html: entry.html, imageUrl: '', status: 'ready', errorText: '' },
+      })
+    }
+  }
   const addPage = () => {
     if (!editor) return
     worlds.dismiss()
@@ -307,8 +406,12 @@ export default function App() {
                 onPrompt={(prompt) => {
                   voice.current?.unlock()
                   worlds.recordCancel()
-                  // Off-the-grid local fallback: clicking "3D" works even without a Gemini key
-                  if (!apiKey.trim() && /3D inspection|Pearce/i.test(prompt) && worlds.selection) {
+                  // Off-the-grid local fallback: clicking "3D" works without a Gemini key or network
+                  if (
+                    (!apiKey.trim() || offline === 'offline') &&
+                    /3D inspection|Pearce/i.test(prompt) &&
+                    worlds.selection
+                  ) {
                     attach(null, worlds.selection)
                     worlds.dismiss()
                     return
@@ -329,7 +432,7 @@ export default function App() {
               />
             )}
           </NotebookViewport>
-          {editor && <PageFooter editor={editor} onSwitch={switchPage} />}
+          {editor && <PageFooter editor={editor} onSwitch={switchPage} status={offline} />}
         </div>
       </div>
       {library && (
@@ -352,11 +455,7 @@ export default function App() {
           </button>
           <button
             onClick={() => {
-              if (editor) {
-                void addCadCatalogAttachment(editor, 'mechanical-assembly-step', 'Mechanical assembly · STEP').catch(
-                  (e) => setNotice(e instanceof Error ? e.message : 'Could not add CAD model.')
-                )
-              }
+              addCad('mechanical-assembly-step', 'Mechanical assembly · STEP')
               setLibrary(false)
             }}
           >
@@ -364,11 +463,7 @@ export default function App() {
           </button>
           <button
             onClick={() => {
-              if (editor) {
-                void addCadCatalogAttachment(editor, 'gearbox-assy', 'Gearbox assembly · 3D').catch(
-                  (e) => setNotice(e instanceof Error ? e.message : 'Could not add 3D gearbox.')
-                )
-              }
+              addCad('gearbox-assy', 'Gearbox assembly · 3D')
               setLibrary(false)
             }}
           >
@@ -384,6 +479,57 @@ export default function App() {
               Add saved experiment
             </button>
           )}
+          <section className="offline-vault" aria-label="Saved offline">
+            <h3>
+              Saved offline
+              {offline === 'offline' && (
+                <span>
+                  <WifiOff size={11} /> No connection
+                </span>
+              )}
+            </h3>
+            {vault.length ? (
+              <ul>
+                {vault.map((entry) => (
+                  <li key={entry.id}>
+                    <button
+                      className="vault-insert"
+                      aria-label={`Insert saved ${entry.title}`}
+                      title="Insert on this page"
+                      onClick={() => insertSaved(entry)}
+                    >
+                      {entry.kind === 'world' ? (
+                        <FlaskConical size={15} />
+                      ) : entry.kind === 'cad' ? (
+                        <Boxes size={15} />
+                      ) : (
+                        <Sparkles size={15} />
+                      )}
+                      <span>
+                        {entry.title}
+                        <small>{VAULT_KIND_LABEL[entry.kind]}</small>
+                      </span>
+                    </button>
+                    <button
+                      className="vault-remove"
+                      aria-label={`Remove saved ${entry.title}`}
+                      title="Remove from this device"
+                      onClick={() => {
+                        removeVaultEntry(entry.id)
+                        setVault(listVaultEntries())
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <small>
+                Pendulums, 3D models and visuals you open are kept here, ready without a connection.
+              </small>
+            )}
+          </section>
         </div>
       )}
       {search && editor && (
@@ -463,7 +609,9 @@ export default function App() {
                 type="password"
                 autoComplete="off"
                 value={apiKey}
-                placeholder="Connect your contextual tutor"
+                placeholder={
+                  proxyAvailable ? 'Optional — server Gemini is active' : 'Connect your contextual tutor'
+                }
                 onChange={(e) => {
                   setApiKey(e.target.value)
                   localStorage.setItem(KEY, e.target.value)
@@ -474,6 +622,12 @@ export default function App() {
               Stored on this device. Gemini reads only the notes you select. A restricted personal
               key is recommended for this hackathon build.
             </p>
+            {proxyAvailable && (
+              <p className="field-note proxy-note">
+                <Check size={13} /> Server-side Gemini is active, so a browser key is optional. The
+                server keeps its key private; a key entered here is used directly from this device.
+              </p>
+            )}
             <p className="field-note">
               Tap the microphone beside your selection when you want to speak. Selecting notes never
               starts recording.
@@ -568,7 +722,20 @@ export default function App() {
     </main>
   )
 }
-function PageFooter({ editor, onSwitch }: { editor: Editor; onSwitch: (id: TLPageId) => void }) {
+const VAULT_KIND_LABEL: Record<VaultEntry['kind'], string> = {
+  world: 'Pendulum · local',
+  cad: '3D model · local',
+  widget: 'Visual · local',
+}
+function PageFooter({
+  editor,
+  onSwitch,
+  status,
+}: {
+  editor: Editor
+  onSwitch: (id: TLPageId) => void
+  status: OfflineStatus
+}) {
   const state = useValue(
     'page footer',
     () => ({
@@ -581,8 +748,9 @@ function PageFooter({ editor, onSwitch }: { editor: Editor; onSwitch: (id: TLPag
   const i = state.pages.findIndex((p) => p.id === state.current)
   return (
     <footer className="page-footer">
-      <span className="page-save">
-        <Check size={12} /> Saved on this device
+      <span className={`page-save ${status}`} aria-live="polite">
+        {status === 'offline' ? <WifiOff size={12} /> : <Check size={12} />}{' '}
+        {OFFLINE_STATUS_LABEL[status]}
       </span>
       <div>
         <button
