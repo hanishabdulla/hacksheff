@@ -10,6 +10,10 @@ import {
 import { isVisualRequest, matchLocalSimulation, mentionsPendulum } from '../notebook/localSimulations'
 import type { AudioEngine } from '../ai/audioEngine'
 import type { ChalkSession, TutorStyle } from '../ai/geminiSession'
+import {
+  inferSpatialPresetFromText,
+  type SpatialWidgetPreset,
+} from '../pearce/spatialPresets'
 import type { DiagramSelection } from './contracts'
 import type {
   ScientificScene,
@@ -32,7 +36,7 @@ interface Options {
   session: () => ChalkSession | null
   onMessage: (text: string) => void
   onScene?: (scene: ScientificScene, selection: DiagramSelection | null) => void
-  onInspect?: (selection: DiagramSelection) => void
+  onInspect?: (selection: DiagramSelection, spatial?: SpatialWidgetPreset | null) => void
   onInterrupt?: () => void
 }
 /**
@@ -128,6 +132,23 @@ export function useWorlds(options: Options) {
       }
       if (!current.apiKey.trim()) {
         setBusy(false)
+        const offlineSpatial = inferSpatialPresetFromText(prompt, '', {
+          requireExplicitSpatial: true,
+        })
+        if (offlineSpatial && current.onInspect) {
+          gate.current.cancel()
+          current.onInterrupt?.()
+          current.onInspect(selection, offlineSpatial)
+          const label =
+            offlineSpatial.source === 'catalog'
+              ? offlineSpatial.title || '3D CAD assembly'
+              : '3D diagram solid'
+          const reply = `Placed a local Pearce ${label.toLowerCase()} beside your notes. Tap it to orbit, slice, or inspect parts offline.`
+          setSyncState('Synced')
+          setMessage(reply)
+          current.onMessage(reply)
+          return
+        }
         // Offline Ink-to-Interaction: verified local widgets and deterministic mistake marks.
         const offline = runOffline(current.editor, prompt, selection, current.tutorStyle, current.model)
         if (offline) {
@@ -271,7 +292,9 @@ export function useWorlds(options: Options) {
           return
         }
         if (result.intent === 'inspect') {
-          current.onInspect?.(captured)
+          const spatial =
+            result.spatial ?? inferSpatialPresetFromText(prompt, '', { forceDiagram: true })
+          current.onInspect?.(captured, spatial)
           setSyncState('Synced')
           return
         }

@@ -28,6 +28,7 @@ import {
 } from 'lucide-react'
 import { GoogleGenAI } from '@google/genai'
 import { AudioEngine } from './ai/audioEngine'
+import { withAbort } from './ai/cancellation'
 import { insertDerivativeDemo, occupiedRects, retryWidgetIfNeeded } from './ai/canvasActions'
 import { readWidgetMessage, WIDGET_ERROR_MESSAGE } from './shapes/widgetSecurity'
 import { placeAttachment } from './notebook/placement'
@@ -37,8 +38,15 @@ import { type AttachmentOpenDetail } from './notebook/AttachmentShape'
 import {
   addAttachment,
   addCadCatalogAttachment,
+  addSpatialAttachment,
   updateAttachmentScene,
 } from './notebook/attachments'
+import {
+  buildPartQuestionPrompt,
+  explainPartLocally,
+  type PartQuestionContext,
+  type SpatialWidgetPreset,
+} from './pearce/spatialPresets'
 import { useAttachmentSync } from './simulation/useAttachmentSync'
 import { interpretDiagram } from './worlds/interpretation'
 import { NotebookViewport } from './notebook/NotebookViewport'
@@ -99,8 +107,13 @@ export default function App() {
   const generation = useRef(0)
   const queue = useRef(Promise.resolve())
   const previewRevision = useRef(0)
+  const partQuestionAbort = useRef<AbortController | null>(null)
   const attach = useCallback(
-    (scene: ScientificScene | null, selection: DiagramSelection | null) => {
+    (
+      scene: ScientificScene | null,
+      selection: DiagramSelection | null,
+      spatial?: SpatialWidgetPreset | null
+    ) => {
       const version = generation.current,
         revision = ++previewRevision.current
       if (!editor) return
@@ -108,20 +121,74 @@ export default function App() {
         .catch(() => {})
         .then(async () => {
           if (version !== generation.current || revision !== previewRevision.current) return
+          const isCurrent = () =>
+            version === generation.current && revision === previewRevision.current
           try {
-            await addAttachment(
-              editor,
-              selection,
-              scene,
-              undefined,
-              () => version === generation.current && revision === previewRevision.current
-            )
+            if (!scene && spatial) {
+              await addSpatialAttachment(editor, selection, spatial, isCurrent)
+            } else {
+              await addAttachment(editor, selection, scene, undefined, isCurrent)
+            }
           } catch (e) {
             setNotice(e instanceof Error ? e.message : 'Could not place the attachment.')
           }
         })
     },
     [editor]
+  )
+  const askChalkAboutPart = useCallback(
+    async (ctx: PartQuestionContext, callerSignal?: AbortSignal): Promise<string> => {
+      partQuestionAbort.current?.abort()
+      const controller = new AbortController()
+      partQuestionAbort.current = controller
+      const onCallerAbort = () => {
+        controller.abort()
+        voice.current?.dismiss()
+      }
+      if (callerSignal?.aborted) {
+        onCallerAbort()
+        return ''
+      }
+      callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
+      const key = apiKey.trim()
+      let reply = ''
+      try {
+        if (key) {
+          const timer = setTimeout(() => controller.abort(), 12_000)
+          try {
+            const ai = new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1beta' } })
+            const res = await withAbort(
+              ai.models.generateContent({
+                model: MODEL,
+                contents: buildPartQuestionPrompt(ctx, tutorStyle),
+                config: {
+                  abortSignal: controller.signal,
+                  temperature: 0.35,
+                  thinkingConfig: { thinkingBudget: 0 },
+                },
+              }),
+              controller.signal
+            )
+            const text = (res.text || '').trim().slice(0, 600)
+            if (text) reply = text
+          } catch {
+            /* Offline or network failure falls back cleanly to the deterministic local explanation. */
+          } finally {
+            clearTimeout(timer)
+          }
+        }
+        if (callerSignal?.aborted || partQuestionAbort.current !== controller) return ''
+        if (!reply) {
+          reply = explainPartLocally(ctx, tutorStyle)
+        }
+        voice.current?.unlock()
+        void voice.current?.speak(reply)
+        return reply
+      } finally {
+        callerSignal?.removeEventListener('abort', onCallerAbort)
+      }
+    },
+    [apiKey, tutorStyle]
   )
   const worlds = useWorlds({
     editor,
@@ -132,7 +199,7 @@ export default function App() {
     session: () => null,
     onMessage: (text) => void voice.current?.speak(text),
     onScene: (scene, selection) => attach(scene, selection),
-    onInspect: (selection) => attach(null, selection),
+    onInspect: (selection, spatial) => attach(null, selection, spatial),
     onInterrupt: () => {
       generation.current++
       voice.current?.dismiss()
@@ -225,6 +292,7 @@ export default function App() {
       window.removeEventListener('chalk-open-attachment', open)
       window.removeEventListener('blur', cancel)
       document.removeEventListener('visibilitychange', visibility)
+      partQuestionAbort.current?.abort()
       audio.current?.releaseMic()
       voice.current?.dismiss()
     }
@@ -652,12 +720,18 @@ export default function App() {
         <Viewer
           editor={editor}
           detail={expanded}
-          onClose={() => setExpanded(null)}
+          onClose={() => {
+            partQuestionAbort.current?.abort()
+            partQuestionAbort.current = null
+            voice.current?.dismiss()
+            setExpanded(null)
+          }}
           onAnnotationSpeak={(text) => {
             voice.current?.unlock()
             void voice.current?.speak(text)
           }}
           onSnapshot={worlds.onSnapshot}
+          onAskChalkPart={askChalkAboutPart}
         />
       )}
     </main>

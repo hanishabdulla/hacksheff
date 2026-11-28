@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { useValue, type Editor } from 'tldraw'
 import type { AttachmentShape, AttachmentOpenDetail } from './AttachmentShape'
+import type { PartQuestionContext } from '../pearce/spatialPresets'
 import type { ScientificScene } from '../simulation/contracts'
 import { normalizeScene } from '../simulation/validation'
 import { updateAttachmentScene } from './attachments'
@@ -18,12 +19,14 @@ export function Viewer({
   onClose,
   onAnnotationSpeak,
   onSnapshot,
+  onAskChalkPart,
 }: {
   editor: Editor
   detail: AttachmentOpenDetail
   onClose: () => void
   onAnnotationSpeak?: (text: string) => void
   onSnapshot: (snapshot: any) => void
+  onAskChalkPart?: (context: PartQuestionContext, signal?: AbortSignal) => Promise<string> | string
 }) {
   const shape = useValue(
     'expanded attachment',
@@ -168,6 +171,7 @@ export function Viewer({
               initialPreview={shape?.props.preview}
               initialAssetsJson={shape?.props.assets}
               onClose={close}
+              onAskChalkPart={onAskChalkPart}
               onUpdateAttachment={(update) => {
                 editor.run(
                   () =>

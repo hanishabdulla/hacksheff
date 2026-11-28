@@ -11,6 +11,7 @@ import {
 import { arrayBufferToBase64 } from './audioEngine'
 import { withAbort } from './cancellation'
 import { CANVAS_TOOLS } from './tools'
+import { addSpatialAttachment } from '../notebook/attachments'
 import { PAPER, clampRectToPaper, placeWidgetOnPaper, type Rect } from '../notebook/placement'
 import {
   buildLocalSimulation,
@@ -19,6 +20,11 @@ import {
   type LocalSimulation,
   type LocalSimulationId,
 } from '../notebook/localSimulations'
+import {
+  catalogTitleFor,
+  normalizeSpatialPreset,
+  type SpatialWidgetPreset,
+} from '../pearce/spatialPresets'
 import type { DiagramSelection } from '../worlds/contracts'
 
 export interface CanvasSnapshot {
@@ -610,6 +616,106 @@ export async function executeCanvasTool(
       },
     })
     return `Added note "${text}".`
+  }
+
+  if (call.name === 'spawn_spatial_widget') {
+    const nearTarget = args.near_target ? String(args.near_target) : ''
+    const rawPreset = {
+      source: args.source ?? (args.catalog_id ? 'catalog' : 'diagram'),
+      catalogId: args.catalog_id,
+      title: args.title ? String(args.title).slice(0, 64) : undefined,
+      interactionMode: args.interaction_mode,
+      renderMode: args.render_mode,
+      exploded: typeof args.exploded === 'boolean' ? args.exploded : undefined,
+      convertMode: args.convert_mode,
+    }
+    const preset: SpatialWidgetPreset = normalizeSpatialPreset(rawPreset) ?? {
+      source: 'catalog',
+      catalogId: 'gearbox-assy',
+      title: String(args.title || '3D CAD Assembly').slice(0, 64),
+    }
+    if (!preset.title && preset.catalogId) {
+      preset.title = catalogTitleFor(preset.catalogId)
+    }
+
+    let anchorBox = snap.bounds
+    if (nearTarget && !snap.isEmpty) {
+      anchorBox = await groundTarget(ai, flashModel, editor, snap, nearTarget, signal)
+    }
+    signal?.throwIfAborted()
+
+    let selection: {
+      shapeIds: string[]
+      bounds: { x: number; y: number; w: number; h: number }
+      imageDataUrl: string
+    }
+
+    if (preset.source === 'diagram') {
+      if (snap.isEmpty) {
+        return 'Draw or circle a sketch on the page first so I can convert it to 3D.'
+      }
+      const candidates = editor
+        .getCurrentPageShapes()
+        .filter((s) => s.type !== 'attachment' && s.type !== 'widget')
+        .map((s) => ({ shape: s, bounds: editor.getShapePageBounds(s) }))
+        .filter((entry): entry is { shape: (typeof entry)['shape']; bounds: Box } =>
+          Boolean(entry.bounds && entry.bounds.collides(anchorBox))
+        )
+
+      if (candidates.length === 0) {
+        return 'Draw or circle a sketch on the page first so I can convert it to 3D.'
+      }
+
+      let minX = Infinity,
+        minY = Infinity,
+        maxX = -Infinity,
+        maxY = -Infinity
+      for (const { bounds } of candidates) {
+        if (bounds.minX < minX) minX = bounds.minX
+        if (bounds.minY < minY) minY = bounds.minY
+        if (bounds.maxX > maxX) maxX = bounds.maxX
+        if (bounds.maxY > maxY) maxY = bounds.maxY
+      }
+      const tightBounds = {
+        x: Math.max(anchorBox.x, minX),
+        y: Math.max(anchorBox.y, minY),
+        w: Math.max(24, Math.min(anchorBox.maxX, maxX) - Math.max(anchorBox.x, minX)),
+        h: Math.max(24, Math.min(anchorBox.maxY, maxY) - Math.max(anchorBox.y, minY)),
+      }
+      await animateLaserTo(
+        editor,
+        { x: tightBounds.x + tightBounds.w / 2, y: tightBounds.y + tightBounds.h / 2 },
+        200,
+        signal
+      )
+      signal?.throwIfAborted()
+      selection = {
+        shapeIds: candidates.map((c) => c.shape.id),
+        bounds: tightBounds,
+        imageDataUrl: '',
+      }
+    } else {
+      await animateLaserTo(editor, { x: anchorBox.midX, y: anchorBox.midY }, 200, signal)
+      signal?.throwIfAborted()
+      selection = {
+        shapeIds: [],
+        bounds: { x: anchorBox.x, y: anchorBox.y, w: anchorBox.w, h: anchorBox.h },
+        imageDataUrl: '',
+      }
+    }
+
+    const createdId = await addSpatialAttachment(editor, selection, preset, () => !signal?.aborted)
+    signal?.throwIfAborted()
+    if (!createdId) {
+      return 'Spatial 3D placement was canceled before the card could be added.'
+    }
+    const label = preset.title || '3D Spatial Model'
+    const modeNote = preset.exploded
+      ? ' (exploded)'
+      : preset.interactionMode === 'SECTION'
+        ? ' (section view)'
+        : ''
+    return `Placed interactive 3D spatial model "${label}"${modeNote} on the page.`
   }
 
   if (call.name === 'spawn_diagram') {

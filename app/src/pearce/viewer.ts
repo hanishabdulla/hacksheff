@@ -420,6 +420,22 @@ export class PearceStageViewer {
     this.lastInteractMs = performance.now()
   }
 
+  setExploded(exploded: boolean): void {
+    this.exploder.setTarget(exploded ? 0.72 : 0)
+    this.lastInteractMs = performance.now()
+  }
+
+  getPartSummary(partId: number): PartSummary | null {
+    const part = this.exploder.parts.find((p) => p.id === partId)
+    if (!part) return null
+    return {
+      id: part.id,
+      name: part.name,
+      visible: part.object.visible,
+      dimensions: this.formatDims(part.size),
+    }
+  }
+
   resetView(immediate = false): void {
     this.setDefaultOrientation()
     this.targetPos.set(0, 0, 0)

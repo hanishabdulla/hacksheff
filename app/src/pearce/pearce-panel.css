@@ -537,3 +537,129 @@
     animation: none;
   }
 }
+
+/* "Ask Chalk about this part" controls & inline tutor card */
+.pearce-drawer-ask {
+  padding: 7px 10px 4px;
+  border-top: 1px solid var(--pc-border);
+  background: #f5f7fa;
+}
+
+.pearce-ask-part-btn {
+  width: 100%;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 6px;
+  border: 1px solid var(--pc-accent) !important;
+  background: var(--pc-accent) !important;
+  color: #fff !important;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pearce-ask-part-btn:hover {
+  opacity: 0.92;
+}
+
+.pearce-tutor-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: min(520px, calc(100% - 36px));
+  pointer-events: none;
+}
+
+.pearce-ask-pill {
+  pointer-events: auto;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--pc-accent) !important;
+  background: var(--pc-accent) !important;
+  color: #fff !important;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 6px 18px rgba(31, 40, 56, 0.16);
+  cursor: pointer;
+}
+
+.pearce-ask-pill:hover {
+  opacity: 0.94;
+}
+
+.pearce-tutor-card {
+  pointer-events: auto;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--pc-border);
+  background: rgba(255, 254, 250, 0.96);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 26px rgba(31, 40, 56, 0.15);
+  color: var(--pc-ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.pearce-tutor-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pc-accent);
+}
+
+.pearce-tutor-card-head button {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--pc-border) !important;
+  background: #fff !important;
+  color: var(--pc-muted) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.pearce-tutor-card p {
+  margin: 0;
+}
+
+.pearce-ask-part-btn:disabled,
+.pearce-ask-pill:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.pearce-panel.is-dark-stage .pearce-tutor-card {
+  background: var(--pc-stage-pill-bg, rgba(16, 22, 34, 0.92));
+  border-color: var(--pc-stage-pill-border, rgba(165, 184, 214, 0.25));
+  color: var(--pc-stage-pill-fg, #e6edf8);
+}
+
+.pearce-panel.is-dark-stage .pearce-tutor-card-head {
+  color: #a9bee0;
+}
+
+.pearce-panel.is-dark-stage .pearce-tutor-card-head button {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #d6e0f0 !important;
+}
