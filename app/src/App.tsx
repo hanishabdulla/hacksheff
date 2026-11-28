@@ -29,7 +29,13 @@ import { AudioEngine } from './ai/audioEngine'
 import { useWorlds } from './worlds/useWorlds'
 import { ExploreOverlay } from './worlds/ExploreOverlay'
 import { type AttachmentOpenDetail } from './notebook/AttachmentShape'
-import { addAttachment, addCadCatalogAttachment } from './notebook/attachments'
+import {
+  addAttachment,
+  addCadCatalogAttachment,
+  updateAttachmentScene,
+} from './notebook/attachments'
+import { useAttachmentSync } from './simulation/useAttachmentSync'
+import { interpretDiagram } from './worlds/interpretation'
 import { NotebookViewport } from './notebook/NotebookViewport'
 import { usePagePreviews } from './notebook/usePagePreviews'
 import { Toolbar, type NotebookTool } from './notebook/Toolbar'
@@ -38,7 +44,8 @@ import { createSampleNotebook, fitPage } from './notebook/sample'
 import { TutorVoice, SilenceDetector } from './notebook/voice'
 import { Viewer } from './notebook/Viewer'
 import { Upload, readImage, type UploadedImage } from './notebook/Upload'
-import type { DiagramSelection, WorldScene } from './worlds/contracts'
+import type { DiagramSelection } from './worlds/contracts'
+import type { ScientificScene } from './simulation/contracts'
 import './notebook/notebook.css'
 
 const KEY = 'chalk_gemini_api_key'
@@ -66,7 +73,11 @@ export default function App() {
   const [welcome, setWelcome] = useState(false)
   const [expanded, setExpanded] = useState<AttachmentOpenDetail | null>(null)
   const [image, setImage] = useState<UploadedImage | null>(null)
-  const [caption, setCaption] = useState<{ text: string; state: VoiceState; error?: string }>({
+  const [caption, setCaption] = useState<{
+    text: string
+    state: VoiceState
+    error?: string
+  }>({
     text: '',
     state: 'idle',
   })
@@ -83,7 +94,7 @@ export default function App() {
   const queue = useRef(Promise.resolve())
   const previewRevision = useRef(0)
   const attach = useCallback(
-    (scene: WorldScene | null, selection: DiagramSelection | null) => {
+    (scene: ScientificScene | null, selection: DiagramSelection | null) => {
       const version = generation.current,
         revision = ++previewRevision.current
       if (!editor) return
@@ -120,6 +131,20 @@ export default function App() {
       generation.current++
       voice.current?.dismiss()
     },
+  })
+  useAttachmentSync({
+    editor,
+    apiKey,
+    model: 'gemini-flash-latest',
+    tutorStyle,
+    interpret: (request) => interpretDiagram(request),
+    applyScene: (request) =>
+      updateAttachmentScene(editor!, request.attachmentId, request.scene, {
+        selection: request.selection,
+        sourceScene: request.sourceScene,
+        expectedPageId: request.pageId,
+        isCurrent: request.isCurrent,
+      }),
   })
   const worldsRef = useRef(worlds)
   worldsRef.current = worlds
@@ -228,7 +253,7 @@ export default function App() {
     setLibrary(false)
   }
   return (
-    <main className="notebook-app">
+    <main className={`notebook-app${expanded ? ' has-expanded-viewer' : ''}`}>
       <nav className="notebook-nav" aria-label="Notebook navigation">
         <div className="nav-start">
           <button
@@ -267,7 +292,11 @@ export default function App() {
           <button aria-label="Add page" title="Add page" onClick={addPage}>
             <FilePlus2 size={20} />
           </button>
-          <button aria-label="Fit page" title="Fit page" onClick={() => editor && fitPage(editor)}>
+          <button
+            aria-label="Fit page"
+            title="Fit page"
+            onClick={() => editor && fitPage(editor)}
+          >
             <Expand size={18} />
           </button>
           <button aria-label="Settings" title="Settings" onClick={() => setSettings(true)}>
@@ -307,10 +336,14 @@ export default function App() {
                 onPrompt={(prompt) => {
                   voice.current?.unlock()
                   worlds.recordCancel()
-                  // Off-the-grid local fallback: clicking "3D" works even without a Gemini key
-                  if (!apiKey.trim() && /3D inspection|Pearce/i.test(prompt) && worlds.selection) {
-                    attach(null, worlds.selection)
+                  if (
+                    !apiKey.trim() &&
+                    /3D inspection|Pearce/i.test(prompt) &&
+                    worlds.selection
+                  ) {
+                    const source = worlds.selection
                     worlds.dismiss()
+                    attach(null, source)
                     return
                   }
                   void worlds.runPrompt(prompt)
@@ -353,8 +386,12 @@ export default function App() {
           <button
             onClick={() => {
               if (editor) {
-                void addCadCatalogAttachment(editor, 'mechanical-assembly-step', 'Mechanical assembly · STEP').catch(
-                  (e) => setNotice(e instanceof Error ? e.message : 'Could not add CAD model.')
+                void addCadCatalogAttachment(
+                  editor,
+                  'mechanical-assembly-step',
+                  'Mechanical assembly · STEP'
+                ).catch((e) =>
+                  setNotice(e instanceof Error ? e.message : 'Could not add CAD model.')
                 )
               }
               setLibrary(false)
@@ -365,8 +402,12 @@ export default function App() {
           <button
             onClick={() => {
               if (editor) {
-                void addCadCatalogAttachment(editor, 'gearbox-assy', 'Gearbox assembly · 3D').catch(
-                  (e) => setNotice(e instanceof Error ? e.message : 'Could not add 3D gearbox.')
+                void addCadCatalogAttachment(
+                  editor,
+                  'gearbox-assy',
+                  'Gearbox assembly · 3D'
+                ).catch((e) =>
+                  setNotice(e instanceof Error ? e.message : 'Could not add 3D gearbox.')
                 )
               }
               setLibrary(false)
@@ -471,12 +512,12 @@ export default function App() {
               />
             </label>
             <p className="field-note">
-              Stored on this device. Gemini reads only the notes you select. A restricted personal
-              key is recommended for this hackathon build.
+              Stored on this device. Gemini reads only the notes you select. A restricted
+              personal key is recommended for this hackathon build.
             </p>
             <p className="field-note">
-              Tap the microphone beside your selection when you want to speak. Selecting notes never
-              starts recording.
+              Tap the microphone beside your selection when you want to speak. Selecting notes
+              never starts recording.
             </p>
             <label>
               Pause before sending
@@ -561,14 +602,23 @@ export default function App() {
           editor={editor}
           detail={expanded}
           onClose={() => setExpanded(null)}
-          onSceneChange={worlds.updateScene}
+          onAnnotationSpeak={(text) => {
+            voice.current?.unlock()
+            void voice.current?.speak(text)
+          }}
           onSnapshot={worlds.onSnapshot}
         />
       )}
     </main>
   )
 }
-function PageFooter({ editor, onSwitch }: { editor: Editor; onSwitch: (id: TLPageId) => void }) {
+function PageFooter({
+  editor,
+  onSwitch,
+}: {
+  editor: Editor
+  onSwitch: (id: TLPageId) => void
+}) {
   const state = useValue(
     'page footer',
     () => ({
@@ -603,7 +653,11 @@ function PageFooter({ editor, onSwitch }: { editor: Editor; onSwitch: (id: TLPag
           <ChevronRight size={16} />
         </button>
       </div>
-      <button className="zoom-button" onClick={() => fitPage(editor)} aria-label="Reset page zoom">
+      <button
+        className="zoom-button"
+        onClick={() => fitPage(editor)}
+        aria-label="Reset page zoom"
+      >
         {Math.round(state.zoom * 100)}%
       </button>
     </footer>

@@ -1,3 +1,5 @@
+import type { SceneInput } from '../simulation/contracts'
+
 /** Initial world coordinates in metres. +x points right and +y points up. */
 export type WorldPosition = [number, number, number]
 
@@ -32,7 +34,7 @@ export interface SceneInterpretationResult {
   /** Interpreter confidence from 0 to 1. */
   confidence: number
   message: string
-  scene: WorldScene | null
+  scene: SceneInput | null
 }
 
 /** A single selection capture. Bounds are in tldraw page coordinates. */

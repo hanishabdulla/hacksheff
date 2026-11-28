@@ -1306,68 +1306,6 @@ select:focus-visible {
   }
 }
 
-.expanded-viewer .world-panel {
-  position: relative;
-  inset: auto;
-  max-width: none;
-  width: 100%;
-  height: 100%;
-  box-shadow: none;
-  animation: none;
-  border-radius: 0;
-}
-.expanded-viewer .wp-header {
-  background: #f8f9fb;
-  border-bottom: 1px solid #dce1e8;
-  padding: 15px 22px;
-}
-.expanded-viewer .wp-title {
-  font-size: 16px;
-  color: #495f7f;
-  font-weight: 500;
-}
-.expanded-viewer .wp-emblem {
-  display: none;
-}
-.expanded-viewer .wp-stage-pill {
-  display: none;
-}
-.expanded-viewer .wp-icon-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: 5px;
-}
-.expanded-viewer .wp-telemetry {
-  padding: 12px 24px;
-  background: #f8f9fb;
-}
-.expanded-viewer .wp-metric-val {
-  font-size: 18px;
-}
-.expanded-viewer .wp-controls {
-  padding: 13px 24px;
-  background: #fafbfc;
-}
-.expanded-viewer .wp-assumption-footer {
-  background: #f0f3f7;
-}
-.expanded-viewer .wp-primary-btn {
-  background: #566f91;
-  color: #fff;
-  border-color: #566f91;
-  border-radius: 5px;
-}
-.expanded-viewer .wp-secondary-btn {
-  border-radius: 5px;
-}
-.expanded-viewer .wp-range {
-  accent-color: #6e88ab;
-}
-.expanded-viewer .wp-stage-wrap {
-  flex: 1;
-  min-height: 180px;
-}
-
 @media (hover: none) {
   .attachment-tools button {
     width: 44px;
@@ -1433,4 +1371,12 @@ select:focus-visible {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+/* Contextual tutor captions remain available while explaining a workshop annotation. */
+.has-expanded-viewer .tutor-subtitles {
+  z-index: 1700;
+  bottom: calc(106px + var(--sab));
+  background: #1b1b1bf2;
+  border: 1px solid #ffffff18;
 }

@@ -8,7 +8,15 @@ import {
   type TLShape,
   type RecordProps,
 } from 'tldraw'
-import { Expand, LockKeyhole, LockKeyholeOpen, Trash2, Box } from 'lucide-react'
+import {
+  Expand,
+  LockKeyhole,
+  LockKeyholeOpen,
+  Trash2,
+  Box,
+  LoaderCircle,
+  AlertCircle,
+} from 'lucide-react'
 
 declare module 'tldraw' {
   export interface TLGlobalShapePropsMap {
@@ -89,6 +97,13 @@ function Attachment({ shape }: { shape: AttachmentShape }) {
     editor,
     shape.id,
   ])
+  const synchronization = useValue(
+    'attachment synchronization',
+    () =>
+      editor.getShape(shape.id)?.meta.chalkSync as
+        { status?: string; error?: string } | undefined,
+    [editor, shape.id]
+  )
   const zoom = useValue('attachment zoom', () => editor.getZoomLevel(), [editor])
   const host = useRef<HTMLDivElement>(null)
   const gesture = useRef<{
@@ -112,7 +127,9 @@ function Attachment({ shape }: { shape: AttachmentShape }) {
     )
   }
   return (
-    <HTMLContainer style={{ width: shape.props.w, height: shape.props.h, pointerEvents: 'none' }}>
+    <HTMLContainer
+      style={{ width: shape.props.w, height: shape.props.h, pointerEvents: 'none' }}
+    >
       <div
         ref={host}
         className={`notebook-attachment ${pressing ? 'is-pressing' : ''}`}
@@ -163,7 +180,11 @@ function Attachment({ shape }: { shape: AttachmentShape }) {
         ) : (
           <div className="attachment-empty">
             <Box size={44} />
-            <span>Model awaiting connection</span>
+            <span>
+              {shape.props.mode === 'simulation'
+                ? 'Creating model preview…'
+                : 'Model awaiting connection'}
+            </span>
           </div>
         )}
         <div
@@ -193,7 +214,17 @@ function Attachment({ shape }: { shape: AttachmentShape }) {
             <Trash2 size={16} />
           </button>
         </div>
-        <div className="attachment-caption">
+        <div
+          className="attachment-caption"
+          title={synchronization?.error || undefined}
+          role="status"
+        >
+          {['waiting', 'syncing', 'preview'].includes(synchronization?.status || '') && (
+            <LoaderCircle className="spin" size={11} aria-label="Syncing model" />
+          )}
+          {synchronization?.status === 'error' && (
+            <AlertCircle size={11} aria-label="Model update needs attention" />
+          )}
           {(() => {
             if (shape.props.assets && shape.props.assets !== '[]') {
               try {
