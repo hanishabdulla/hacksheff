@@ -1,0 +1,1147 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Camera,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Hand,
+  Layers,
+  LoaderCircle,
+  RotateCcw,
+  Scissors,
+  SlidersHorizontal,
+  Sparkles,
+  Upload,
+  Volume2,
+  VolumeX,
+  X,
+  Crosshair,
+  Orbit,
+  Maximize2,
+} from 'lucide-react'
+import { PearceStageViewer } from './viewer'
+import { HandTracker } from './handTracker'
+import { GestureEngine, actionLabel } from './gestureEngine'
+import { PearceHudRenderer } from './hud'
+import { MicroSfx } from './sfx'
+import {
+  MODEL_CATALOG,
+  loadModelFromUrl,
+  loadModelsFromFiles,
+  synthesizeDiagramFromDataUrl,
+  type LoadedModelResult,
+} from './load'
+import {
+  DEFAULT_DIAGRAM_PARAMS,
+  analyzeDiagram,
+  build3DFromDiagram,
+  createSampleDiagram,
+  decodeImageDataUrl,
+  decodeImageFile,
+  renderDiagramPreview,
+  type ConvertMode,
+  type Diagram2DParams,
+  type DiagramAnalysis,
+  type DiagramSource,
+  type InputStyle,
+  type OrientationPreset,
+} from './diagram2d'
+import type { ActiveAction, InteractionMode, ModelFormat, PartSummary, RenderMode } from './types'
+import './pearce-panel.css'
+
+const PEARCE_URL = 'https://pearce.cydev.cfd'
+
+export interface PearceSavedAsset {
+  version: 1
+  kind?: 'diagram2d' | 'catalog' | 'cad'
+  destination: string
+  catalogId?: string
+  assets: Array<{ name: string; mimeType: string; dataUrl: string }>
+  diagramParams?: Partial<Diagram2DParams>
+  status?: 'ready' | 'pending_integration'
+}
+
+export interface PearcePanelProps {
+  title: string
+  initialPreview?: string
+  initialAssetsJson?: string
+  onClose: () => void
+  onUpdateAttachment?: (update: {
+    preview?: string
+    title?: string
+    assets?: PearceSavedAsset[]
+    status?: 'ready'
+  }) => void
+}
+
+function parseSavedAssets(json?: string): PearceSavedAsset[] {
+  if (!json) return []
+  try {
+    const parsed = JSON.parse(json)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function isImageFile(file: File): boolean {
+  return /\.(jpe?g|png|webp|svg|bmp)$/i.test(file.name) || file.type.startsWith('image/')
+}
+
+export function PearcePanel({
+  title,
+  initialPreview,
+  initialAssetsJson,
+  onClose,
+  onUpdateAttachment,
+}: PearcePanelProps) {
+  const stageRef = useRef<HTMLDivElement>(null)
+  const hudCanvasRef = useRef<HTMLCanvasElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const diagramCanvasRef = useRef<HTMLCanvasElement>(null)
+
+  const viewerRef = useRef<PearceStageViewer | null>(null)
+  const trackerRef = useRef<HandTracker | null>(null)
+  const gesturesRef = useRef<GestureEngine | null>(null)
+  gesturesRef.current ??= new GestureEngine()
+  const hudRef = useRef<PearceHudRenderer | null>(null)
+  const sfxRef = useRef<MicroSfx | null>(null)
+  sfxRef.current ??= new MicroSfx()
+  const loadSeqRef = useRef(0)
+  const savedAssetsRef = useRef<PearceSavedAsset[]>(parseSavedAssets(initialAssetsJson))
+
+  const [renderMode, setRenderMode] = useState<RenderMode>('paper')
+  const [interactionMode, setInteractionMode] = useState<InteractionMode>('VIEW')
+  const [trackingState, setTrackingState] = useState<'off' | 'loading' | 'live' | 'error'>('off')
+  const [trackingNote, setTrackingNote] = useState('')
+  const [handsCount, setHandsCount] = useState(0)
+  const [activeAction, setActiveAction] = useState<ActiveAction>('idle')
+  const [statusLine, setStatusLine] = useState('Drag to orbit · enable hands for air control')
+  const [sfxOn, setSfxOn] = useState(true)
+
+  const [modelTitle, setModelTitle] = useState(title || '3D Inspection')
+  const [modelFormat, setModelFormat] = useState<ModelFormat>('2D→3D')
+  const [modelMeta, setModelMeta] = useState('')
+  const [loadingText, setLoadingText] = useState('Preparing local 3D workspace…')
+  const [selectedCatalogId, setSelectedCatalogId] = useState<string>('')
+  const [draggingFile, setDraggingFile] = useState(false)
+
+  // Drawers
+  const [partsOpen, setPartsOpen] = useState(false)
+  const [parts, setParts] = useState<PartSummary[]>([])
+  const [selectedPartId, setSelectedPartId] = useState<number | null>(null)
+  const selectedPartIdRef = useRef<number | null>(null)
+  selectedPartIdRef.current = selectedPartId
+
+  // 2D -> 3D Synthesis Drawer
+  const [diagramOpen, setDiagramOpen] = useState(false)
+  const [diagramSource, setDiagramSource] = useState<DiagramSource | null>(null)
+  const [diagramParams, setDiagramParams] = useState<Diagram2DParams>({ ...DEFAULT_DIAGRAM_PARAMS })
+  const [diagramAnalysis, setDiagramAnalysis] = useState<DiagramAnalysis | null>(null)
+  const [diagramError, setDiagramError] = useState('')
+  const [savedFeedback, setSavedFeedback] = useState(false)
+
+  const refreshParts = useCallback(() => {
+    const v = viewerRef.current
+    if (!v) return
+    setParts(v.getPartSummaries())
+  }, [])
+
+  const applyLoadedModel = useCallback(
+    (res: LoadedModelResult, credit: string) => {
+      const v = viewerRef.current
+      if (!v) return
+      const count = v.setModel(res.root, res.mmPerUnit, res.hasRealUnits)
+      setSelectedPartId(null)
+      setModelTitle(res.name)
+      setModelFormat(res.format)
+      const meta: string[] = [`${count} ${count === 1 ? 'part' : 'parts'}`]
+      if (res.brepFaceCount > 0) meta.push(`${res.brepFaceCount} B-Rep faces`)
+      else meta.push(`${(res.triangleCount / 1000).toFixed(1)}k tris`)
+      if (res.hasRealUnits) {
+        const [x, y, z] = res.envelopeMm
+        const fmt = (n: number) => (n >= 100 ? n.toFixed(0) : n.toFixed(1))
+        meta.push(`${fmt(x)}×${fmt(y)}×${fmt(z)} mm`)
+      }
+      if (credit) meta.push(credit)
+      setModelMeta(meta.join(' · '))
+      refreshParts()
+    },
+    [refreshParts]
+  )
+
+  const loadCatalogById = useCallback(
+    async (catalogId: string) => {
+      const item = MODEL_CATALOG.find((m) => m.id === catalogId) ?? MODEL_CATALOG[0]
+      const seq = ++loadSeqRef.current
+      setSelectedCatalogId(item.id)
+      setLoadingText(
+        item.format === 'STEP' || item.format === 'IGES'
+          ? `Tessellating ${item.name} with local OpenCASCADE…`
+          : `Loading ${item.name}…`
+      )
+      try {
+        const res = await loadModelFromUrl(item.url, item.name)
+        if (seq !== loadSeqRef.current) return
+        applyLoadedModel(res, item.credit)
+        savedAssetsRef.current = [
+          {
+            version: 1,
+            kind: 'catalog',
+            destination: 'new',
+            catalogId: item.id,
+            assets: [],
+            status: 'ready',
+          },
+        ]
+        onUpdateAttachment?.({
+          title: item.name,
+          assets: savedAssetsRef.current,
+          status: 'ready',
+        })
+        setLoadingText('')
+      } catch (err) {
+        if (seq !== loadSeqRef.current) return
+        setLoadingText('')
+        setStatusLine(err instanceof Error ? err.message : 'Could not load 3D model')
+      }
+    },
+    [applyLoadedModel]
+  )
+
+  // Recompute 2D analysis preview whenever source or params change
+  useEffect(() => {
+    if (!diagramSource) return
+    try {
+      const analysis = analyzeDiagram(
+        diagramSource.gray,
+        diagramSource.width,
+        diagramSource.height,
+        diagramParams
+      )
+      setDiagramAnalysis(analysis)
+      setDiagramError('')
+      if (diagramCanvasRef.current) {
+        renderDiagramPreview(diagramCanvasRef.current, analysis, diagramParams)
+      }
+    } catch (err) {
+      setDiagramError(err instanceof Error ? err.message : 'Could not trace diagram')
+    }
+  }, [diagramSource, diagramParams, diagramOpen])
+
+  // Boot Three.js stage, HUD canvas, hand tracker, and auto-load Chalk attachment content
+  useEffect(() => {
+    const stage = stageRef.current
+    const hudCanvas = hudCanvasRef.current
+    const video = videoRef.current
+    if (!stage || !hudCanvas || !video) return
+
+    const viewer = new PearceStageViewer(stage)
+    const hud = new PearceHudRenderer(hudCanvas, stage)
+    const tracker = new HandTracker(video)
+    viewerRef.current = viewer
+    hudRef.current = hud
+    trackerRef.current = tracker
+
+    let rafId = 0
+    let prev = performance.now()
+    let lastUiSync = 0
+
+    const tick = (now: number) => {
+      rafId = requestAnimationFrame(tick)
+      const dt = Math.min((now - prev) / 1000, 0.05)
+      prev = now
+
+      const snap = tracker.getSnapshot(now)
+      const g = gesturesRef.current!.update(
+        snap,
+        viewer.currentInteractionMode,
+        viewer.explodeFactor,
+        viewer.hasHoveredPart
+      )
+
+      if (g.clutchStarted) sfxRef.current?.engage()
+      if (g.clutchReleased) sfxRef.current?.release()
+      if (g.cycleModeTriggered) {
+        const next = viewer.cycleInteractionMode()
+        setInteractionMode(next)
+        sfxRef.current?.modeSwitch()
+      }
+      if (g.resetTriggered) {
+        setSelectedPartId(null)
+        viewer.resetView(false)
+        setParts(viewer.getPartSummaries())
+        sfxRef.current?.reset()
+      }
+
+      viewer.applyGestureFrame(g, now, dt)
+      viewer.render(now, dt, snap.activeCount)
+
+      const showCallout =
+        viewer.currentInteractionMode === 'INSPECT' || selectedPartIdRef.current !== null
+      const callout = showCallout ? viewer.getActivePartCallout() : null
+      hud.render(snap, g, callout, viewer.isDarkTheme)
+
+      if (now - lastUiSync > 90) {
+        lastUiSync = now
+        setHandsCount(snap.activeCount)
+        setActiveAction(g.action)
+        if (viewer.currentInteractionMode === 'SECTION') {
+          const val = viewer.sectionOffsetMm.toFixed(1)
+          const sign = viewer.sectionOffsetMm >= 0 ? '+' : ''
+          const unit = viewer.usesRealUnits ? 'mm' : 'u'
+          setStatusLine(`Section · Y ${sign}${val} ${unit}`)
+        } else if (callout) {
+          setStatusLine(`Inspect · ${callout.name} (${callout.dimensions})`)
+        } else if (viewer.explodeFactor > 0.02 && g.action === 'idle') {
+          setStatusLine(`Exploded ${Math.round(viewer.explodeFactor * 100)}%`)
+        } else {
+          setStatusLine(actionLabel(g.action, viewer.currentInteractionMode))
+        }
+      }
+    }
+    rafId = requestAnimationFrame(tick)
+
+    // Hydrate from Chalk attachment props (catalog model, uploaded 2D diagrams, or cropped drawing)
+    const savedEntries = parseSavedAssets(initialAssetsJson)
+    const seq = ++loadSeqRef.current
+
+    void (async () => {
+      try {
+        const catalogEntry = savedEntries.find((e) => e.catalogId)
+        const imageItems = savedEntries.flatMap((e) =>
+          (e.assets || []).filter((a) => a.dataUrl?.startsWith('data:image/'))
+        )
+
+        if (catalogEntry?.catalogId) {
+          const item =
+            MODEL_CATALOG.find((m) => m.id === catalogEntry.catalogId) ?? MODEL_CATALOG[0]
+          setSelectedCatalogId(item.id)
+          setLoadingText(`Loading ${item.name}…`)
+          const res = await loadModelFromUrl(item.url, item.name)
+          if (seq !== loadSeqRef.current) return
+          applyLoadedModel(res, item.credit)
+
+          // Also merge any 2D diagram components added to this CAD attachment
+          for (const img of imageItems) {
+            try {
+              const synth = await synthesizeDiagramFromDataUrl(img.dataUrl, img.name)
+              if (seq !== loadSeqRef.current) return
+              viewer.addPartToAssembly(synth.group, img.name, 0.52)
+            } catch {
+              /* Skip unreadable component cleanly */
+            }
+          }
+          refreshParts()
+          setLoadingText('')
+          return
+        }
+
+        if (imageItems.length > 0) {
+          setLoadingText(`Synthesizing 3D geometry from ${imageItems[0].name}…`)
+          const first = imageItems[0]
+          const src = await decodeImageDataUrl(first.dataUrl, first.name)
+          if (seq !== loadSeqRef.current) return
+          const baseAnalysis = analyzeDiagram(src.gray, src.width, src.height, DEFAULT_DIAGRAM_PARAMS)
+          const params: Diagram2DParams = {
+            ...DEFAULT_DIAGRAM_PARAMS,
+            ...(savedEntries[0]?.diagramParams || {}),
+            mode: savedEntries[0]?.diagramParams?.mode ?? baseAnalysis.recommendedMode,
+          }
+          setDiagramSource(src)
+          setDiagramParams(params)
+          const baseGroup = build3DFromDiagram(baseAnalysis, params, src.name)
+          viewer.setModelFromObject(baseGroup, src.name)
+          setModelTitle(src.name)
+          setModelFormat('2D→3D')
+          setModelMeta(
+            `${params.mode === 'revolve' ? 'Revolved 360°' : 'Extruded'} · ${baseAnalysis.holeCount} holes · Local`
+          )
+
+          // Merge every additional 2D diagram image attached to this model!
+          for (let i = 1; i < imageItems.length; i++) {
+            const extra = imageItems[i]
+            try {
+              const synth = await synthesizeDiagramFromDataUrl(extra.dataUrl, extra.name)
+              if (seq !== loadSeqRef.current) return
+              viewer.addPartToAssembly(synth.group, extra.name, 0.52)
+            } catch {
+              /* Ignore non-vectorizable image */
+            }
+          }
+          if (imageItems.length > 1) {
+            setModelMeta(`${imageItems.length} merged 2D→3D parts · Inspect to position`)
+            setPartsOpen(true)
+          }
+          refreshParts()
+          setLoadingText('')
+          return
+        }
+
+        // If the attachment came from lassoing a notebook drawing (e.g. Spur gears or custom sketch)
+        if (initialPreview?.startsWith('data:image/')) {
+          setLoadingText('Converting notebook diagram to 3D…')
+          try {
+            const src = await decodeImageDataUrl(initialPreview, title || 'Notebook diagram')
+            if (seq !== loadSeqRef.current) return
+            const analysis = analyzeDiagram(src.gray, src.width, src.height, DEFAULT_DIAGRAM_PARAMS)
+            if (analysis.solidCount > 0) {
+              const params: Diagram2DParams = {
+                ...DEFAULT_DIAGRAM_PARAMS,
+                mode: analysis.recommendedMode,
+              }
+              setDiagramSource(src)
+              setDiagramParams(params)
+              const group = build3DFromDiagram(analysis, params, src.name)
+              viewer.setModelFromObject(group, src.name)
+              setModelTitle(title || 'Notebook diagram')
+              setModelFormat('2D→3D')
+              setModelMeta(
+                `From notebook · ${analysis.solidCount} solid · ${analysis.holeCount} holes`
+              )
+              refreshParts()
+              setLoadingText('')
+              return
+            }
+          } catch {
+            /* Fall back cleanly to Gearbox CAD assembly */
+          }
+        }
+
+        await loadCatalogById(MODEL_CATALOG[0].id)
+      } catch {
+        setLoadingText('')
+      }
+    })()
+
+    return () => {
+      loadSeqRef.current++
+      cancelAnimationFrame(rafId)
+      tracker.dispose()
+      sfxRef.current?.dispose()
+      hud.dispose()
+      viewer.dispose()
+      viewerRef.current = null
+      hudRef.current = null
+      trackerRef.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const toggleTracking = async () => {
+    const tracker = trackerRef.current
+    if (!tracker || trackingState === 'loading') return
+    if (tracker.isRunning) {
+      tracker.stop()
+      gesturesRef.current?.reset()
+      setTrackingState('off')
+      setTrackingNote('')
+      return
+    }
+    setTrackingState('loading')
+    setTrackingNote('')
+    try {
+      await tracker.start()
+      if (trackerRef.current !== tracker) return
+      setTrackingState('live')
+      sfxRef.current?.engage()
+    } catch (err) {
+      if (trackerRef.current !== tracker) return
+      setTrackingState('error')
+      setTrackingNote(
+        err instanceof Error ? err.message : 'Camera unavailable — mouse & touch active'
+      )
+    }
+  }
+
+  const handleRenderMode = (mode: RenderMode) => {
+    setRenderMode(mode)
+    viewerRef.current?.setRenderMode(mode)
+  }
+
+  const handleInteractionMode = (mode: InteractionMode) => {
+    setInteractionMode(mode)
+    viewerRef.current?.setInteractionMode(mode)
+    sfxRef.current?.modeSwitch()
+  }
+
+  const handleIncomingFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files)
+    if (list.length === 0) return
+
+    const has3D = list.some((f) => /\.(step|stp|iges|igs|brep|brp|glb|gltf|stl|obj)$/i.test(f.name))
+    const imgFile = list.find(isImageFile)
+    if (!has3D && imgFile) {
+      try {
+        const src = await decodeImageFile(imgFile)
+        const analysis = analyzeDiagram(src.gray, src.width, src.height, DEFAULT_DIAGRAM_PARAMS)
+        setDiagramSource(src)
+        setDiagramParams({ ...DEFAULT_DIAGRAM_PARAMS, mode: analysis.recommendedMode })
+        setDiagramOpen(true)
+      } catch (err) {
+        setStatusLine(err instanceof Error ? err.message : 'Could not decode image')
+      }
+      return
+    }
+
+    const seq = ++loadSeqRef.current
+    setSelectedCatalogId('')
+    setLoadingText('Importing CAD model locally…')
+    try {
+      const res = await loadModelsFromFiles(list)
+      if (seq !== loadSeqRef.current) return
+      applyLoadedModel(res, 'Local CAD file')
+      setLoadingText('')
+    } catch (err) {
+      if (seq !== loadSeqRef.current) return
+      setLoadingText('')
+      setStatusLine(err instanceof Error ? err.message : 'Could not load CAD file')
+    }
+  }
+
+  const commitDiagram = (addToAssembly: boolean) => {
+    const v = viewerRef.current
+    if (!v || !diagramSource || !diagramAnalysis) return
+    try {
+      const group = build3DFromDiagram(diagramAnalysis, diagramParams, diagramSource.name)
+      if (addToAssembly) {
+        const addedId = v.addPartToAssembly(group, diagramSource.name, diagramParams.assemblyScale)
+        setSelectedPartId(addedId)
+        handleInteractionMode('INSPECT')
+        setPartsOpen(true)
+        refreshParts()
+        sfxRef.current?.engage()
+      } else {
+        const count = v.setModelFromObject(group, diagramSource.name)
+        setSelectedPartId(null)
+        setSelectedCatalogId('')
+        setModelTitle(diagramSource.name)
+        setModelFormat('2D→3D')
+        setModelMeta(
+          `${count} ${count === 1 ? 'part' : 'parts'} · ${diagramParams.mode} · from 2D diagram`
+        )
+        refreshParts()
+        sfxRef.current?.modeSwitch()
+      }
+      setDiagramOpen(false)
+      // Sync updated transparent 3D thumbnail & diagram parameters back to Chalk's notebook page
+      if (onUpdateAttachment) {
+        const updatedAssets = savedAssetsRef.current.map((entry, idx) =>
+          idx === 0 ? { ...entry, diagramParams: { ...diagramParams }, status: 'ready' as const } : entry
+        )
+        savedAssetsRef.current = updatedAssets
+        requestAnimationFrame(() => {
+          const snap = viewerRef.current?.captureTransparentSnapshot()
+          if (snap) {
+            onUpdateAttachment({
+              preview: snap,
+              assets: updatedAssets.length ? updatedAssets : undefined,
+              status: 'ready',
+            })
+          }
+        })
+      }
+    } catch (err) {
+      setDiagramError(err instanceof Error ? err.message : 'Could not synthesize 3D solid')
+    }
+  }
+
+  const savePreviewToNotebook = () => {
+    const v = viewerRef.current
+    if (!v || !onUpdateAttachment) return
+    const png = v.captureTransparentSnapshot()
+    onUpdateAttachment({ preview: png, title: modelTitle, status: 'ready' })
+    setSavedFeedback(true)
+    setTimeout(() => setSavedFeedback(false), 1600)
+  }
+
+  const isDark = renderMode === 'blueprint' || renderMode === 'xray'
+
+  return (
+    <div
+      className={`pearce-panel ${isDark ? 'is-dark-stage' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setDraggingFile(true)
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDraggingFile(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDraggingFile(false)
+        if (e.dataTransfer.files?.length) void handleIncomingFiles(e.dataTransfer.files)
+      }}
+    >
+      {/* Hidden offscreen webcam element — strictly invisible */}
+      <video ref={videoRef} className="pearce-hidden-video" playsInline muted autoPlay aria-hidden="true" />
+
+      {/* Top Chalk-styled header */}
+      <header className="pearce-header">
+        <div className="pearce-head-left">
+          <span className="pearce-format-pill">{modelFormat}</span>
+          <span className="pearce-title" title={modelTitle}>
+            {modelTitle}
+          </span>
+          {modelMeta && <span className="pearce-meta">{modelMeta}</span>}
+        </div>
+
+        <div className="pearce-head-right">
+          <div className="pearce-segmented" role="group" aria-label="3D display style">
+            {(
+              [
+                ['paper', 'Paper'],
+                ['machined', 'Machined'],
+                ['blueprint', 'Blueprint'],
+                ['xray', 'X-Ray'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={renderMode === id ? 'active' : ''}
+                onClick={() => handleRenderMode(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className={`pearce-btn ${trackingState === 'live' ? 'active' : ''}`}
+            onClick={() => void toggleTracking()}
+            title="On-device webcam hand tracking (no camera feed shown)"
+          >
+            <span
+              className={`pearce-track-dot ${
+                trackingState === 'live' ? 'live' : trackingState === 'loading' ? 'loading' : ''
+              }`}
+            />
+            <Hand size={14} />
+            <span>
+              {trackingState === 'live'
+                ? `Hands · ${handsCount}`
+                : trackingState === 'loading'
+                  ? 'Starting…'
+                  : 'Hand control'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`pearce-btn ${diagramOpen ? 'active' : ''}`}
+            onClick={() => {
+              if (!diagramSource) {
+                const sample = createSampleDiagram('flange')
+                setDiagramSource(sample)
+                setDiagramParams({ ...DEFAULT_DIAGRAM_PARAMS, mode: 'extrude' })
+              }
+              setDiagramOpen((v) => !v)
+            }}
+            title="Convert 2D JPG/PNG CAD diagram to 3D piece & add to assembly"
+          >
+            <Sparkles size={14} />
+            <span>2D→3D</span>
+          </button>
+
+          <button
+            type="button"
+            className={`pearce-btn ${partsOpen ? 'active' : ''}`}
+            onClick={() => {
+              refreshParts()
+              setPartsOpen((v) => !v)
+            }}
+            title="Assembly parts tree"
+          >
+            <Layers size={14} />
+            <span>Parts ({parts.length})</span>
+          </button>
+
+          <button
+            type="button"
+            className="pearce-btn"
+            onClick={() => fileInputRef.current?.click()}
+            title="Import .step, .iges, .brep, .glb, .stl, .obj, or .jpg/.png diagram"
+          >
+            <Upload size={14} />
+            <span>Load</span>
+          </button>
+
+          {onUpdateAttachment && (
+            <button
+              type="button"
+              className="pearce-btn"
+              onClick={savePreviewToNotebook}
+              title="Update transparent 3D preview on notebook page"
+            >
+              <Camera size={14} />
+              <span>{savedFeedback ? 'Saved' : 'Save view'}</span>
+            </button>
+          )}
+
+          <a
+            className="pearce-external"
+            href={PEARCE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open Pearce <ExternalLink size={13} />
+          </a>
+
+          <button
+            type="button"
+            className="pearce-btn icon-only"
+            onClick={onClose}
+            aria-label="Close viewer"
+            title="Close viewer"
+          >
+            <X size={17} />
+          </button>
+        </div>
+      </header>
+
+      {/* Main 3D Stage */}
+      <div className="pearce-stage" ref={stageRef}>
+        <canvas ref={hudCanvasRef} className="pearce-hud-canvas" />
+
+        <div className="pearce-stage-top">
+          <span className="pearce-stage-pill" role="status">
+            <span>{trackingNote || statusLine}</span>
+            {trackingState === 'live' && <code>· no video shown</code>}
+          </span>
+
+          <select
+            className="pearce-catalog-select"
+            aria-label="Choose bundled CAD assembly"
+            value={selectedCatalogId}
+            onChange={(e) => {
+              if (e.target.value) void loadCatalogById(e.target.value)
+            }}
+          >
+            <option value="">{selectedCatalogId ? 'Library models' : `Current: ${modelTitle}`}</option>
+            {MODEL_CATALOG.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} ({m.format})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {loadingText && (
+          <div className="pearce-loading-scrim" aria-live="polite">
+            <LoaderCircle size={22} className="spin" />
+            <span>{loadingText}</span>
+          </div>
+        )}
+
+        {draggingFile && (
+          <div className="pearce-drop-scrim">
+            Drop .STEP / .IGES / .GLB / .STL CAD file or 2D .JPG / .PNG blueprint
+          </div>
+        )}
+
+        {/* Left Collapsible Drawer: 2D CAD Diagram -> 3D Solid Synthesizer */}
+        {diagramOpen && (
+          <aside className="pearce-drawer left" aria-label="2D diagram to 3D converter">
+            <div className="pearce-drawer-head">
+              <span>2D CAD Diagram → 3D Piece</span>
+              <button type="button" onClick={() => setDiagramOpen(false)} aria-label="Close 2D panel">
+                <X size={14} />
+              </button>
+            </div>
+            <div className="pearce-drawer-body">
+              <canvas ref={diagramCanvasRef} width={220} height={220} className="pearce-2d-canvas" />
+              <div className="pearce-2d-stats">
+                {diagramError
+                  ? diagramError
+                  : diagramAnalysis
+                    ? `${diagramAnalysis.solidCount} solid · ${diagramAnalysis.holeCount} holes · rec: ${diagramAnalysis.recommendedMode}`
+                    : 'Choose an image or sample'}
+              </div>
+
+              <div className="pearce-segmented" role="group" aria-label="Synthesis mode">
+                {(
+                  [
+                    ['extrude', 'Extrude'],
+                    ['revolve', 'Revolve'],
+                    ['relief', 'Relief'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={diagramParams.mode === m ? 'active' : ''}
+                    onClick={() => setDiagramParams((p) => ({ ...p, mode: m as ConvertMode }))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="pearce-segmented" role="group" aria-label="Input detection">
+                {(
+                  [
+                    ['auto', 'Auto'],
+                    ['outline', 'Outline'],
+                    ['silhouette', 'Solid'],
+                  ] as const
+                ).map(([s, label]) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={diagramParams.inputStyle === s ? 'active' : ''}
+                    onClick={() => setDiagramParams((p) => ({ ...p, inputStyle: s as InputStyle }))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="pearce-segmented" role="group" aria-label="Orientation">
+                {(
+                  [
+                    ['upright', 'Upright'],
+                    ['flat', 'Flat'],
+                    ['side', 'Side'],
+                  ] as const
+                ).map(([o, label]) => (
+                  <button
+                    key={o}
+                    type="button"
+                    className={diagramParams.orientation === o ? 'active' : ''}
+                    onClick={() =>
+                      setDiagramParams((p) => ({ ...p, orientation: o as OrientationPreset }))
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="pearce-slider-row">
+                <span>Thickness</span>
+                <input
+                  type="range"
+                  min={0.04}
+                  max={0.6}
+                  step={0.01}
+                  value={diagramParams.thicknessRatio}
+                  onChange={(e) =>
+                    setDiagramParams((p) => ({ ...p, thicknessRatio: Number(e.target.value) }))
+                  }
+                />
+                <span>{Math.round(diagramParams.thicknessRatio * 100)}%</span>
+              </label>
+
+              <label className="pearce-slider-row">
+                <span>Threshold</span>
+                <input
+                  type="range"
+                  min={-0.3}
+                  max={0.3}
+                  step={0.01}
+                  value={diagramParams.thresholdBias}
+                  onChange={(e) =>
+                    setDiagramParams((p) => ({ ...p, thresholdBias: Number(e.target.value) }))
+                  }
+                />
+                <span>
+                  {Math.abs(diagramParams.thresholdBias) < 0.01
+                    ? 'Auto'
+                    : `${Math.round(diagramParams.thresholdBias * 100)}`}
+                </span>
+              </label>
+
+              <label className="pearce-slider-row">
+                <span>Smooth</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={diagramParams.smoothing}
+                  onChange={(e) =>
+                    setDiagramParams((p) => ({ ...p, smoothing: Number(e.target.value) }))
+                  }
+                />
+                <span>{Math.round(diagramParams.smoothing * 100)}%</span>
+              </label>
+
+              <div className="pearce-check-row">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={diagramParams.bevel}
+                    onChange={(e) => setDiagramParams((p) => ({ ...p, bevel: e.target.checked }))}
+                  />
+                  Bevel edges
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={diagramParams.denoise}
+                    onChange={(e) => setDiagramParams((p) => ({ ...p, denoise: e.target.checked }))}
+                  />
+                  Clean noise
+                </label>
+              </div>
+
+              <div className="pearce-2d-actions">
+                <button
+                  type="button"
+                  className="pearce-primary-cta"
+                  onClick={() => commitDiagram(true)}
+                >
+                  + Add piece to current assembly
+                </button>
+                <button type="button" className="pearce-btn" onClick={() => commitDiagram(false)}>
+                  Replace with this 3D piece
+                </button>
+              </div>
+            </div>
+            <div className="pearce-drawer-foot">
+              <button type="button" onClick={() => fileInputRef.current?.click()}>
+                JPG/PNG…
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDiagramSource(createSampleDiagram('flange'))
+                  setDiagramParams((p) => ({ ...p, mode: 'extrude' }))
+                }}
+              >
+                Flange
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDiagramSource(createSampleDiagram('nozzle'))
+                  setDiagramParams((p) => ({ ...p, mode: 'revolve' }))
+                }}
+              >
+                Nozzle
+              </button>
+            </div>
+          </aside>
+        )}
+
+        {/* Right Collapsible Drawer: CAD Assembly Parts Tree */}
+        {partsOpen && (
+          <aside className="pearce-drawer" aria-label="CAD assembly parts">
+            <div className="pearce-drawer-head">
+              <span>Assembly · {parts.length} parts</span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    viewerRef.current?.toggleIsolateActivePart()
+                    refreshParts()
+                  }}
+                >
+                  Isolate
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedPartId(null)
+                    viewerRef.current?.showAllParts()
+                    refreshParts()
+                  }}
+                >
+                  All
+                </button>
+              </div>
+            </div>
+            <div className="pearce-drawer-body">
+              {parts.map((p) => (
+                <div
+                  key={p.id}
+                  role="button"
+                  tabIndex={0}
+                  className={`pearce-part-row ${!p.visible ? 'hidden-part' : ''} ${
+                    selectedPartId === p.id ? 'selected' : ''
+                  }`}
+                  onClick={() => {
+                    const next = selectedPartId === p.id ? null : p.id
+                    setSelectedPartId(next)
+                    viewerRef.current?.setPinnedPart(next)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      const next = selectedPartId === p.id ? null : p.id
+                      setSelectedPartId(next)
+                      viewerRef.current?.setPinnedPart(next)
+                    }
+                  }}
+                >
+                  <button
+                    type="button"
+                    aria-label={p.visible ? `Hide ${p.name}` : `Show ${p.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      viewerRef.current?.togglePartVisibility(p.id)
+                      refreshParts()
+                    }}
+                  >
+                    {p.visible ? <Eye size={13} /> : <EyeOff size={13} />}
+                  </button>
+                  <span className="pearce-part-name">{p.name}</span>
+                  <span className="pearce-part-dim">{p.dimensions}</span>
+                </div>
+              ))}
+            </div>
+            {selectedPartId !== null && (
+              <div className="pearce-drawer-foot">
+                <button
+                  type="button"
+                  onClick={() => viewerRef.current?.rotatePinnedPart('x', Math.PI / 2)}
+                >
+                  RX
+                </button>
+                <button
+                  type="button"
+                  onClick={() => viewerRef.current?.rotatePinnedPart('y', Math.PI / 2)}
+                >
+                  RY
+                </button>
+                <button
+                  type="button"
+                  onClick={() => viewerRef.current?.rotatePinnedPart('z', Math.PI / 2)}
+                >
+                  RZ
+                </button>
+                <button type="button" onClick={() => viewerRef.current?.scalePinnedPart(0.86)}>
+                  −
+                </button>
+                <button type="button" onClick={() => viewerRef.current?.scalePinnedPart(1.16)}>
+                  +
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (viewerRef.current?.removePinnedPart()) {
+                      setSelectedPartId(null)
+                      refreshParts()
+                    }
+                  }}
+                >
+                  Del
+                </button>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* Bottom Spatial Controls Bar */}
+      <footer className="pearce-footer">
+        <div className="pearce-foot-left">
+          <div className="pearce-segmented" role="group" aria-label="Interaction mode">
+            <button
+              type="button"
+              className={interactionMode === 'VIEW' ? 'active' : ''}
+              onClick={() => handleInteractionMode('VIEW')}
+            >
+              <Orbit size={12} /> View
+            </button>
+            <button
+              type="button"
+              className={interactionMode === 'SECTION' ? 'active' : ''}
+              onClick={() => handleInteractionMode('SECTION')}
+            >
+              <Scissors size={12} /> Section
+            </button>
+            <button
+              type="button"
+              className={interactionMode === 'INSPECT' ? 'active' : ''}
+              onClick={() => handleInteractionMode('INSPECT')}
+            >
+              <Crosshair size={12} /> Inspect
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="pearce-btn"
+            onClick={() => {
+              viewerRef.current?.toggleExplode()
+              sfxRef.current?.engage()
+            }}
+          >
+            <Maximize2 size={13} />
+            <span>Explode</span>
+          </button>
+
+          <button
+            type="button"
+            className="pearce-btn"
+            onClick={() => {
+              setSelectedPartId(null)
+              viewerRef.current?.resetView(false)
+              refreshParts()
+              sfxRef.current?.reset()
+            }}
+          >
+            <RotateCcw size={13} />
+            <span>Reset</span>
+          </button>
+
+          <button
+            type="button"
+            className={`pearce-btn icon-only ${sfxOn ? 'active' : ''}`}
+            onClick={() => setSfxOn(sfxRef.current?.toggle() ?? false)}
+            aria-label={sfxOn ? 'Mute tactile ticks' : 'Enable tactile ticks'}
+            title="Tactile audio ticks"
+          >
+            {sfxOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
+          </button>
+        </div>
+
+        <div className="pearce-foot-right">
+          <div className="pearce-gesture-legend">
+            <span className={activeAction === 'rotate' ? 'active' : ''}>● Pinch: Orbit</span>
+            <span className={activeAction === 'scale' ? 'active' : ''}>●● 2-Pinch: Scale</span>
+            <span className={activeAction === 'explode' ? 'active' : ''}>■■ 2-Fists: Explode</span>
+            <span
+              className={
+                activeAction === 'section' ||
+                activeAction === 'inspect_hover' ||
+                activeAction === 'inspect_grab'
+                  ? 'active'
+                  : ''
+              }
+            >
+              + Point: Slice / Pull
+            </span>
+          </div>
+          <button
+            type="button"
+            className="pearce-btn"
+            onClick={() => {
+              setDiagramOpen(true)
+              if (!diagramSource) setDiagramSource(createSampleDiagram('flange'))
+            }}
+          >
+            <SlidersHorizontal size={13} />
+            <span>Add 2D piece</span>
+          </button>
+        </div>
+      </footer>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        hidden
+        multiple
+        accept=".step,.stp,.iges,.igs,.brep,.brp,.glb,.gltf,.stl,.obj,.jpg,.jpeg,.png,.webp,.svg"
+        onChange={(e) => {
+          if (e.target.files?.length) void handleIncomingFiles(e.target.files)
+          e.target.value = ''
+        }}
+      />
+    </div>
+  )
+}

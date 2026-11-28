@@ -1,0 +1,402 @@
+import * as THREE from 'three'
+import type { RenderMode } from './types'
+
+export interface StyledMeshRecord {
+  mesh: THREE.Mesh
+  edges: THREE.LineSegments | null
+  capMesh: THREE.Mesh
+}
+
+const MAX_EDGE_TRIANGLES = 180_000
+
+/**
+ * Chalk-harmonized technical CAD materials:
+ * - paper (default): warm alabaster solids + graphite ink lines matching Chalk's notebook sheet
+ * - machined: satin anodized aluminum on warm studio stone
+ * - blueprint: Chalk's slate-navy (#34425c) architectural drafting view with white CAD lines
+ * - xray: dark monochrome Fresnel hologram for deep internal assembly inspection
+ */
+export class ChalkCadMaterials {
+  readonly clippingPlanes: THREE.Plane[]
+
+  readonly paperMat: THREE.MeshStandardMaterial
+  readonly machinedMat: THREE.MeshStandardMaterial
+  readonly blueprintMat: THREE.MeshStandardMaterial
+  readonly xrayMat: THREE.ShaderMaterial
+
+  readonly paperEdgeMat: THREE.LineBasicMaterial
+  readonly machinedEdgeMat: THREE.LineBasicMaterial
+  readonly blueprintEdgeMat: THREE.LineBasicMaterial
+  readonly xrayEdgeMat: THREE.LineBasicMaterial
+
+  readonly ghostLightMat: THREE.MeshStandardMaterial
+  readonly ghostDarkMat: THREE.MeshStandardMaterial
+  readonly ghostEdgeMat: THREE.LineBasicMaterial
+  readonly highlightLightMat: THREE.MeshStandardMaterial
+  readonly highlightDarkMat: THREE.MeshStandardMaterial
+  readonly highlightEdgeMat: THREE.LineBasicMaterial
+
+  readonly sectionCapMat: THREE.ShaderMaterial
+
+  constructor(clippingPlane: THREE.Plane) {
+    this.clippingPlanes = [clippingPlane]
+
+    this.paperMat = new THREE.MeshStandardMaterial({
+      color: 0xfbf9f4,
+      metalness: 0.04,
+      roughness: 0.72,
+      polygonOffset: true,
+      polygonOffsetFactor: 1.5,
+      polygonOffsetUnits: 1.5,
+      clippingPlanes: this.clippingPlanes,
+      side: THREE.FrontSide,
+    })
+
+    this.machinedMat = new THREE.MeshStandardMaterial({
+      color: 0xcfd4dc,
+      metalness: 0.52,
+      roughness: 0.34,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+      clippingPlanes: this.clippingPlanes,
+      side: THREE.FrontSide,
+    })
+
+    this.blueprintMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4c6b,
+      metalness: 0.12,
+      roughness: 0.65,
+      polygonOffset: true,
+      polygonOffsetFactor: 1.5,
+      polygonOffsetUnits: 1.5,
+      clippingPlanes: this.clippingPlanes,
+      side: THREE.FrontSide,
+    })
+
+    this.xrayMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0xf4f7fc) },
+        uClipPlane: { value: new THREE.Vector4(0, -1, 0, 100) },
+        uClipEnabled: { value: 0.0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vWorldPos = worldPos.xyz;
+          vec4 mvPos = viewMatrix * worldPos;
+          vViewPos = -mvPos.xyz;
+          vNormalView = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform vec4 uClipPlane;
+        uniform float uClipEnabled;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        varying vec3 vWorldPos;
+        void main() {
+          if (uClipEnabled > 0.5 && dot(vWorldPos, uClipPlane.xyz) + uClipPlane.w < 0.0) {
+            discard;
+          }
+          vec3 N = normalize(gl_FrontFacing ? vNormalView : -vNormalView);
+          vec3 V = normalize(vViewPos);
+          float fresnel = pow(1.0 - abs(dot(N, V)), 2.1);
+          float alpha = 0.06 + fresnel * 0.62;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    })
+
+    this.paperEdgeMat = new THREE.LineBasicMaterial({
+      color: 0x30343b,
+      transparent: true,
+      opacity: 0.78,
+      clippingPlanes: this.clippingPlanes,
+    })
+
+    this.machinedEdgeMat = new THREE.LineBasicMaterial({
+      color: 0x30343b,
+      transparent: true,
+      opacity: 0.28,
+      clippingPlanes: this.clippingPlanes,
+    })
+
+    this.blueprintEdgeMat = new THREE.LineBasicMaterial({
+      color: 0xf4f6fb,
+      transparent: true,
+      opacity: 0.88,
+      clippingPlanes: this.clippingPlanes,
+    })
+
+    this.xrayEdgeMat = new THREE.LineBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.28,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      clippingPlanes: this.clippingPlanes,
+    })
+
+    this.ghostLightMat = new THREE.MeshStandardMaterial({
+      color: 0x465675,
+      metalness: 0.0,
+      roughness: 0.85,
+      transparent: true,
+      opacity: 0.1,
+      depthWrite: false,
+      clippingPlanes: this.clippingPlanes,
+    })
+
+    this.ghostDarkMat = new THREE.MeshStandardMaterial({
+      color: 0xb8c4d6,
+      metalness: 0.15,
+      roughness: 0.65,
+      transparent: true,
+      opacity: 0.12,
+      depthWrite: false,
+      clippingPlanes: this.clippingPlanes,
+    })
+
+    this.ghostEdgeMat = new THREE.LineBasicMaterial({
+      color: 0x7b889c,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      clippingPlanes: this.clippingPlanes,
+    })
+
+    this.highlightLightMat = new THREE.MeshStandardMaterial({
+      color: 0x465675,
+      metalness: 0.18,
+      roughness: 0.42,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+      clippingPlanes: this.clippingPlanes,
+    })
+
+    this.highlightDarkMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0x1e2532,
+      metalness: 0.35,
+      roughness: 0.3,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+      clippingPlanes: this.clippingPlanes,
+    })
+
+    this.highlightEdgeMat = new THREE.LineBasicMaterial({
+      color: 0x26344b,
+      transparent: true,
+      opacity: 1.0,
+      clippingPlanes: this.clippingPlanes,
+    })
+
+    this.sectionCapMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uBase: { value: new THREE.Color(0x465675) },
+        uLine: { value: new THREE.Color(0xf7f5f0) },
+        uClipPlane: { value: new THREE.Vector4(0, -1, 0, 100) },
+        uClipEnabled: { value: 0.0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uBase;
+        uniform vec3 uLine;
+        uniform vec4 uClipPlane;
+        uniform float uClipEnabled;
+        varying vec3 vWorldPos;
+        void main() {
+          if (uClipEnabled > 0.5 && dot(vWorldPos, uClipPlane.xyz) + uClipPlane.w < 0.0) {
+            discard;
+          }
+          float hatch = step(0.82, fract((vWorldPos.x + vWorldPos.z + vWorldPos.y) * 28.0));
+          vec3 col = mix(uBase, uLine, hatch * 0.48);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+      side: THREE.BackSide,
+    })
+  }
+
+  syncClipPlane(plane: THREE.Plane, enabled: boolean): void {
+    const v = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant)
+    const flag = enabled ? 1.0 : 0.0
+    this.xrayMat.uniforms.uClipPlane.value.copy(v)
+    this.xrayMat.uniforms.uClipEnabled.value = flag
+    this.sectionCapMat.uniforms.uClipPlane.value.copy(v)
+    this.sectionCapMat.uniforms.uClipEnabled.value = flag
+
+    const active = enabled ? this.clippingPlanes : []
+    this.paperMat.clippingPlanes = active
+    this.machinedMat.clippingPlanes = active
+    this.blueprintMat.clippingPlanes = active
+    this.paperEdgeMat.clippingPlanes = active
+    this.machinedEdgeMat.clippingPlanes = active
+    this.blueprintEdgeMat.clippingPlanes = active
+    this.xrayEdgeMat.clippingPlanes = active
+    this.ghostLightMat.clippingPlanes = active
+    this.ghostDarkMat.clippingPlanes = active
+    this.ghostEdgeMat.clippingPlanes = active
+    this.highlightLightMat.clippingPlanes = active
+    this.highlightDarkMat.clippingPlanes = active
+    this.highlightEdgeMat.clippingPlanes = active
+  }
+
+  instrumentObject(root: THREE.Object3D, renderMode: RenderMode): StyledMeshRecord[] {
+    const records: StyledMeshRecord[] = []
+    const meshes: THREE.Mesh[] = []
+
+    root.traverse((obj) => {
+      if (
+        (obj as THREE.Mesh).isMesh &&
+        obj.name !== '__pearce_cap' &&
+        obj.name !== '__pearce_edges'
+      ) {
+        meshes.push(obj as THREE.Mesh)
+      }
+    })
+
+    for (const mesh of meshes) {
+      const origMat = mesh.material
+      if (Array.isArray(origMat)) origMat.forEach((m) => m.dispose())
+      else if (origMat) origMat.dispose()
+
+      const geom = mesh.geometry
+      if (!geom.attributes.normal) geom.computeVertexNormals()
+
+      const triCount = geom.index
+        ? geom.index.count / 3
+        : (geom.attributes.position?.count ?? 0) / 3
+      let edges: THREE.LineSegments | null = null
+      if (triCount > 0 && triCount <= MAX_EDGE_TRIANGLES) {
+        const edgeGeom = new THREE.EdgesGeometry(geom, 28)
+        edges = new THREE.LineSegments(edgeGeom, this.paperEdgeMat)
+        edges.name = '__pearce_edges'
+        edges.raycast = () => {}
+        mesh.add(edges)
+      }
+
+      const capMesh = new THREE.Mesh(geom, this.sectionCapMat)
+      capMesh.name = '__pearce_cap'
+      capMesh.visible = false
+      capMesh.raycast = () => {}
+      mesh.add(capMesh)
+
+      records.push({ mesh, edges, capMesh })
+    }
+
+    this.applyRenderMode(records, renderMode, null, false)
+    return records
+  }
+
+  applyRenderMode(
+    records: StyledMeshRecord[],
+    mode: RenderMode,
+    highlightedMeshes: Set<THREE.Mesh> | null,
+    sectionActive: boolean
+  ): void {
+    const isDark = mode === 'blueprint' || mode === 'xray'
+    this.sectionCapMat.uniforms.uBase.value.setHex(isDark ? 0xe6ecf5 : 0x465675)
+    this.sectionCapMat.uniforms.uLine.value.setHex(isDark ? 0x1b2433 : 0xf7f5f0)
+    this.highlightEdgeMat.color.setHex(isDark ? 0xffffff : 0x26344b)
+
+    const hasFocus = highlightedMeshes !== null && highlightedMeshes.size > 0
+
+    for (const rec of records) {
+      rec.capMesh.visible = sectionActive && mode !== 'xray'
+
+      if (hasFocus) {
+        const isFocused = highlightedMeshes.has(rec.mesh)
+        if (isFocused) {
+          rec.mesh.material = isDark ? this.highlightDarkMat : this.highlightLightMat
+          if (rec.edges) {
+            rec.edges.visible = true
+            rec.edges.material = this.highlightEdgeMat
+          }
+        } else {
+          rec.mesh.material = isDark ? this.ghostDarkMat : this.ghostLightMat
+          if (rec.edges) {
+            rec.edges.visible = true
+            rec.edges.material = this.ghostEdgeMat
+          }
+        }
+        continue
+      }
+
+      switch (mode) {
+        case 'paper':
+          rec.mesh.material = this.paperMat
+          if (rec.edges) {
+            rec.edges.visible = true
+            rec.edges.material = this.paperEdgeMat
+          }
+          break
+        case 'machined':
+          rec.mesh.material = this.machinedMat
+          if (rec.edges) {
+            rec.edges.visible = true
+            rec.edges.material = this.machinedEdgeMat
+          }
+          break
+        case 'blueprint':
+          rec.mesh.material = this.blueprintMat
+          if (rec.edges) {
+            rec.edges.visible = true
+            rec.edges.material = this.blueprintEdgeMat
+          }
+          break
+        case 'xray':
+          rec.mesh.material = this.xrayMat
+          if (rec.edges) {
+            rec.edges.visible = true
+            rec.edges.material = this.xrayEdgeMat
+          }
+          break
+      }
+    }
+  }
+
+  disposeRecords(records: StyledMeshRecord[]): void {
+    for (const rec of records) {
+      rec.mesh.geometry.dispose()
+      if (rec.edges) rec.edges.geometry.dispose()
+    }
+  }
+
+  dispose(): void {
+    this.paperMat.dispose()
+    this.machinedMat.dispose()
+    this.blueprintMat.dispose()
+    this.xrayMat.dispose()
+    this.paperEdgeMat.dispose()
+    this.machinedEdgeMat.dispose()
+    this.blueprintEdgeMat.dispose()
+    this.xrayEdgeMat.dispose()
+    this.ghostLightMat.dispose()
+    this.ghostDarkMat.dispose()
+    this.ghostEdgeMat.dispose()
+    this.highlightLightMat.dispose()
+    this.highlightDarkMat.dispose()
+    this.highlightEdgeMat.dispose()
+    this.sectionCapMat.dispose()
+  }
+}

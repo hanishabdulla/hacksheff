@@ -6,7 +6,10 @@ import {
   type LiveServerMessage,
 } from '@google/genai'
 import type { Editor } from 'tldraw'
+import { Box } from 'tldraw'
+import type { DiagramSelection, WorldScene } from '../worlds/contracts'
 import { AudioEngine, arrayBufferToBase64 } from './audioEngine'
+import { withAbort } from './cancellation'
 import {
   captureViewportSnapshot,
   executeCanvasTool,
@@ -38,7 +41,7 @@ export interface SessionCallbacks {
  * Live, Flash, and Image models automatically.
  */
 export async function detectBestModels(apiKey: string): Promise<DetectedModels> {
-  const defaultFlash = 'gemini-3.8-flash'
+  const defaultFlash = 'gemini-flash-latest'
   const defaultImage = 'gemini-3.1-flash-lite-image'
   const defaultLive = 'gemini-3.8-live'
 
@@ -94,8 +97,7 @@ export async function detectBestModels(apiKey: string): Promise<DetectedModels> 
           !n.includes('live') &&
           !n.includes('tts') &&
           !n.includes('image') &&
-          !n.includes('2.5') &&
-          !n.includes('2.0')
+          !n.includes('audio')
       ) ||
       defaultFlash
 
@@ -143,6 +145,8 @@ export class ChalkSession {
   private currentAiCaption = ''
   private isPlayingAudio = false
   private thinkingTimeout: ReturnType<typeof setTimeout> | null = null
+  private contextCapture = false
+  private selectedTurn: AbortController | null = null
 
   constructor(opts: {
     apiKey: string
@@ -171,7 +175,7 @@ export class ChalkSession {
     this.cb = opts.callbacks
 
     this.audio.onPcmChunk = (buf) => {
-      if (this.voiceMode === 'live' && this.liveSession) {
+      if (!this.contextCapture && this.voiceMode === 'live' && this.liveSession) {
         try {
           this.liveSession.sendRealtimeInput({
             audio: {
@@ -194,6 +198,11 @@ export class ChalkSession {
         this.cb.onOrbState('idle')
       }
     }
+  }
+
+  /** Explore records one structured multimodal turn; do not also stream it to Live. */
+  setContextCapture(active: boolean): void {
+    this.contextCapture = active
   }
 
   private setThinkingWithTimeout(): void {
@@ -416,14 +425,48 @@ export class ChalkSession {
     await this.runTurnBased({ text })
   }
 
-  private async runTurnBased(input: { audioWavBase64?: string; text?: string }): Promise<void> {
+  /** Keep tutor annotations grounded in the selected ink and bounded simulation telemetry. */
+  async sendSelectedPrompt(text: string, selection: DiagramSelection, world?: WorldScene | null, snapshot?: unknown, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted()
+    const { x, y, w, h } = selection.bounds
+    this.audio.stopPlayback()
+    this.cb.onCaption(text.split('\n')[0].slice(0, 180), 'user')
+    this.setThinkingWithTimeout()
+    this.lastSnap = {
+      bounds: new Box(x, y, w, h),
+      jpegBase64: selection.imageDataUrl.split(',')[1],
+      mimeType: selection.imageDataUrl.match(/^data:([^;]+);/)?.[1] || 'image/jpeg',
+      isEmpty: false,
+    }
+    const context = world ? `\nCurrent physical scene (SI units): ${JSON.stringify(world)}\nLatest measured state: ${JSON.stringify(snapshot)}\nThe 3D experiment already exists. Explain it with notebook annotations rather than spawning an HTML widget. The pendulum uses planar, frictionless point masses with rigid links. Distinguish the small-angle single-pendulum approximation from double-pendulum dynamics.` : ''
+    const controller = new AbortController()
+    this.selectedTurn?.abort(new DOMException('Superseded', 'AbortError'))
+    this.selectedTurn = controller
+    const abort = () => controller.abort(signal?.reason)
+    signal?.addEventListener('abort', abort, { once: true })
+    const deadline = setTimeout(() => controller.abort(new Error('The tutor took too long. Please ask again.')), 20_000)
+    try {
+      await this.runTurnBased({ text: text + context, signal: controller.signal })
+    } finally {
+      clearTimeout(deadline)
+      signal?.removeEventListener('abort', abort)
+      if (this.selectedTurn === controller) {
+        this.selectedTurn = null
+        this.clearThinkingTimeout()
+        if (controller.signal.aborted) this.cb.onOrbState('idle')
+      }
+    }
+  }
+
+  private async runTurnBased(input: { audioWavBase64?: string; text?: string; signal?: AbortSignal }): Promise<void> {
+    input.signal?.throwIfAborted()
     const snap = this.lastSnap || (await captureViewportSnapshot(this.editor))
     this.lastSnap = snap
 
     const userParts: Array<Record<string, unknown>> = [
       {
         inlineData: {
-          mimeType: 'image/jpeg',
+          mimeType: snap.mimeType || 'image/jpeg',
           data: snap.jpegBase64,
         },
       },
@@ -449,16 +492,18 @@ export class ChalkSession {
     ]
 
     try {
-      const res = await this.ai.models.generateContent({
+      const res = await withAbort(this.ai.models.generateContent({
         model: this.flashModel,
         contents,
         config: {
+          abortSignal: input.signal,
           systemInstruction: buildSystemPrompt(this.tutorStyle),
           tools: [{ functionDeclarations: CANVAS_TOOLS }],
           temperature: 0.35,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          thinkingConfig: this.flashModel.includes('gemini-3') ? { thinkingLevel: ThinkingLevel.LOW } : undefined,
         },
-      })
+      }), input.signal)
+      input.signal?.throwIfAborted()
 
       const calls = res.functionCalls || []
       let spokenText = res.text?.trim() || ''
@@ -466,8 +511,9 @@ export class ChalkSession {
       // Execute all canvas tools immediately
       const toolResults: string[] = []
       for (const fc of calls) {
+        input.signal?.throwIfAborted()
         this.cb.onLog(`Tool: ${fc.name}(${JSON.stringify(fc.args || {})})`)
-        const summary = await executeCanvasTool(
+        const summary = await withAbort(executeCanvasTool(
           this.editor,
           this.ai,
           this.flashModel,
@@ -476,14 +522,14 @@ export class ChalkSession {
           {
             name: fc.name || '',
             args: (fc.args as Record<string, unknown>) || {},
-          }
-        )
+          }, input.signal,
+        ), input.signal)
         toolResults.push(summary)
       }
 
       // Fast 1-2 sentence spoken line if model only emitted tool calls
       if (!spokenText && calls.length > 0) {
-        const follow = await this.ai.models.generateContent({
+        const follow = await withAbort(this.ai.models.generateContent({
           model: this.flashModel,
           contents: [
             ...contents,
@@ -501,14 +547,16 @@ export class ChalkSession {
             },
           ],
           config: {
+            abortSignal: input.signal,
             systemInstruction: buildSystemPrompt(this.tutorStyle),
             temperature: 0.4,
-            thinkingConfig: { thinkingBudget: 0 },
+            thinkingConfig: this.flashModel.includes('gemini-3') ? { thinkingLevel: ThinkingLevel.LOW } : undefined,
           },
-        })
+        }), input.signal)
         spokenText = follow.text?.trim() || 'Take a look at what I just put on the board.'
       }
 
+      input.signal?.throwIfAborted()
       this.turnHistory.push(
         { role: 'user', parts: [{ text: input.text || '[Student spoke about the whiteboard]' }] },
         { role: 'model', parts: [{ text: spokenText }] }
@@ -517,11 +565,12 @@ export class ChalkSession {
       this.clearThinkingTimeout()
       if (spokenText) {
         this.cb.onCaption(spokenText, 'ai')
-        await this.audio.speakTextFallback(spokenText)
+        await withAbort(this.audio.speakTextFallback(spokenText), input.signal)
       } else {
         this.cb.onOrbState('idle')
       }
     } catch (err) {
+      if (input.signal?.aborted) throw input.signal.reason
       this.clearThinkingTimeout()
       const msg = err instanceof Error ? err.message : String(err)
       this.cb.onLog(`Turn error: ${msg}`)
@@ -531,6 +580,7 @@ export class ChalkSession {
   }
 
   disconnect(): void {
+    this.selectedTurn?.abort(new DOMException('Disconnected', 'AbortError'))
     this.clearThinkingTimeout()
     try {
       this.liveSession?.close()

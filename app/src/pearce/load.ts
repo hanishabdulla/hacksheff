@@ -1,0 +1,321 @@
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
+import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { parseCadBuffer, type CadFormat } from './cad'
+import { splitMeshIntoIslands } from './islands'
+import {
+  DEFAULT_DIAGRAM_PARAMS,
+  analyzeDiagram,
+  build3DFromDiagram,
+  decodeImageDataUrl,
+  type Diagram2DParams,
+} from './diagram2d'
+import type { ModelCatalogItem, ModelFormat } from './types'
+
+export const MODEL_CATALOG: ModelCatalogItem[] = [
+  {
+    id: 'gearbox-assy',
+    name: 'Gearbox assembly',
+    format: 'GLB',
+    url: '/models/GearboxAssy.glb',
+    credit: 'Khronos · CC-BY 4.0',
+  },
+  {
+    id: 'mechanical-assembly-step',
+    name: 'Mechanical assembly',
+    format: 'STEP',
+    url: '/models/MechanicalAssembly.step',
+    credit: 'STEP AP214 · OpenCASCADE',
+  },
+  {
+    id: '2cylinder-engine',
+    name: '2-Cylinder engine',
+    format: 'GLB',
+    url: '/models/2CylinderEngine.glb',
+    credit: 'Khronos · CC-BY 4.0',
+  },
+  {
+    id: 'ball-bearing-iges',
+    name: 'Ball bearing',
+    format: 'IGES',
+    url: '/models/BallBearing.iges',
+    credit: 'IGES CAD · OpenCASCADE',
+  },
+  {
+    id: 'link-rods-step',
+    name: 'Link rods',
+    format: 'STEP',
+    url: '/models/LinkRods.step',
+    credit: 'STEP CAD · OpenCASCADE',
+  },
+]
+
+export interface LoadedModelResult {
+  root: THREE.Group
+  name: string
+  format: ModelFormat
+  triangleCount: number
+  brepFaceCount: number
+  mmPerUnit: number
+  hasRealUnits: boolean
+  envelopeMm: [number, number, number]
+}
+
+export function normalizeModel(
+  raw: THREE.Object3D,
+  name: string,
+  format: ModelFormat,
+  hasRealUnits: boolean,
+  brepFaceCount = 0
+): LoadedModelResult {
+  raw.updateMatrixWorld(true)
+  const box = new THREE.Box3().setFromObject(raw)
+  const center = box.getCenter(new THREE.Vector3())
+  const rawSize = box.getSize(new THREE.Vector3())
+  const sphere = box.getBoundingSphere(new THREE.Sphere())
+  const radius = Math.max(sphere.radius, 1e-4)
+
+  const wrapper = new THREE.Group()
+  wrapper.name = name
+
+  const scale = 1.0 / radius
+  raw.position.sub(center).multiplyScalar(scale)
+  raw.scale.multiplyScalar(scale)
+  wrapper.add(raw)
+  wrapper.updateMatrixWorld(true)
+
+  let triangleCount = 0
+  wrapper.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      const g = (obj as THREE.Mesh).geometry
+      if (g.index) triangleCount += Math.round(g.index.count / 3)
+      else if (g.attributes.position) triangleCount += Math.round(g.attributes.position.count / 3)
+    }
+  })
+
+  const mmPerUnit = hasRealUnits ? radius : 100
+  const envelopeMm: [number, number, number] = hasRealUnits
+    ? [rawSize.x, rawSize.y, rawSize.z]
+    : [rawSize.x * scale * 100, rawSize.y * scale * 100, rawSize.z * scale * 100]
+
+  return {
+    root: wrapper,
+    name,
+    format,
+    triangleCount,
+    brepFaceCount,
+    mmPerUnit,
+    hasRealUnits,
+    envelopeMm,
+  }
+}
+
+function createGLTFLoader(manager?: THREE.LoadingManager): GLTFLoader {
+  const loader = new GLTFLoader(manager)
+  loader.setMeshoptDecoder(MeshoptDecoder)
+  return loader
+}
+
+function extToCadFormat(ext: string): CadFormat | null {
+  if (ext === 'step' || ext === 'stp') return 'step'
+  if (ext === 'iges' || ext === 'igs') return 'iges'
+  if (ext === 'brep' || ext === 'brp') return 'brep'
+  return null
+}
+
+function cadFormatToLabel(fmt: CadFormat): ModelFormat {
+  if (fmt === 'step') return 'STEP'
+  if (fmt === 'iges') return 'IGES'
+  return 'BREP'
+}
+
+export async function loadModelFromUrl(url: string, name: string): Promise<LoadedModelResult> {
+  const ext = url.split('?')[0].split('.').pop()?.toLowerCase() ?? ''
+  const cadFmt = extToCadFormat(ext)
+  if (cadFmt) {
+    const resp = await fetch(url)
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`)
+    const buf = await resp.arrayBuffer()
+    const { group, brepFaceCount } = await parseCadBuffer(cadFmt, buf, name)
+    return normalizeModel(group, name, cadFormatToLabel(cadFmt), true, brepFaceCount)
+  }
+  const loader = createGLTFLoader()
+  const gltf = await loader.loadAsync(url)
+  return normalizeModel(gltf.scene, name, ext === 'gltf' ? 'GLTF' : 'GLB', false, 0)
+}
+
+export async function loadModelsFromFiles(files: FileList | File[]): Promise<LoadedModelResult> {
+  const list = Array.from(files)
+  if (list.length === 0) throw new Error('No files provided.')
+
+  const primary =
+    list.find((f) => /\.(step|stp|iges|igs|brep|brp|glb|gltf|stl|obj)$/i.test(f.name)) ?? list[0]
+  const ext = primary.name.split('.').pop()?.toLowerCase() ?? ''
+  const displayName = primary.name.replace(/\.[^.]+$/, '')
+
+  const cadFmt = extToCadFormat(ext)
+  if (cadFmt) {
+    const buf = await primary.arrayBuffer()
+    const { group, brepFaceCount } = await parseCadBuffer(cadFmt, buf, displayName)
+    return normalizeModel(group, displayName, cadFormatToLabel(cadFmt), true, brepFaceCount)
+  }
+
+  if (ext === 'glb') {
+    const buf = await primary.arrayBuffer()
+    const loader = createGLTFLoader()
+    const gltf = await loader.parseAsync(buf, '')
+    return normalizeModel(gltf.scene, displayName, 'GLB', false, 0)
+  }
+
+  if (ext === 'gltf') {
+    const blobUrls = new Map<string, string>()
+    for (const f of list) {
+      const url = URL.createObjectURL(f)
+      blobUrls.set(f.name, url)
+      blobUrls.set(f.name.toLowerCase(), url)
+    }
+    const manager = new THREE.LoadingManager()
+    manager.setURLModifier((reqUrl) => {
+      const clean = decodeURIComponent(reqUrl.split('/').pop() ?? reqUrl)
+      return blobUrls.get(clean) ?? blobUrls.get(clean.toLowerCase()) ?? reqUrl
+    })
+    try {
+      const loader = createGLTFLoader(manager)
+      const gltf = await loader.loadAsync(blobUrls.get(primary.name)!)
+      return normalizeModel(gltf.scene, displayName, 'GLTF', false, 0)
+    } finally {
+      for (const u of blobUrls.values()) URL.revokeObjectURL(u)
+    }
+  }
+
+  if (ext === 'stl') {
+    const buf = await primary.arrayBuffer()
+    const rawGeom = new STLLoader().parse(buf)
+    const creased = toCreasedNormals(rawGeom, Math.PI / 6)
+    rawGeom.dispose()
+    const mesh = new THREE.Mesh(creased)
+    mesh.name = displayName
+    const split = splitMeshIntoIslands(mesh, displayName)
+    if (split) return normalizeModel(split, displayName, 'STL', false, 0)
+    const group = new THREE.Group()
+    group.add(mesh)
+    return normalizeModel(group, displayName, 'STL', false, 0)
+  }
+
+  if (ext === 'obj') {
+    const text = await primary.text()
+    const obj = new OBJLoader().parse(text)
+    return normalizeModel(obj, displayName, 'OBJ', false, 0)
+  }
+
+  throw new Error(`Unsupported format .${ext}`)
+}
+
+/**
+ * Converts a 2D image dataUrl (uploaded JPG/PNG or cropped Chalk drawing) into a 3D solid group.
+ */
+export async function synthesizeDiagramFromDataUrl(
+  dataUrl: string,
+  name: string,
+  overrides?: Partial<Diagram2DParams>
+): Promise<{ group: THREE.Group; recommendedMode: Diagram2DParams['mode']; holes: number }> {
+  const src = await decodeImageDataUrl(dataUrl, name)
+  const baseParams: Diagram2DParams = { ...DEFAULT_DIAGRAM_PARAMS, ...overrides }
+  const analysis = analyzeDiagram(src.gray, src.width, src.height, baseParams)
+  const finalParams: Diagram2DParams = {
+    ...baseParams,
+    mode: overrides?.mode ?? analysis.recommendedMode,
+  }
+  const group = build3DFromDiagram(analysis, finalParams, src.name)
+  return { group, recommendedMode: analysis.recommendedMode, holes: analysis.holeCount }
+}
+
+/**
+ * One-shot transparent 3D preview renderer matching Chalk's warm-paper ink aesthetic.
+ * Renders floating 3D geometry with alpha=0 so it sits cleanly on the notebook paper.
+ */
+export function renderObjectToTransparentPng(sourceRoot: THREE.Object3D): string {
+  const renderer = new THREE.WebGLRenderer({
+    alpha: true,
+    antialias: true,
+    preserveDrawingBuffer: true,
+  })
+  renderer.setSize(480, 560)
+  renderer.setClearColor(0x000000, 0)
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.toneMapping = THREE.NeutralToneMapping
+
+  const stage = new THREE.Scene()
+  stage.add(new THREE.HemisphereLight(0xfffdf8, 0xb8c0cc, 2.2))
+  const key = new THREE.DirectionalLight(0xffffff, 2.4)
+  key.position.set(-3.2, 4.8, 4.2)
+  stage.add(key)
+  const rim = new THREE.DirectionalLight(0xdce6f5, 1.2)
+  rim.position.set(3.5, 2.0, -4.0)
+  stage.add(rim)
+
+  const clone = sourceRoot.clone(true)
+  const solidMat = new THREE.MeshStandardMaterial({
+    color: 0xf7f5ef,
+    metalness: 0.14,
+    roughness: 0.56,
+    polygonOffset: true,
+    polygonOffsetFactor: 1.5,
+    polygonOffsetUnits: 1.5,
+  })
+  const edgeMat = new THREE.LineBasicMaterial({
+    color: 0x30343b,
+    transparent: true,
+    opacity: 0.78,
+  })
+  const disposableGeoms: THREE.BufferGeometry[] = []
+
+  const meshes: THREE.Mesh[] = []
+  clone.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && o.name !== '__pearce_cap' && o.name !== '__pearce_edges') {
+      meshes.push(o as THREE.Mesh)
+    }
+  })
+
+  for (const m of meshes) {
+    m.material = solidMat
+    const triCount = m.geometry.index
+      ? m.geometry.index.count / 3
+      : (m.geometry.attributes.position?.count ?? 0) / 3
+    if (triCount > 0 && triCount <= 120_000) {
+      const eg = new THREE.EdgesGeometry(m.geometry, 28)
+      disposableGeoms.push(eg)
+      m.add(new THREE.LineSegments(eg, edgeMat))
+    }
+  }
+
+  const pivot = new THREE.Group()
+  clone.updateMatrixWorld(true)
+  const box = new THREE.Box3().setFromObject(clone)
+  const center = box.getCenter(new THREE.Vector3())
+  const sphere = box.getBoundingSphere(new THREE.Sphere())
+  const s = 1 / Math.max(sphere.radius, 1e-4)
+  clone.position.sub(center).multiplyScalar(s)
+  clone.scale.multiplyScalar(s)
+  pivot.add(clone)
+  pivot.rotation.set(0.32, -0.56, 0)
+  stage.add(pivot)
+
+  const camera = new THREE.PerspectiveCamera(28, 480 / 560, 0.05, 50)
+  camera.position.set(0, 0.25, 4.9)
+  camera.lookAt(0, 0, 0)
+
+  try {
+    renderer.render(stage, camera)
+    return renderer.domElement.toDataURL('image/png')
+  } finally {
+    solidMat.dispose()
+    edgeMat.dispose()
+    for (const g of disposableGeoms) g.dispose()
+    renderer.dispose()
+    renderer.forceContextLoss()
+  }
+}
