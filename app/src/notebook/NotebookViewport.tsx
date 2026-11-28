@@ -192,8 +192,8 @@ export function NotebookViewport({
   const touchCanEdit = (target: EventTarget) =>
     target instanceof Element &&
     (!!target.closest('.chalk-explore-lasso-target') ||
-      (editor?.getCurrentToolId() === 'select' &&
-        !!target.closest('.notebook-attachment,.chalk-widget-header')))
+      !!target.closest('.notebook-attachment') ||
+      (editor?.getCurrentToolId() === 'select' && !!target.closest('.chalk-widget-header')))
   const pointerDown = (event: ReactPointerEvent) => {
     if (!editor || isControl(event.target)) return
     if (event.pointerType === 'touch' && !touchCanEdit(event.target)) {

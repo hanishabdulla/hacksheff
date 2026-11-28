@@ -2,15 +2,16 @@ import * as THREE from 'three'
 import type { SceneInput } from '../simulation/contracts'
 import { normalizeScene } from '../simulation/validation'
 import { createModelGraph, disposeModelGraph, modelBounds } from '../simulation/model-geometry'
-/** One disposable renderer, sharing the exact authored geometry with the expanded workshop. */
+import {
+  getSharedPreviewRenderer,
+  PREVIEW_HEIGHT,
+  PREVIEW_WIDTH,
+} from '../simulation/offscreen-renderer'
+
+/** Shared offscreen renderer using the exact authored geometry as the expanded workshop. */
 export async function renderPreview(input: SceneInput): Promise<string> {
   const scene = normalizeScene(input)
-  const renderer = new THREE.WebGLRenderer({
-    alpha: true,
-    antialias: true,
-    preserveDrawingBuffer: true,
-  })
-  renderer.setSize(480, 560)
+  const renderer = getSharedPreviewRenderer()
   renderer.setClearColor(0x000000, 0)
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.12
@@ -27,8 +28,8 @@ export async function renderPreview(input: SceneInput): Promise<string> {
   const bounds = modelBounds(scene),
     half = Math.max(bounds.size[1] * 0.6, bounds.size[0] * 0.7, 0.4)
   const camera = new THREE.OrthographicCamera(
-    (-half * 480) / 560,
-    (half * 480) / 560,
+    (-half * PREVIEW_WIDTH) / PREVIEW_HEIGHT,
+    (half * PREVIEW_WIDTH) / PREVIEW_HEIGHT,
     half,
     -half,
     0.01,
@@ -39,11 +40,10 @@ export async function renderPreview(input: SceneInput): Promise<string> {
     .add(new THREE.Vector3(0.2, 0.1, Math.max(5, bounds.radius * 5)))
   camera.lookAt(new THREE.Vector3(...bounds.center))
   try {
+    renderer.clear()
     renderer.render(stage, camera)
     return renderer.domElement.toDataURL('image/png')
   } finally {
     disposeModelGraph(model)
-    renderer.dispose()
-    renderer.forceContextLoss()
   }
 }

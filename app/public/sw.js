@@ -11,6 +11,7 @@ const STATIC = [
   '/icons/icon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/fonts/Caveat.ttf',
   '/capture.worklet.js',
   '/occt/worker.js',
   '/occt/occt-import-js.js',
@@ -26,7 +27,7 @@ const STATIC = [
 ]
 
 const DEV_PATH_PREFIXES = ['/@vite/', '/@fs/', '/@id/', '/@react-refresh', '/src/', '/node_modules/', '/__vite']
-const STATIC_PATH_PREFIXES = ['/assets/', '/models/', '/mediapipe/', '/occt/', '/icons/']
+const STATIC_PATH_PREFIXES = ['/assets/', '/models/', '/mediapipe/', '/occt/', '/icons/', '/fonts/']
 const SHELL_PATHS = ['/', '/index.html', '/manifest.webmanifest']
 
 function cachePolicy({ method, url, origin, mode }) {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import {
   BaseBoxShapeUtil,
   HTMLContainer,
@@ -107,18 +107,32 @@ function Attachment({ shape }: { shape: AttachmentShape }) {
   const zoom = useValue('attachment zoom', () => editor.getZoomLevel(), [editor])
   const host = useRef<HTMLDivElement>(null)
   const gesture = useRef<{
+    pointerId: number
+    pointerType: string
     x: number
     y: number
+    startedAt: number
     timer: ReturnType<typeof setTimeout> | null
     opened: boolean
+    cleanup: (() => void) | null
   } | null>(null)
   const [pressing, setPressing] = useState(false)
-  const cancel = () => {
-    if (gesture.current?.timer) clearTimeout(gesture.current.timer)
+
+  const clearGesture = () => {
+    const g = gesture.current
+    if (!g) return
+    if (g.timer) clearTimeout(g.timer)
+    g.cleanup?.()
+    gesture.current = null
     setPressing(false)
   }
+
+  useEffect(() => clearGesture, [])
+
   const open = () => {
     if (!host.current) return
+    editor.cancel()
+    editor.complete()
     const r = host.current.getBoundingClientRect()
     window.dispatchEvent(
       new CustomEvent<AttachmentOpenDetail>('chalk-open-attachment', {
@@ -126,6 +140,14 @@ function Attachment({ shape }: { shape: AttachmentShape }) {
       })
     )
   }
+
+  // tldraw's canvas handler calls preventDefault() on bubbling touchend events, which suppresses
+  // click events on WebKit/iPadOS for both touch and Apple Pencil. Mark tool controls as handled.
+  const markToolEvent = (e: SyntheticEvent) => {
+    editor.markEventAsHandled(e.nativeEvent)
+    e.stopPropagation()
+  }
+
   return (
     <HTMLContainer
       style={{ width: shape.props.w, height: shape.props.h, pointerEvents: 'none' }}
@@ -133,43 +155,96 @@ function Attachment({ shape }: { shape: AttachmentShape }) {
       <div
         ref={host}
         className={`notebook-attachment ${pressing ? 'is-pressing' : ''}`}
-        style={{ pointerEvents: selectable ? 'all' : 'none' }}
+        style={{
+          pointerEvents: 'all',
+          touchAction: selectable ? 'none' : 'pan-y',
+          cursor: selectable ? 'grab' : 'default',
+        }}
         onPointerDown={(e) => {
-          if (!selectable || e.pointerType === 'pen') return
-          gesture.current = { x: e.clientX, y: e.clientY, timer: null, opened: false }
-          if (e.pointerType === 'touch') {
+          if (!e.isPrimary || e.button !== 0) return
+          // In non-select modes (e.g. default draw mode), keep pen and mouse free to draw on the
+          // page, while allowing a quick finger tap on the 3D card to open it without blocking
+          // native vertical scrolling.
+          if (!selectable) {
+            if (e.pointerType !== 'touch') return
+            editor.markEventAsHandled(e.nativeEvent)
+            e.stopPropagation()
+          }
+          clearGesture()
+          const pointerId = e.pointerId
+          const pointerType = e.pointerType
+          const startX = e.clientX
+          const startY = e.clientY
+          const startedAt = performance.now()
+
+          const startShape = editor.getShape(shape.id)
+          const startShapeX = startShape?.x ?? 0
+          const startShapeY = startShape?.y ?? 0
+          const shapeMoved = () => {
+            const cur = editor.getShape(shape.id)
+            return !!cur && Math.hypot(cur.x - startShapeX, cur.y - startShapeY) > 4
+          }
+
+          // Listen on window (capture) because tldraw calls setPointerCapture on .tl-canvas in
+          // select mode, which redirects subsequent pointermove/up/cancel away from this element.
+          const onMove = (ev: PointerEvent) => {
+            const g = gesture.current
+            if (!g || ev.pointerId !== g.pointerId) return
+            if (Math.hypot(ev.clientX - g.x, ev.clientY - g.y) > 7 || shapeMoved()) {
+              clearGesture()
+            }
+          }
+          const onUp = (ev: PointerEvent) => {
+            const g = gesture.current
+            if (!g || ev.pointerId !== g.pointerId) return
+            const moved = Math.hypot(ev.clientX - g.x, ev.clientY - g.y)
+            const elapsed = performance.now() - g.startedAt
+            const alreadyOpened = g.opened
+            const dragged = shapeMoved()
+            clearGesture()
+            if (!alreadyOpened && !dragged && moved < 7 && elapsed < 450) {
+              open()
+            }
+          }
+          const onCancel = (ev: PointerEvent) => {
+            if (gesture.current?.pointerId === ev.pointerId) clearGesture()
+          }
+          const cleanup = () => {
+            window.removeEventListener('pointermove', onMove, true)
+            window.removeEventListener('pointerup', onUp, true)
+            window.removeEventListener('pointercancel', onCancel, true)
+          }
+          window.addEventListener('pointermove', onMove, true)
+          window.addEventListener('pointerup', onUp, true)
+          window.addEventListener('pointercancel', onCancel, true)
+
+          const entry = {
+            pointerId,
+            pointerType,
+            x: startX,
+            y: startY,
+            startedAt,
+            timer: null as ReturnType<typeof setTimeout> | null,
+            opened: false,
+            cleanup,
+          }
+          gesture.current = entry
+
+          if (selectable && pointerType === 'touch') {
             setPressing(true)
-            gesture.current.timer = setTimeout(() => {
-              if (gesture.current) {
-                gesture.current.opened = true
-                setPressing(false)
-                open()
+            entry.timer = setTimeout(() => {
+              if (gesture.current !== entry) return
+              // Note: tldraw's PointingShape enters select.translating at 500ms even for a
+              // stationary touch hold, so check actual displacement rather than tool state.
+              if (shapeMoved()) {
+                clearGesture()
+                return
               }
+              entry.opened = true
+              clearGesture()
+              open()
             }, 550)
           }
-        }}
-        onPointerMove={(e) => {
-          if (
-            gesture.current &&
-            Math.hypot(e.clientX - gesture.current.x, e.clientY - gesture.current.y) > 7
-          )
-            cancel()
-        }}
-        onPointerCancel={() => {
-          cancel()
-          gesture.current = null
-        }}
-        onPointerUp={(e) => {
-          const g = gesture.current
-          cancel()
-          gesture.current = null
-          if (
-            g &&
-            !g.opened &&
-            e.pointerType === 'mouse' &&
-            Math.hypot(e.clientX - g.x, e.clientY - g.y) < 6
-          )
-            open()
         }}
         onContextMenu={(e) => {
           if (selectable) e.preventDefault()
@@ -190,7 +265,10 @@ function Attachment({ shape }: { shape: AttachmentShape }) {
         <div
           className="attachment-tools"
           style={{ transform: `scale(${1 / zoom})`, transformOrigin: 'top right' }}
-          onPointerDown={(e) => e.stopPropagation()}
+          onPointerDown={markToolEvent}
+          onPointerUp={markToolEvent}
+          onTouchStart={markToolEvent}
+          onTouchEnd={markToolEvent}
         >
           <button aria-label={`Open ${shape.props.title}`} onClick={open}>
             <Expand size={16} />

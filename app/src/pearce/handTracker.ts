@@ -203,7 +203,12 @@ export class HandTracker {
     if (this.video.currentTime === this.lastVideoTime) return
     this.lastVideoTime = this.video.currentTime
 
-    const result = this.landmarker.detectForVideo(this.video, nowMs)
+    let result
+    try {
+      result = this.landmarker.detectForVideo(this.video, nowMs)
+    } catch {
+      return
+    }
     const samples: RawHandSample[] = []
     const lmList = result.landmarks ?? []
     const worldList = result.worldLandmarks ?? []

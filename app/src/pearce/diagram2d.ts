@@ -923,10 +923,24 @@ export function createSampleDiagram(kind: 'flange' | 'nozzle'): DiagramSource {
   ctx.strokeStyle = '#000000'
   ctx.lineWidth = 4
 
-  if (kind === 'flange') {
+  const roundedRect = (x: number, y: number, w: number, h: number, r: number) => {
+    const rad = Math.min(r, w * 0.5, h * 0.5)
     ctx.beginPath()
-    ctx.roundRect(62, 62, 236, 236, 38)
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, w, h, rad)
+    } else {
+      ctx.moveTo(x + rad, y)
+      ctx.arcTo(x + w, y, x + w, y + h, rad)
+      ctx.arcTo(x + w, y + h, x, y + h, rad)
+      ctx.arcTo(x, y + h, x, y, rad)
+      ctx.arcTo(x, y, x + w, y, rad)
+      ctx.closePath()
+    }
     ctx.stroke()
+  }
+
+  if (kind === 'flange') {
+    roundedRect(62, 62, 236, 236, 38)
     ctx.beginPath()
     ctx.arc(180, 180, 52, 0, Math.PI * 2)
     ctx.stroke()
@@ -940,12 +954,8 @@ export function createSampleDiagram(kind: 'flange' | 'nozzle'): DiagramSource {
       ctx.arc(bx, by, 18, 0, Math.PI * 2)
       ctx.stroke()
     }
-    ctx.beginPath()
-    ctx.roundRect(156, 82, 48, 22, 11)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(156, 256, 48, 22, 11)
-    ctx.stroke()
+    roundedRect(156, 82, 48, 22, 11)
+    roundedRect(156, 256, 48, 22, 11)
     return rasterizeImage(c, 'Mounting flange')
   }
 

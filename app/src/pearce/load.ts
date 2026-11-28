@@ -14,6 +14,11 @@ import {
   type Diagram2DParams,
 } from './diagram2d'
 import type { ModelCatalogItem, ModelFormat } from './types'
+import {
+  getSharedPreviewRenderer,
+  PREVIEW_HEIGHT,
+  PREVIEW_WIDTH,
+} from '../simulation/offscreen-renderer'
 
 export const MODEL_CATALOG: ModelCatalogItem[] = [
   {
@@ -238,15 +243,11 @@ export async function synthesizeDiagramFromDataUrl(
  * Renders floating 3D geometry with alpha=0 so it sits cleanly on the notebook paper.
  */
 export function renderObjectToTransparentPng(sourceRoot: THREE.Object3D): string {
-  const renderer = new THREE.WebGLRenderer({
-    alpha: true,
-    antialias: true,
-    preserveDrawingBuffer: true,
-  })
-  renderer.setSize(480, 560)
+  const renderer = getSharedPreviewRenderer()
   renderer.setClearColor(0x000000, 0)
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.NeutralToneMapping
+  renderer.toneMappingExposure = 1.0
 
   const stage = new THREE.Scene()
   stage.add(new THREE.HemisphereLight(0xfffdf8, 0xb8c0cc, 2.2))
@@ -304,18 +305,17 @@ export function renderObjectToTransparentPng(sourceRoot: THREE.Object3D): string
   pivot.rotation.set(0.32, -0.56, 0)
   stage.add(pivot)
 
-  const camera = new THREE.PerspectiveCamera(28, 480 / 560, 0.05, 50)
+  const camera = new THREE.PerspectiveCamera(28, PREVIEW_WIDTH / PREVIEW_HEIGHT, 0.05, 50)
   camera.position.set(0, 0.25, 4.9)
   camera.lookAt(0, 0, 0)
 
   try {
+    renderer.clear()
     renderer.render(stage, camera)
     return renderer.domElement.toDataURL('image/png')
   } finally {
     solidMat.dispose()
     edgeMat.dispose()
     for (const g of disposableGeoms) g.dispose()
-    renderer.dispose()
-    renderer.forceContextLoss()
   }
 }
