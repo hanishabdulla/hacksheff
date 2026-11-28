@@ -38,3 +38,44 @@ export function placeAttachment(
       ) || null
   )
 }
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi))
+/** Keeps a card fully on the sheet, shrinking it only when it is larger than the printable area. */
+export function clampRectToPaper(rect: Rect, page = PAPER, margin = 40): Rect {
+  const w = Math.min(rect.w, page.w - margin * 2),
+    h = Math.min(rect.h, page.h - margin * 2)
+  return {
+    x: clamp(rect.x, page.x + margin, page.x + page.w - margin - w),
+    y: clamp(rect.y, page.y + margin, page.y + page.h - margin - h),
+    w,
+    h,
+  }
+}
+/**
+ * Places an interactive widget beside the source notes on the 960×1320 sheet. Tries the requested
+ * size, then gently smaller cards in free whitespace; a crowded page gets a card clamped beside the
+ * source rather than one floating off-page into the grey gutter.
+ */
+export function placeWidgetOnPaper(
+  source: Rect,
+  occupied: Rect[],
+  size: { w: number; h: number },
+  page = PAPER,
+  min = { w: 360, h: 280 }
+): Rect {
+  const fitted = clampRectToPaper({ x: 0, y: 0, ...size }, page)
+  const aspect = fitted.h / fitted.w
+  for (const scale of [1, 0.86, 0.74, 0.62]) {
+    const w = Math.round(Math.max(min.w, fitted.w * scale))
+    const s = { w, h: Math.round(Math.max(min.h, w * aspect)) }
+    const p = placeAttachment(source, occupied, s, page)
+    if (p) return p
+  }
+  const right = source.x + source.w + 32
+  const fitsRight = right + fitted.w <= page.x + page.w - 40
+  return clampRectToPaper(
+    fitsRight
+      ? { x: right, y: source.y, w: fitted.w, h: fitted.h }
+      : { x: source.x, y: source.y + source.h + 32, w: fitted.w, h: fitted.h },
+    page
+  )
+}

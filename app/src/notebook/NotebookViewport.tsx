@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { Tldraw, getPointerInfo, useValue, type Editor, type TLPageId } from 'tldraw'
 import { WidgetShapeUtil } from '../shapes/WidgetShapeUtil'
+import { readWidgetMessage, WIDGET_SCROLL_MESSAGE } from '../shapes/widgetSecurity'
 import { AttachmentShapeUtil } from './AttachmentShape'
 import { Paper, PagePreviewContext } from './Paper'
 import {
@@ -124,6 +125,16 @@ export function NotebookViewport({
       }
     }
     node.addEventListener('wheel', wheel, { capture: true, passive: false })
+    // Wheel/touch inside a sandboxed widget never reaches this document, but the browser still
+    // chains an unconsumed scroll to the notebook. The widget bridge reports that intent so the
+    // focus-scroll guard in onScroll accepts it instead of snapping the page back.
+    const widgetScroll = (event: MessageEvent) => {
+      const message = readWidgetMessage(event, WIDGET_SCROLL_MESSAGE, node)
+      if (!message) return
+      scrollAllowedUntil.current =
+        performance.now() + (message.data.kind === 'touch' ? 1800 : 600)
+    }
+    window.addEventListener('message', widgetScroll)
     // A resting palm must not start native scrolling during an active Pencil stroke.
     const rejectPalm = (event: TouchEvent) => {
       if (
@@ -148,6 +159,7 @@ export function NotebookViewport({
       unsubscribe()
       editor.getContainer().removeEventListener('chalk-fit-page', fit)
       node.removeEventListener('wheel', wheel, true)
+      window.removeEventListener('message', widgetScroll)
       ownerDocument.removeEventListener('touchstart', rejectPalm, true)
       ownerDocument.removeEventListener('touchmove', rejectPalm, true)
       delete editor.getContainer().dataset.notebookScroll
@@ -180,7 +192,8 @@ export function NotebookViewport({
   const touchCanEdit = (target: EventTarget) =>
     target instanceof Element &&
     (!!target.closest('.chalk-explore-lasso-target') ||
-      (editor?.getCurrentToolId() === 'select' && !!target.closest('.notebook-attachment')))
+      (editor?.getCurrentToolId() === 'select' &&
+        !!target.closest('.notebook-attachment,.chalk-widget-header')))
   const pointerDown = (event: ReactPointerEvent) => {
     if (!editor || isControl(event.target)) return
     if (event.pointerType === 'touch' && !touchCanEdit(event.target)) {
