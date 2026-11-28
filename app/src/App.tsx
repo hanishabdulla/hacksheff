@@ -11,6 +11,7 @@ import {
 } from 'tldraw'
 import {
   BookOpen,
+  Sigma,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -29,16 +30,27 @@ import {
   Boxes,
   Sparkles,
 } from 'lucide-react'
+import { GoogleGenAI } from '@google/genai'
 import { AudioEngine } from './ai/audioEngine'
+import { withAbort } from './ai/cancellation'
+import { insertDerivativeDemo, occupiedRects, retryWidgetIfNeeded } from './ai/canvasActions'
+import { readWidgetMessage, WIDGET_ERROR_MESSAGE } from './shapes/widgetSecurity'
+import { PAPER, placeAttachment } from './notebook/placement'
 import { useWorlds } from './worlds/useWorlds'
 import { ExploreOverlay } from './worlds/ExploreOverlay'
 import { type AttachmentOpenDetail } from './notebook/AttachmentShape'
 import {
   addAttachment,
   addCadCatalogAttachment,
+  addSpatialAttachment,
   updateAttachmentScene,
 } from './notebook/attachments'
-import { PAPER } from './notebook/placement'
+import {
+  buildPartQuestionPrompt,
+  explainPartLocally,
+  type PartQuestionContext,
+  type SpatialWidgetPreset,
+} from './pearce/spatialPresets'
 import { useAttachmentSync } from './simulation/useAttachmentSync'
 import { interpretDiagram } from './worlds/interpretation'
 import { NotebookViewport } from './notebook/NotebookViewport'
@@ -63,6 +75,7 @@ import { OFFLINE_STATUS_LABEL, type OfflineStatus } from './notebook/offlinePoli
 import './notebook/notebook.css'
 
 const KEY = 'chalk_gemini_api_key'
+const MODEL = 'gemini-flash-latest'
 type VoiceState = 'idle' | 'processing' | 'speaking' | 'text' | 'error'
 export default function App() {
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -111,8 +124,13 @@ export default function App() {
   const queue = useRef(Promise.resolve())
   const previewRevision = useRef(0)
   const vaultTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const partQuestionAbort = useRef<AbortController | null>(null)
   const attach = useCallback(
-    (scene: ScientificScene | null, selection: DiagramSelection | null) => {
+    (
+      scene: ScientificScene | null,
+      selection: DiagramSelection | null,
+      spatial?: SpatialWidgetPreset | null
+    ) => {
       const version = generation.current,
         revision = ++previewRevision.current
       if (!editor) return
@@ -120,14 +138,14 @@ export default function App() {
         .catch(() => {})
         .then(async () => {
           if (version !== generation.current || revision !== previewRevision.current) return
+          const isCurrent = () =>
+            version === generation.current && revision === previewRevision.current
           try {
-            await addAttachment(
-              editor,
-              selection,
-              scene,
-              undefined,
-              () => version === generation.current && revision === previewRevision.current
-            )
+            if (!scene && spatial) {
+              await addSpatialAttachment(editor, selection, spatial, isCurrent)
+            } else {
+              await addAttachment(editor, selection, scene, undefined, isCurrent)
+            }
           } catch (e) {
             setNotice(e instanceof Error ? e.message : 'Could not place the attachment.')
           }
@@ -135,11 +153,65 @@ export default function App() {
     },
     [editor]
   )
+  const askChalkAboutPart = useCallback(
+    async (ctx: PartQuestionContext, callerSignal?: AbortSignal): Promise<string> => {
+      partQuestionAbort.current?.abort()
+      const controller = new AbortController()
+      partQuestionAbort.current = controller
+      const onCallerAbort = () => {
+        controller.abort()
+        voice.current?.dismiss()
+      }
+      if (callerSignal?.aborted) {
+        onCallerAbort()
+        return ''
+      }
+      callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
+      const key = apiKey.trim()
+      let reply = ''
+      try {
+        if (key) {
+          const timer = setTimeout(() => controller.abort(), 12_000)
+          try {
+            const ai = new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1beta' } })
+            const res = await withAbort(
+              ai.models.generateContent({
+                model: MODEL,
+                contents: buildPartQuestionPrompt(ctx, tutorStyle),
+                config: {
+                  abortSignal: controller.signal,
+                  temperature: 0.35,
+                  thinkingConfig: { thinkingBudget: 0 },
+                },
+              }),
+              controller.signal
+            )
+            const text = (res.text || '').trim().slice(0, 600)
+            if (text) reply = text
+          } catch {
+            /* Offline or network failure falls back cleanly to the deterministic local explanation. */
+          } finally {
+            clearTimeout(timer)
+          }
+        }
+        if (callerSignal?.aborted || partQuestionAbort.current !== controller) return ''
+        if (!reply) {
+          reply = explainPartLocally(ctx, tutorStyle)
+        }
+        voice.current?.unlock()
+        void voice.current?.speak(reply)
+        return reply
+      } finally {
+        callerSignal?.removeEventListener('abort', onCallerAbort)
+      }
+    },
+    [apiKey, tutorStyle]
+  )
   const worlds = useWorlds({
     editor,
     apiKey,
     proxyAvailable,
-    model: 'gemini-flash-latest',
+    model: MODEL,
     tutorStyle,
     audio: getAudio,
     session: () => null,
@@ -151,7 +223,7 @@ export default function App() {
       clearTimeout(vaultTimer.current)
       vaultTimer.current = setTimeout(() => saveVaultEntry({ kind: 'world', scene }), 400)
     },
-    onInspect: (selection) => attach(null, selection),
+    onInspect: (selection, spatial) => attach(null, selection, spatial),
     onInterrupt: () => {
       generation.current++
       voice.current?.dismiss()
@@ -245,10 +317,34 @@ export default function App() {
       window.removeEventListener('blur', cancel)
       document.removeEventListener('visibilitychange', visibility)
       clearTimeout(vaultTimer.current)
+      partQuestionAbort.current?.abort()
       audio.current?.releaseMic()
       voice.current?.dismiss()
     }
   }, [])
+  const apiKeyRef = useRef(apiKey)
+  apiKeyRef.current = apiKey
+  // Widget iframes report runtime errors; Gemini repairs once, then a verified local widget takes over.
+  useEffect(() => {
+    if (!editor) return
+    const onWidgetMessage = (event: MessageEvent) => {
+      const message = readWidgetMessage(event, WIDGET_ERROR_MESSAGE)
+      if (!message) return
+      const key = apiKeyRef.current.trim()
+      const ai = key ? new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1beta' } }) : null
+      void retryWidgetIfNeeded(
+        editor,
+        ai,
+        MODEL,
+        message.shapeId,
+        String(message.data.error ?? 'Unknown widget error').slice(0, 400)
+      ).catch(() => {
+        /* retryWidgetIfNeeded already records failures on the card. */
+      })
+    }
+    window.addEventListener('message', onWidgetMessage)
+    return () => window.removeEventListener('message', onWidgetMessage)
+  }, [editor])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(''), 9000)
@@ -342,6 +438,25 @@ export default function App() {
     setExpanded(null)
     editor?.setCurrentPage(id)
     if (editor) fitPage(editor)
+  }
+  const derivativeDemo = () => {
+    setLibrary(false)
+    if (!editor) return
+    worlds.dismiss()
+    generation.current++
+    const size = { w: 520, h: 200 }
+    let spot = placeAttachment({ x: 48, y: 140, w: 0, h: 0 }, occupiedRects(editor), size)
+    if (!spot) {
+      // A full sheet gets a fresh page rather than writing over the student's notes.
+      const id = PageRecordType.createId()
+      editor.createPage({ id, name: 'Calculus demo' })
+      editor.setCurrentPage(id)
+      spot = { x: 80, y: 140, ...size }
+    }
+    insertDerivativeDemo(editor, spot)
+    fitPage(editor)
+    setWelcome(false)
+    setNotice('Derivative working added. Choose Explore, circle it, then tap Explain, or ask to visualise it.')
   }
   const sample = () => {
     if (!editor) return
@@ -475,6 +590,9 @@ export default function App() {
             <FlaskConical size={17} /> Add science sample pages
           </button>
           <small>Adds three editable pages. Your notes stay here.</small>
+          <button onClick={derivativeDemo}>
+            <Sigma size={17} /> Calculus derivative demo · local
+          </button>
           <button
             onClick={() => {
               worlds.reference(false)
@@ -744,12 +862,18 @@ export default function App() {
         <Viewer
           editor={editor}
           detail={expanded}
-          onClose={() => setExpanded(null)}
+          onClose={() => {
+            partQuestionAbort.current?.abort()
+            partQuestionAbort.current = null
+            voice.current?.dismiss()
+            setExpanded(null)
+          }}
           onAnnotationSpeak={(text) => {
             voice.current?.unlock()
             void voice.current?.speak(text)
           }}
           onSnapshot={worlds.onSnapshot}
+          onAskChalkPart={askChalkAboutPart}
         />
       )}
     </main>

@@ -1,3 +1,4 @@
+import type { SpatialWidgetPreset } from '../pearce/spatialPresets'
 import type { SceneInput } from '../simulation/contracts'
 
 /** Initial world coordinates in metres. +x points right and +y points up. */
@@ -30,11 +31,13 @@ export interface WorldScene {
 }
 
 export interface SceneInterpretationResult {
-  intent: 'explain' | 'simulate' | 'both' | 'clarify' | 'inspect' | 'advise' | 'annotate' | 'modify_attachment'
+  intent: 'explain' | 'simulate' | 'both' | 'clarify' | 'inspect' | 'advise' | 'annotate' | 'modify_attachment' | 'visualize'
   /** Interpreter confidence from 0 to 1. */
   confidence: number
   message: string
   scene: SceneInput | null
+  /** Optional Pearce 3D spatial configuration when intent is `inspect`. */
+  spatial?: SpatialWidgetPreset
 }
 
 /** A single selection capture. Bounds are in tldraw page coordinates. */

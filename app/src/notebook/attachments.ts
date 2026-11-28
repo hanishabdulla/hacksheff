@@ -1,5 +1,6 @@
 import { Box, createShapeId, type Editor, type TLPageId, type TLShapeId } from 'tldraw'
 import type { DiagramSelection } from '../worlds/contracts'
+import type { SpatialWidgetPreset } from '../pearce/spatialPresets'
 import type { SceneInput } from '../simulation/contracts'
 import { normalizeScene } from '../simulation/validation'
 import {
@@ -11,13 +12,15 @@ import {
   recordAttachmentParameterOverride,
 } from '../simulation/associations'
 import type { AttachmentShape } from './AttachmentShape'
-import { placeAttachment } from './placement'
+import { placeAttachment, type Rect } from './placement'
 export { recordAttachmentParameterOverride }
 export interface ModelAssetRequest {
   version: 1
   kind?: 'diagram2d' | 'catalog' | 'cad'
   catalogId?: string
   destination: 'new' | TLShapeId
+  spatialPreset?: SpatialWidgetPreset
+  diagramParams?: { mode?: 'extrude' | 'revolve' | 'relief' }
   assets: Array<{ name: string; mimeType: string; dataUrl: string }>
   status: 'ready' | 'pending_integration'
 }
@@ -163,7 +166,8 @@ export async function addAttachment(
   selection: DiagramSelection | null,
   input: SceneInput | null,
   previewOverride?: string,
-  isCurrent: () => boolean = () => true
+  isCurrent: () => boolean = () => true,
+  anchorOnly = false
 ) {
   const scene = input ? normalizeScene(input) : null
   const page = editor.getCurrentPageId()
@@ -186,7 +190,7 @@ export async function addAttachment(
     })
   let preview = previewOverride || ''
   let sourceCropDataUrl = ''
-  if (!scene && !preview && selection) {
+  if (!scene && !anchorOnly && !preview && selection && selection.shapeIds.length > 0) {
     const { blob } = await editor.toImage(selection.shapeIds as TLShapeId[], {
       format: 'png',
       background: false,
@@ -281,7 +285,12 @@ export async function addAttachment(
 export async function addCadCatalogAttachment(
   editor: Editor,
   catalogId: string,
-  title: string
+  title: string,
+  options?: {
+    nearBounds?: Rect
+    spatialPreset?: SpatialWidgetPreset
+    isCurrent?: () => boolean
+  }
 ) {
   const { MODEL_CATALOG, loadModelFromUrl, renderObjectToTransparentPng } =
     await import('../pearce/load')
@@ -293,13 +302,24 @@ export async function addCadCatalogAttachment(
   } catch {
     /* Preview optional if WebGL is unavailable */
   }
-  const id = await addAttachment(editor, null, null, preview)
+  const anchorSelection: DiagramSelection | null = options?.nearBounds
+    ? { shapeIds: [], bounds: options.nearBounds, imageDataUrl: '' }
+    : null
+  const id = await addAttachment(
+    editor,
+    anchorSelection,
+    null,
+    preview,
+    options?.isCurrent ?? (() => true),
+    true
+  )
   if (!id) return
   const asset: ModelAssetRequest = {
     version: 1,
     kind: 'catalog',
     destination: 'new',
     catalogId: item.id,
+    ...(options?.spatialPreset ? { spatialPreset: options.spatialPreset } : {}),
     assets: [],
     status: 'ready',
   }
@@ -312,6 +332,79 @@ export async function addCadCatalogAttachment(
           title: title || item.name,
           assets: JSON.stringify([asset]),
           status: 'ready',
+        },
+      }),
+    { ignoreShapeLock: true }
+  )
+  return id
+}
+
+/**
+ * Places an AI-summoned or Explore-summoned Pearce 3D spatial widget on the page,
+ * routing either to a bundled local CAD assembly or a 2D-to-3D conversion of the circled sketch
+ * while persisting its initial interaction mode, render style, and exploded state.
+ */
+export async function addSpatialAttachment(
+  editor: Editor,
+  selection: DiagramSelection | null,
+  preset?: SpatialWidgetPreset | null,
+  isCurrent: () => boolean = () => true
+) {
+  if (preset?.source === 'catalog' && preset.catalogId) {
+    return addCadCatalogAttachment(editor, preset.catalogId, preset.title || '', {
+      nearBounds: selection?.bounds,
+      spatialPreset: preset,
+      isCurrent,
+    })
+  }
+
+  const id = await addAttachment(editor, selection, null, undefined, isCurrent)
+  if (!id || !preset) return id
+
+  const shape = editor.getShape<AttachmentShape>(id)
+  if (!shape) return id
+
+  let parsed: ModelAssetRequest[] = []
+  try {
+    const raw = JSON.parse(shape.props.assets || '[]')
+    if (Array.isArray(raw)) parsed = raw
+  } catch {
+    parsed = []
+  }
+
+  const updatedAssets: ModelAssetRequest[] =
+    parsed.length > 0
+      ? parsed.map((entry, idx) =>
+          idx === 0
+            ? {
+                ...entry,
+                spatialPreset: preset,
+                ...(preset.convertMode
+                  ? { diagramParams: { ...(entry.diagramParams || {}), mode: preset.convertMode } }
+                  : {}),
+              }
+            : entry
+        )
+      : [
+          {
+            version: 1,
+            kind: 'diagram2d',
+            destination: 'new',
+            spatialPreset: preset,
+            ...(preset.convertMode ? { diagramParams: { mode: preset.convertMode } } : {}),
+            assets: [],
+            status: 'ready',
+          },
+        ]
+
+  editor.run(
+    () =>
+      editor.updateShape({
+        id,
+        type: 'attachment',
+        props: {
+          ...(preset.title ? { title: preset.title } : {}),
+          assets: JSON.stringify(updatedAssets),
         },
       }),
     { ignoreShapeLock: true }

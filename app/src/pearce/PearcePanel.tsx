@@ -7,6 +7,7 @@ import {
   Hand,
   Layers,
   LoaderCircle,
+  MessageSquare,
   RotateCcw,
   Scissors,
   SlidersHorizontal,
@@ -47,6 +48,12 @@ import {
   type OrientationPreset,
 } from './diagram2d'
 import type { ActiveAction, InteractionMode, ModelFormat, PartSummary, RenderMode } from './types'
+import {
+  explainPartLocally,
+  normalizeSpatialPreset,
+  type PartQuestionContext,
+  type SpatialWidgetPreset,
+} from './spatialPresets'
 import './pearce-panel.css'
 
 const PEARCE_URL = 'https://pearce.cydev.cfd'
@@ -56,6 +63,7 @@ export interface PearceSavedAsset {
   kind?: 'diagram2d' | 'catalog' | 'cad'
   destination: string
   catalogId?: string
+  spatialPreset?: SpatialWidgetPreset
   assets: Array<{ name: string; mimeType: string; dataUrl: string }>
   diagramParams?: Partial<Diagram2DParams>
   status?: 'ready' | 'pending_integration'
@@ -66,6 +74,7 @@ export interface PearcePanelProps {
   initialPreview?: string
   initialAssetsJson?: string
   onClose: () => void
+  onAskChalkPart?: (context: PartQuestionContext, signal?: AbortSignal) => Promise<string> | string
   onUpdateAttachment?: (update: {
     preview?: string
     title?: string
@@ -93,6 +102,7 @@ export function PearcePanel({
   initialPreview,
   initialAssetsJson,
   onClose,
+  onAskChalkPart,
   onUpdateAttachment,
 }: PearcePanelProps) {
   const stageRef = useRef<HTMLDivElement>(null)
@@ -141,6 +151,12 @@ export function PearcePanel({
   const [diagramAnalysis, setDiagramAnalysis] = useState<DiagramAnalysis | null>(null)
   const [diagramError, setDiagramError] = useState('')
   const [savedFeedback, setSavedFeedback] = useState(false)
+  const [hoveredPartSummary, setHoveredPartSummary] = useState<{ name: string; dimensions: string } | null>(null)
+  const [tutorNote, setTutorNote] = useState<{ part: string; text: string; loading: boolean } | null>(null)
+  const tutorReqSeqRef = useRef(0)
+  const tutorAbortRef = useRef<AbortController | null>(null)
+  const hoverKeepUntilRef = useRef(0)
+  const dockHoveringRef = useRef(false)
 
   const refreshParts = useCallback(() => {
     const v = viewerRef.current
@@ -172,9 +188,11 @@ export function PearcePanel({
   )
 
   const loadCatalogById = useCallback(
-    async (catalogId: string) => {
+    async (catalogId: string, preservePreset?: SpatialWidgetPreset | null): Promise<boolean> => {
       const item = MODEL_CATALOG.find((m) => m.id === catalogId) ?? MODEL_CATALOG[0]
       const seq = ++loadSeqRef.current
+      tutorAbortRef.current?.abort()
+      setTutorNote(null)
       setSelectedCatalogId(item.id)
       setLoadingText(
         item.format === 'STEP' || item.format === 'IGES'
@@ -183,7 +201,7 @@ export function PearcePanel({
       )
       try {
         const res = await loadModelFromUrl(item.url, item.name)
-        if (seq !== loadSeqRef.current) return
+        if (seq !== loadSeqRef.current) return false
         applyLoadedModel(res, item.credit)
         savedAssetsRef.current = [
           {
@@ -191,6 +209,7 @@ export function PearcePanel({
             kind: 'catalog',
             destination: 'new',
             catalogId: item.id,
+            ...(preservePreset ? { spatialPreset: preservePreset } : {}),
             assets: [],
             status: 'ready',
           },
@@ -201,13 +220,15 @@ export function PearcePanel({
           status: 'ready',
         })
         setLoadingText('')
+        return true
       } catch (err) {
-        if (seq !== loadSeqRef.current) return
+        if (seq !== loadSeqRef.current) return false
         setLoadingText('')
         setStatusLine(err instanceof Error ? err.message : 'Could not load 3D model')
+        return false
       }
     },
-    [applyLoadedModel]
+    [applyLoadedModel, onUpdateAttachment]
   )
 
   // Recompute 2D analysis preview whenever source or params change
@@ -287,6 +308,16 @@ export function PearcePanel({
         lastUiSync = now
         setHandsCount(snap.activeCount)
         setActiveAction(g.action)
+        if (callout) {
+          hoverKeepUntilRef.current = now + 2200
+          setHoveredPartSummary((prev) =>
+            prev && prev.name === callout.name && prev.dimensions === callout.dimensions
+              ? prev
+              : { name: callout.name, dimensions: callout.dimensions }
+          )
+        } else if (!dockHoveringRef.current && now > hoverKeepUntilRef.current) {
+          setHoveredPartSummary((prev) => (prev ? null : prev))
+        }
         if (viewer.currentInteractionMode === 'SECTION') {
           const val = viewer.sectionOffsetMm.toFixed(1)
           const sign = viewer.sectionOffsetMm >= 0 ? '+' : ''
@@ -305,7 +336,26 @@ export function PearcePanel({
 
     // Hydrate from Chalk attachment props (catalog model, uploaded 2D diagrams, or cropped drawing)
     const savedEntries = parseSavedAssets(initialAssetsJson)
+    const initialPreset = normalizeSpatialPreset(
+      savedEntries.find((e) => e.spatialPreset)?.spatialPreset
+    )
+    const applySpatialPreset = () => {
+      if (!initialPreset) return
+      if (initialPreset.renderMode) {
+        setRenderMode(initialPreset.renderMode)
+        viewer.setRenderMode(initialPreset.renderMode)
+      }
+      if (initialPreset.interactionMode) {
+        setInteractionMode(initialPreset.interactionMode)
+        viewer.setInteractionMode(initialPreset.interactionMode)
+        if (initialPreset.interactionMode === 'INSPECT') setPartsOpen(true)
+      }
+      if (initialPreset.exploded) {
+        viewer.setExploded(true)
+      }
+    }
     const seq = ++loadSeqRef.current
+    let disposed = false
 
     void (async () => {
       try {
@@ -334,6 +384,7 @@ export function PearcePanel({
             }
           }
           refreshParts()
+          applySpatialPreset()
           setLoadingText('')
           return
         }
@@ -347,7 +398,10 @@ export function PearcePanel({
           const params: Diagram2DParams = {
             ...DEFAULT_DIAGRAM_PARAMS,
             ...(savedEntries[0]?.diagramParams || {}),
-            mode: savedEntries[0]?.diagramParams?.mode ?? baseAnalysis.recommendedMode,
+            mode:
+              savedEntries[0]?.diagramParams?.mode ??
+              initialPreset?.convertMode ??
+              baseAnalysis.recommendedMode,
           }
           setDiagramSource(src)
           setDiagramParams(params)
@@ -375,6 +429,7 @@ export function PearcePanel({
             setPartsOpen(true)
           }
           refreshParts()
+          applySpatialPreset()
           setLoadingText('')
           return
         }
@@ -389,7 +444,7 @@ export function PearcePanel({
             if (analysis.solidCount > 0) {
               const params: Diagram2DParams = {
                 ...DEFAULT_DIAGRAM_PARAMS,
-                mode: analysis.recommendedMode,
+                mode: initialPreset?.convertMode ?? analysis.recommendedMode,
               }
               setDiagramSource(src)
               setDiagramParams(params)
@@ -401,6 +456,7 @@ export function PearcePanel({
                 `From notebook · ${analysis.solidCount} solid · ${analysis.holeCount} holes`
               )
               refreshParts()
+              applySpatialPreset()
               setLoadingText('')
               return
             }
@@ -409,14 +465,19 @@ export function PearcePanel({
           }
         }
 
-        await loadCatalogById(MODEL_CATALOG[0].id)
+        const loadedFallback = await loadCatalogById(MODEL_CATALOG[0].id, initialPreset)
+        if (loadedFallback && !disposed) applySpatialPreset()
       } catch {
         setLoadingText('')
       }
     })()
 
     return () => {
+      disposed = true
       loadSeqRef.current++
+      tutorReqSeqRef.current++
+      tutorAbortRef.current?.abort()
+      tutorAbortRef.current = null
       cancelAnimationFrame(rafId)
       tracker.dispose()
       sfxRef.current?.dispose()
@@ -554,6 +615,44 @@ export function PearcePanel({
     onUpdateAttachment({ preview: png, title: modelTitle, status: 'ready' })
     setSavedFeedback(true)
     setTimeout(() => setSavedFeedback(false), 1600)
+  }
+
+  const activePartTarget =
+    (selectedPartId !== null ? parts.find((p) => p.id === selectedPartId) ?? null : null) ||
+    hoveredPartSummary
+
+  const askChalkAboutPart = async (part?: { name: string; dimensions: string } | null) => {
+    const target = part || activePartTarget
+    if (!target) return
+    const v = viewerRef.current
+    const ctx: PartQuestionContext = {
+      partName: target.name,
+      dimensions: target.dimensions,
+      assemblyTitle: modelTitle,
+      partCount: Math.max(1, parts.length),
+      interactionMode,
+      exploded: (v?.explodeFactor ?? 0) > 0.08,
+      format: modelFormat,
+    }
+    tutorAbortRef.current?.abort()
+    const controller = new AbortController()
+    tutorAbortRef.current = controller
+    const reqSeq = ++tutorReqSeqRef.current
+    setTutorNote({ part: target.name, text: `Asking Chalk about ${target.name}…`, loading: true })
+    try {
+      const answer = onAskChalkPart
+        ? await onAskChalkPart(ctx, controller.signal)
+        : explainPartLocally(ctx, 'explain')
+      if (reqSeq !== tutorReqSeqRef.current || controller.signal.aborted) return
+      setTutorNote({ part: target.name, text: answer, loading: false })
+    } catch {
+      if (reqSeq !== tutorReqSeqRef.current || controller.signal.aborted) return
+      setTutorNote({
+        part: target.name,
+        text: explainPartLocally(ctx, 'explain'),
+        loading: false,
+      })
+    }
   }
 
   const isDark = renderMode === 'blueprint' || renderMode === 'xray'
@@ -994,46 +1093,106 @@ export function PearcePanel({
               ))}
             </div>
             {selectedPartId !== null && (
-              <div className="pearce-drawer-foot">
-                <button
-                  type="button"
-                  onClick={() => viewerRef.current?.rotatePinnedPart('x', Math.PI / 2)}
-                >
-                  RX
-                </button>
-                <button
-                  type="button"
-                  onClick={() => viewerRef.current?.rotatePinnedPart('y', Math.PI / 2)}
-                >
-                  RY
-                </button>
-                <button
-                  type="button"
-                  onClick={() => viewerRef.current?.rotatePinnedPart('z', Math.PI / 2)}
-                >
-                  RZ
-                </button>
-                <button type="button" onClick={() => viewerRef.current?.scalePinnedPart(0.86)}>
-                  −
-                </button>
-                <button type="button" onClick={() => viewerRef.current?.scalePinnedPart(1.16)}>
-                  +
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (viewerRef.current?.removePinnedPart()) {
-                      setSelectedPartId(null)
-                      refreshParts()
-                    }
-                  }}
-                >
-                  Del
-                </button>
-              </div>
+              <>
+                <div className="pearce-drawer-ask">
+                  <button
+                    type="button"
+                    className="pearce-ask-part-btn"
+                    disabled={Boolean(tutorNote?.loading)}
+                    aria-busy={Boolean(tutorNote?.loading)}
+                    onClick={() => void askChalkAboutPart()}
+                  >
+                    <MessageSquare size={13} />
+                    <span>{tutorNote?.loading ? 'Asking Chalk…' : 'Ask Chalk about this part'}</span>
+                  </button>
+                </div>
+                <div className="pearce-drawer-foot">
+                  <button
+                    type="button"
+                    onClick={() => viewerRef.current?.rotatePinnedPart('x', Math.PI / 2)}
+                  >
+                    RX
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => viewerRef.current?.rotatePinnedPart('y', Math.PI / 2)}
+                  >
+                    RY
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => viewerRef.current?.rotatePinnedPart('z', Math.PI / 2)}
+                  >
+                    RZ
+                  </button>
+                  <button type="button" onClick={() => viewerRef.current?.scalePinnedPart(0.86)}>
+                    −
+                  </button>
+                  <button type="button" onClick={() => viewerRef.current?.scalePinnedPart(1.16)}>
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (viewerRef.current?.removePinnedPart()) {
+                        setSelectedPartId(null)
+                        refreshParts()
+                      }
+                    }}
+                  >
+                    Del
+                  </button>
+                </div>
+              </>
             )}
           </aside>
         )}
+
+        {/* Contextual "Ask Chalk about this part" pill + persistent aria-live tutor response */}
+        <div
+          className="pearce-tutor-dock"
+          aria-live="polite"
+          onPointerEnter={() => {
+            dockHoveringRef.current = true
+          }}
+          onPointerLeave={() => {
+            dockHoveringRef.current = false
+            hoverKeepUntilRef.current = performance.now() + 600
+          }}
+        >
+          {activePartTarget && !partsOpen && (
+            <button
+              type="button"
+              className="pearce-ask-pill"
+              disabled={Boolean(tutorNote?.loading)}
+              aria-busy={Boolean(tutorNote?.loading)}
+              onClick={() => void askChalkAboutPart(activePartTarget)}
+            >
+              <MessageSquare size={13} />
+              <span>
+                {tutorNote?.loading ? 'Asking Chalk…' : `Ask Chalk about ${activePartTarget.name}`}
+              </span>
+            </button>
+          )}
+          {tutorNote && (
+            <div className="pearce-tutor-card" role="status" aria-busy={tutorNote.loading}>
+              <div className="pearce-tutor-card-head">
+                <span>Chalk · {tutorNote.part}</span>
+                <button
+                  type="button"
+                  aria-label="Dismiss tutor note"
+                  onClick={() => {
+                    tutorAbortRef.current?.abort()
+                    setTutorNote(null)
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+              <p>{tutorNote.text}</p>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Bottom Spatial Controls Bar */}
