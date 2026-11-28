@@ -38,7 +38,11 @@ interface Options {
   session: () => ChalkSession | null
   onMessage: (text: string) => void
   onScene?: (scene: ScientificScene, selection: DiagramSelection | null) => void
-  onInspect?: (selection: DiagramSelection, spatial?: SpatialWidgetPreset | null) => void
+  onInspect?: (
+    selection: DiagramSelection,
+    spatial?: SpatialWidgetPreset | null,
+    prompt?: string
+  ) => void
   onInterrupt?: () => void
 }
 /**
@@ -132,6 +136,15 @@ export function useWorlds(options: Options) {
         )
         return
       }
+      if (/3D inspection|Pearce/i.test(prompt) && current.onInspect) {
+        gate.current.cancel()
+        current.onInterrupt?.()
+        current.onInspect(selection, null, prompt)
+        setBusy(false)
+        setSyncState('Synced')
+        setMessage('Placed a 3D model beside your notes. Tap it to orbit, slice, or inspect parts.')
+        return
+      }
       const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
       if (isOffline || (!current.apiKey.trim() && !current.proxyAvailable)) {
         setBusy(false)
@@ -141,7 +154,7 @@ export function useWorlds(options: Options) {
         if (offlineSpatial && current.onInspect) {
           gate.current.cancel()
           current.onInterrupt?.()
-          current.onInspect(selection, offlineSpatial)
+          current.onInspect(selection, offlineSpatial, prompt)
           const label =
             offlineSpatial.source === 'catalog'
               ? offlineSpatial.title || '3D CAD assembly'
@@ -309,7 +322,7 @@ export function useWorlds(options: Options) {
         if (result.intent === 'inspect') {
           const spatial =
             result.spatial ?? inferSpatialPresetFromText(prompt, '', { forceDiagram: true })
-          current.onInspect?.(captured, spatial)
+          current.onInspect?.(captured, spatial, prompt)
           setSyncState('Synced')
           return
         }

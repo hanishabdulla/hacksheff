@@ -369,7 +369,7 @@ try {
   await page.getByRole('button', { name: 'Dismiss Explore prompt' }).click()
   await page.getByRole('button', { name: 'Select', exact: true }).click()
   await page.locator('.notebook-attachment').hover()
-  await page.getByRole('button', { name: 'Open Selected model', exact: true }).click()
+  await page.getByRole('button', { name: /^Open (Spur gear|Selected model)/ }).click()
   await page.locator('.pearce-panel canvas.pearce-gl-canvas').waitFor()
   assert.equal(
     await page.getByRole('link', { name: 'Open Pearce' }).getAttribute('href'),
