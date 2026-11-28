@@ -129,7 +129,9 @@ async function lasso(bounds) {
   await page.getByRole('button', { name: 'Record a question', exact: true }).click()
 }
 try {
-  await page.goto(process.env.BASE_URL || 'http://localhost:5173/', { waitUntil: 'networkidle' })
+  await page.goto(process.env.BASE_URL || 'http://localhost:5173/', {
+    waitUntil: 'networkidle',
+  })
   assert.equal(await page.title(), 'Chalk — Science notebook')
   await page.getByRole('button', { name: 'Open sample notebook', exact: true }).click()
   await page.waitForTimeout(1500)
@@ -144,13 +146,19 @@ try {
   await page.screenshot({ path: resolve(output, 'notebook-engineering.png') })
   await page.getByRole('button', { name: /Page 1: Physics/ }).click()
   await page.waitForTimeout(400)
-  console.log('[browser] Three editable sample pages and real thumbnails render; no startup gate')
+  console.log(
+    '[browser] Three editable sample pages and real thumbnails render; no startup gate'
+  )
   // Contextual speech: explicit microphone tap starts recording after selection.
   const beforeInk = await page.locator('.tl-shape').count()
   await lasso({ x: 90, y: 448, w: 328, h: 292 })
   await page.getByRole('button', { name: 'Stop recording', exact: true }).waitFor()
   await page.screenshot({ path: resolve(output, 'notebook-explore.png') })
-  assert.equal(await page.locator('.tl-shape').count(), beforeInk, 'Explore must not create ink')
+  assert.equal(
+    await page.locator('.tl-shape').count(),
+    beforeInk,
+    'Explore must not create ink'
+  )
   await page.waitForTimeout(900)
   await page.getByRole('button', { name: 'Stop recording', exact: true }).click()
   await page.waitForFunction(() =>
@@ -223,6 +231,32 @@ try {
   const canvas = await page.locator('.world-panel canvas').elementHandle()
   await page.getByRole('button', { name: 'Pause', exact: true }).click()
   await page.screenshot({ path: resolve(output, 'notebook-simulation.png') })
+  const annotation = page.getByRole('button', {
+    name: 'Explain Fixed pivot',
+    exact: true,
+  })
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.workshop-annotation')].some(
+      (n) => n.getAttribute('aria-label') === 'Explain Fixed pivot' && n.style.opacity === '1'
+    )
+  )
+  const speechBefore = tts.length
+  await annotation.click()
+  await page.waitForFunction(() =>
+    document.querySelector('.tutor-subtitles')?.classList.contains('speaking')
+  )
+  assert.equal(tts.length, speechBefore + 1)
+  assert.ok(
+    await page
+      .locator('.tutor-subtitles')
+      .evaluate(
+        (n) =>
+          Number(getComputedStyle(n).zIndex) >
+          Number(getComputedStyle(document.querySelector('.viewer-backdrop')).zIndex)
+      ),
+    'Annotation subtitles must remain above the workshop'
+  )
+
   await page.getByRole('button', { name: 'Close 3D panel', exact: true }).click()
   await page.locator('.expanded-viewer').waitFor({ state: 'hidden' })
   assert.equal(
@@ -235,10 +269,18 @@ try {
   const touch = await context.newCDPSession(page)
   await touch.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
-    touchPoints: [{ x: restored.x + restored.width / 2, y: restored.y + restored.height / 2 }],
+    touchPoints: [
+      {
+        x: restored.x + restored.width / 2,
+        y: restored.y + restored.height / 2,
+      },
+    ],
   })
   await page.waitForTimeout(650)
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await touch.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd',
+    touchPoints: [],
+  })
   await page.locator('.expanded-viewer').waitFor()
   await page.getByRole('button', { name: 'Close 3D panel', exact: true }).click()
   await page.locator('.expanded-viewer').waitFor({ state: 'hidden' })
@@ -271,7 +313,10 @@ try {
   await page.mouse.down()
   for (let i = 1; i <= 24; i++) {
     const a = (i / 24) * Math.PI * 2
-    await page.mouse.move(r.x + (420 + 15 * Math.cos(a)) * s, r.y + (810 + 15 * Math.sin(a)) * s)
+    await page.mouse.move(
+      r.x + (420 + 15 * Math.cos(a)) * s,
+      r.y + (810 + 15 * Math.sin(a)) * s
+    )
   }
   await page.mouse.up()
   await page.waitForFunction(
@@ -290,10 +335,15 @@ try {
   await page.locator('.notebook-attachment').hover()
   await page.getByRole('button', { name: /Open .*pendulum/i }).click()
   await page.locator('.world-panel canvas').waitFor()
-  assert.ok(
-    (await page.getByRole('button', { name: /Bob 2|Select Bob 2/i }).count()) ||
-      (await page.locator('.wp-bob-chip').count()) === 2
-  )
+  await page.waitForFunction(async () => {
+    const { _roots } = await import('/node_modules/.vite/deps/@react-three_fiber.js')
+    const state = _roots.get(document.querySelector('.world-panel canvas'))?.store.getState()
+    return (
+      state?.scene
+        .getObjectByName('authored-scientific-model')
+        ?.children.filter((o) => o.name.startsWith('world-bob-')).length === 2
+    )
+  })
   await page.getByRole('button', { name: 'Close 3D panel', exact: true }).click()
   await page.locator('.expanded-viewer').waitFor({ state: 'hidden' })
   console.log('[browser] Single-to-double source update retained the attachment identity')
@@ -305,8 +355,11 @@ try {
   await page.getByRole('button', { name: /Page 2: Engineering/ }).click()
   await page.waitForTimeout(2200)
   assert.equal(calls.length, canceledCount)
-  assert.equal(await page.getByRole('button', { name: 'Stop recording', exact: true }).count(), 0)
-  // Native local Pearce 3D inspection workspace inside Chalk (no external iframe needed).
+  assert.equal(
+    await page.getByRole('button', { name: 'Stop recording', exact: true }).count(),
+    0
+  )
+  // Native Pearce inspection remains integrated beside the scientific workshop.
   intent = 'inspect'
   await lasso({ x: 90, y: 380, w: 500, h: 355 })
   await page.getByRole('button', { name: 'Stop recording', exact: true }).waitFor()
@@ -326,7 +379,7 @@ try {
   await page.getByRole('button', { name: 'Close viewer', exact: true }).click()
   await page.locator('.expanded-viewer').waitFor({ state: 'hidden' })
   console.log(
-    '[browser] Native Pearce 3D inspection workspace inside Chalk verified (local WebGL + CAD)'
+    '[browser] Native Pearce inspection workspace verified beside the scientific workshop'
   )
   await page.getByRole('button', { name: 'Add page', exact: true }).first().click()
   await page.waitForTimeout(400)
@@ -352,7 +405,9 @@ try {
   await page.locator('.notebook-attachment').hover()
   await page.getByRole('button', { name: 'Pin attachment', exact: true }).click()
   await uploadImageFixture()
-  await page.getByRole('combobox', { name: 'Destination attachment' }).selectOption({ index: 1 })
+  await page
+    .getByRole('combobox', { name: 'Destination attachment' })
+    .selectOption({ index: 1 })
   await page.getByRole('button', { name: 'Add image', exact: true }).click()
   await page
     .locator('.attachment-caption')
@@ -360,7 +415,7 @@ try {
     .waitFor()
   await page.getByRole('button', { name: 'Unpin attachment', exact: true }).waitFor()
   console.log(
-    '[browser] Normal insertion and pending image requests to a pinned existing model verified'
+    '[browser] Normal insertion and native CAD asset requests to a pinned existing model verified'
   )
   await page.setViewportSize({ width: 820, height: 1180 })
   await page.getByRole('button', { name: 'Fit page', exact: true }).click()
@@ -374,7 +429,9 @@ try {
   await page.setViewportSize({ width: 1180, height: 820 })
   await page.getByRole('button', { name: 'Fit page', exact: true }).click()
   await page.waitForTimeout(600)
-  await page.screenshot({ path: resolve(output, 'notebook-ipad-landscape.png') })
+  await page.screenshot({
+    path: resolve(output, 'notebook-ipad-landscape.png'),
+  })
   assert.deepEqual(errors, [])
   console.log(
     '[browser] Page and attachment persistence, image upload and iPad portrait/landscape verified; no uncaught app errors'

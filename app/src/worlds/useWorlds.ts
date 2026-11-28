@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GoogleGenAI } from '@google/genai'
-import { type Editor } from 'tldraw'
+import type { Editor } from 'tldraw'
 import {
   annotateLocalMistake,
   annotateSelection,
@@ -10,16 +10,19 @@ import {
 import { isVisualRequest, matchLocalSimulation, mentionsPendulum } from '../notebook/localSimulations'
 import type { AudioEngine } from '../ai/audioEngine'
 import type { ChalkSession, TutorStyle } from '../ai/geminiSession'
-import type { DiagramSelection, WorldScene } from './contracts'
+import type { DiagramSelection } from './contracts'
+import type {
+  ScientificScene,
+  SceneInput,
+  SimulationSnapshot,
+} from '../simulation/contracts'
+import { identifyScene } from '../simulation/scene-reconciliation'
+import { normalizeScene } from '../simulation/validation'
 import { interpretDiagram } from './interpretation'
 import { captureSelection } from './selection'
 import { createDiagramSynchronizer, LatestRequestGate } from './synchronization'
-import { validateScene } from './validation'
 import { createPendulumScene } from './examples'
-import type { PendulumRuntime } from './physics'
-
 const CACHE_KEY = 'chalk-world-v1'
-type Snapshot = ReturnType<PendulumRuntime['snapshot']>
 interface Options {
   editor: Editor | null
   apiKey: string
@@ -28,14 +31,13 @@ interface Options {
   audio: () => AudioEngine | null
   session: () => ChalkSession | null
   onMessage: (text: string) => void
-  onScene?: (scene: WorldScene, selection: DiagramSelection | null) => void
+  onScene?: (scene: ScientificScene, selection: DiagramSelection | null) => void
   onInspect?: (selection: DiagramSelection) => void
   onInterrupt?: () => void
 }
-
 /**
- * No API key: spawn a verified local widget for visual requests, or circle a wrong derivative in
- * typed working. Returns the tutor message, or null to fall through to the "add a key" guidance.
+ * No API key or offline: spawn a verified local widget for visual requests, or circle a wrong
+ * derivative in typed working. Returns the tutor message, or null to fall through to guidance.
  */
 function runOffline(
   editor: Editor,
@@ -61,51 +63,48 @@ function runOffline(
   return annotateLocalMistake(editor, selection.shapeIds, tutorStyle)
 }
 
-/** Coordinates cloud interpretation; the renderer and solver never depend on network access. */
+/** Explicit Explore turns. Persistent attachment synchronization has a separate per-link owner. */
 export function useWorlds(options: Options) {
   const [selection, setSelection] = useState<DiagramSelection | null>(null)
   const [selectionSession, setSelectionSession] = useState(0)
-  const [scene, setScene] = useState<WorldScene | null>(null)
+  const [scene, setScene] = useState<ScientificScene | null>(null)
   const [exploring, setExploring] = useState(false)
   const [recording, setRecording] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [syncState, setSyncState] = useState('Synced')
   const [message, setMessage] = useState('')
+  const [syncState, setSyncState] = useState('Synced')
   const [sourceLabel, setSourceLabel] = useState('Live interpretation')
-  const [canResume, setCanResume] = useState(() => !!localStorage.getItem(CACHE_KEY))
+  const [canResume, setCanResume] = useState(
+    () => !!localStorage.getItem(CACHE_KEY),
+  )
   const opts = useRef(options)
   opts.current = options
-  const sceneRef = useRef(scene)
-  const selectionVisible = useRef(false)
-  const selectionRef = useRef(selection)
-  const sourceRef = useRef(sourceLabel)
+  const selected = useRef<DiagramSelection | null>(null)
+  const visible = useRef(false)
+  const sceneRef = useRef<ScientificScene | null>(null)
   const gate = useRef(new LatestRequestGate())
-  const snapshot = useRef<Snapshot | null>(null)
-  const held = useRef(false)
-  const capturing = useRef(false)
-  const recordingToken = useRef(0)
-  const finishingRecording = useRef(false)
-  const associatedIds = useRef(new Set<string>())
+  const snapshot = useRef<SimulationSnapshot | null>(null)
+  const held = useRef(false),
+    capturing = useRef(false),
+    finishing = useRef(false),
+    recordingToken = useRef(0)
   const inFlight = useRef(false)
-  const lastRequest = useRef<{
+  const last = useRef<{
     prompt: string
     audio?: { wavBase64: string; durationMs: number }
   } | null>(null)
-  const replay = useRef<typeof lastRequest.current>(null)
+  const replay = useRef<typeof last.current>(null)
 
-  const updateScene = useCallback((value: WorldScene) => {
-    const checked = validateScene(value)
-    setScene(checked)
-    sceneRef.current = checked
-    opts.current.onScene?.(checked, selectionRef.current)
+  const updateScene = useCallback((input: SceneInput) => {
+    const value = normalizeScene(input)
+    sceneRef.current = value
+    setScene(value)
+    opts.current.onScene?.(value, selected.current)
     try {
-      localStorage.setItem(
-        CACHE_KEY,
-        JSON.stringify({ scene: checked, sourceLabel: sourceRef.current })
-      )
+      localStorage.setItem(CACHE_KEY, JSON.stringify({ scene: value }))
       setCanResume(true)
     } catch {
-      /* A full storage quota must not stop a running experiment. */
+      /* Quota does not interrupt local physics. */
     }
   }, [])
 
@@ -113,86 +112,103 @@ export function useWorlds(options: Options) {
     async (
       prompt: string,
       audio?: { wavBase64: string; durationMs: number },
-      updated?: DiagramSelection
+      updated?: DiagramSelection,
     ) => {
-      const selected = updated || selectionRef.current
-      const current = opts.current
-      if (!selected || !current.editor) return
-      if (!selected.shapeIds.length) {
+      const selection = updated || selected.current,
+        current = opts.current
+      if (!selection || !current.editor) return
+      if (!selection.shapeIds.length) {
         gate.current.cancel()
         setBusy(false)
         setSyncState('Clarification needed')
-        setMessage('The selected diagram was removed. Draw a pendulum and circle it again.')
+        setMessage(
+          'The selected content was removed. Select a complete diagram again.',
+        )
         return
       }
       if (!current.apiKey.trim()) {
         setBusy(false)
         // Offline Ink-to-Interaction: verified local widgets and deterministic mistake marks.
-        const offline = runOffline(current.editor, prompt, selected, current.tutorStyle, current.model)
+        const offline = runOffline(current.editor, prompt, selection, current.tutorStyle, current.model)
         if (offline) {
           setSyncState('Synced')
           setMessage(offline)
           return
         }
-        setMessage(
-          'Add your Gemini key in Settings to ask about these notes. The library also has a labelled local reference pendulum.'
-        )
+        setMessage('Add your Gemini key in Settings to ask about these notes.')
         return
       }
       current.onInterrupt?.()
-      const request = gate.current.next()
-      lastRequest.current = { prompt, audio }
+      const request = gate.current.next(),
+        page = current.editor.getCurrentPageId()
+      last.current = { prompt, audio }
       replay.current = null
       inFlight.current = true
-      const originatingPage = current.editor.getCurrentPageId()
-      const linked =
-        selected.shapeIds.some((id) => associatedIds.current.has(id)) &&
-        sourceRef.current === 'Live interpretation'
       setBusy(true)
-      setSyncState('Interpreting changes')
+      setSyncState('Interpreting')
       setMessage(
         audio
           ? 'Listening to your question and looking at your drawing…'
-          : 'Looking at your selected drawing…'
+          : 'Looking at your selected drawing…',
       )
       try {
-        const captured = await captureSelection(current.editor, selected)
+        const captured = await captureSelection(current.editor, selection)
         if (!gate.current.isCurrent(request.revision)) return
+        const matches = current.editor
+          .getCurrentPageShapes()
+          .filter((s) => s.type === 'attachment' && s.props.scene)
+          .map((shape) => {
+            if (shape.type !== 'attachment') return null
+            try {
+              return {
+                shape,
+                score: JSON.parse(shape.props.sourceIds).filter((id: string) =>
+                  captured.shapeIds.includes(id),
+                ).length,
+              }
+            } catch {
+              return null
+            }
+          })
+          .filter((x) => x && x.score > 0)
+          .sort((a, b) => b!.score - a!.score)
+        const linked = matches[0]?.shape
+        let previous: ScientificScene | undefined
+        if (linked?.type === 'attachment') {
+          try {
+            const link = linked.meta.chalkLink as
+              Record<string, unknown> | undefined
+            previous = normalizeScene(
+              link?.sourceScene || JSON.parse(linked.props.scene),
+            )
+          } catch {
+            /* A fresh scene can recover a corrupt cache. */
+          }
+        }
         const result = await interpretDiagram({
           apiKey: current.apiKey,
           model: current.model,
           selection: captured,
           prompt:
             prompt +
-            (linked
-              ? `\nCurrent measured state in SI units (bounded snapshot, not a video): ${JSON.stringify(snapshot.current)}`
+            (previous
+              ? `\nCurrent bounded runtime measurements, not a video: ${JSON.stringify(snapshot.current)}`
               : ''),
           audio,
-          previousScene: linked ? sceneRef.current || undefined : undefined,
+          previousScene: previous,
           tutorStyle: current.tutorStyle,
           signal: request.signal,
         })
-        if (!gate.current.isCurrent(request.revision)) return
-        if (current.editor.getCurrentPageId() !== originatingPage) {
-          gate.current.cancel()
-          setBusy(false)
+        if (
+          !gate.current.isCurrent(request.revision) ||
+          current.editor.getCurrentPageId() !== page
+        )
           return
-        }
-        if (selectionVisible.current) setSelection(captured)
-        selectionRef.current = captured
+        selected.current = captured
+        if (visible.current) setSelection(captured)
         setMessage(result.message)
         current.onMessage(result.message)
-        if (result.intent === 'annotate' && current.session()) {
-          await current
-            .session()!
-            .sendSelectedPrompt(
-              prompt,
-              captured,
-              linked ? sceneRef.current : null,
-              snapshot.current,
-              request.signal
-            )
-        } else if (result.intent === 'annotate' || result.intent === 'advise') {
+        if (result.intent === 'annotate' || result.intent === 'advise') {
           setSyncState('Marking your notes')
           try {
             const marked = await annotateSelection({
@@ -261,24 +277,26 @@ export function useWorlds(options: Options) {
         }
         if (result.intent === 'clarify') {
           setSyncState('Clarification needed')
-
           return
         }
-        if (result.scene && (result.intent === 'simulate' || result.intent === 'both')) {
-          setSyncState('Updating world')
-          sourceRef.current = 'Live interpretation'
+        if (
+          result.scene &&
+          (result.intent === 'simulate' || result.intent === 'both')
+        ) {
+          const value = normalizeScene(result.scene)
+          updateScene(
+            identifyScene(
+              value,
+              previous?.id || `simulation-${crypto.randomUUID()}`,
+            ),
+          )
           setSourceLabel('Live interpretation')
-          const nextScene = linked
-            ? result.scene
-            : { ...result.scene, id: `pendulum-${crypto.randomUUID()}` }
-          associatedIds.current = new Set(captured.shapeIds)
-          updateScene(nextScene)
         }
         setSyncState('Synced')
       } catch (error) {
         if (!gate.current.isCurrent(request.revision)) return
-        if (!request.signal.aborted && current.editor.getCurrentPageId() === originatingPage) {
-          const offline = runOffline(current.editor, prompt, selected, current.tutorStyle, current.model)
+        if (!request.signal.aborted && current.editor.getCurrentPageId() === page) {
+          const offline = runOffline(current.editor, prompt, selection, current.tutorStyle, current.model)
           if (offline) {
             setSyncState('Synced')
             setMessage(offline)
@@ -289,7 +307,7 @@ export function useWorlds(options: Options) {
         setMessage(
           error instanceof Error
             ? error.message
-            : 'Could not interpret the drawing. Please try again.'
+            : 'Could not interpret the drawing. Please try again.',
         )
       } finally {
         if (gate.current.isCurrent(request.revision)) {
@@ -298,70 +316,40 @@ export function useWorlds(options: Options) {
         }
       }
     },
-    [updateScene]
+    [updateScene],
   )
 
-  // A new stroke invalidates any in-flight result immediately; capture is delayed until ink settles.
+  // Keep an explicit question current while ink settles. Model updates are owned by useAttachmentSync.
   useEffect(() => {
-    const initial = selectionRef.current
-    if (!options.editor || !initial) return
+    if (!options.editor || !selected.current) return
     const sync = createDiagramSynchronizer(
       options.editor,
-      initial,
+      selected.current,
       (updated) => {
-        gate.current.cancel()
-        setBusy(false)
-        selectionRef.current = updated
-        if (selectionVisible.current) setSelection(updated)
-        const pendingReplay = replay.current
+        selected.current = updated
+        if (visible.current) setSelection(updated)
+        const pending = replay.current
         replay.current = null
-        if (pendingReplay && updated.shapeIds.length) {
-          void runPrompt(pendingReplay.prompt, pendingReplay.audio, updated)
-          return
-        }
-        if (!sceneRef.current) {
-          setSyncState('Synced')
-          setMessage(
-            updated.shapeIds.length
-              ? 'Drawing updated. What would you like to explore?'
-              : 'The selected diagram was removed. Draw and circle a new one.'
-          )
-          return
-        }
-        if (sourceRef.current !== 'Live interpretation') {
-          setSyncState('Reference experiment')
-          setMessage(
-            'This is a reference world. Add a Gemini key and ask to interpret your drawing to enable live sync.'
-          )
-          return
-        }
-        void runPrompt(
-          'Update the existing simulation to match the edited selected drawing. Preserve unchanged object identities and parameters. Return simulate, or clarify if the drawing is no longer a supported pendulum.',
-          undefined,
-          updated
-        )
+        if (pending && updated.shapeIds.length)
+          void runPrompt(pending.prompt, pending.audio, updated)
       },
       {
         debounceMs: 1100,
         onInvalidate: () => {
-          if (inFlight.current) replay.current = lastRequest.current
+          if (inFlight.current) replay.current = last.current
           inFlight.current = false
           gate.current.cancel()
-          opts.current.audio()?.stopPlayback()
-          opts.current.onInterrupt?.()
           setBusy(false)
-          setSyncState('Interpreting changes')
+          opts.current.onInterrupt?.()
         },
-      }
+      },
     )
     return () => sync.dispose()
-    // Preserve the original lasso envelope across accepted edits and interpreted scenes.
   }, [options.editor, selectionSession, runPrompt])
-
   useEffect(() => () => gate.current.cancel(), [])
 
   const recordStart = useCallback(() => {
-    if (busy || held.current || finishingRecording.current) return
+    if (!selected.current || busy || held.current || finishing.current) return
     const audio = opts.current.audio()
     if (!audio) return
     opts.current.onInterrupt?.()
@@ -375,7 +363,7 @@ export function useWorlds(options: Options) {
         held.current = false
         setRecording(false)
         setMessage(
-          'Microphone unavailable. Use the text field; iPad microphone access needs HTTPS.'
+          'Microphone unavailable. Use the text field; iPad microphone access needs HTTPS.',
         )
         return
       }
@@ -384,35 +372,37 @@ export function useWorlds(options: Options) {
       audio.startCapture()
     })
   }, [busy])
-
   const recordCancel = useCallback(() => {
     ++recordingToken.current
-    if (finishingRecording.current && !inFlight.current) setBusy(false)
+    if (finishing.current && !inFlight.current) setBusy(false)
     held.current = false
     setRecording(false)
     if (capturing.current) {
-      finishingRecording.current = true
+      finishing.current = true
       void opts.current
         .audio()
         ?.stopCapture()
         .finally(() => {
-          finishingRecording.current = false
+          finishing.current = false
         })
     }
-    opts.current.session()?.setContextCapture(false)
     capturing.current = false
+    opts.current.session()?.setContextCapture(false)
     opts.current.audio()?.releaseMic()
   }, [])
-
   const recordEnd = useCallback(() => {
     held.current = false
     setRecording(false)
     const audio = opts.current.audio()
-    if (!audio || !capturing.current) return
+    if (!audio || !capturing.current) {
+      ++recordingToken.current
+      audio?.releaseMic()
+      return
+    }
     capturing.current = false
-    const token = recordingToken.current
-    finishingRecording.current = true
+    finishing.current = true
     setBusy(true)
+    const token = recordingToken.current
     void audio
       .stopCapture()
       .then((recording) => {
@@ -421,125 +411,53 @@ export function useWorlds(options: Options) {
         opts.current.session()?.setContextCapture(false)
         if (recording.durationMs < 250) {
           setBusy(false)
-          setMessage('Hold the microphone while you speak, or type your question.')
+          setMessage('Tap the microphone and speak, or type your question.')
           return
         }
         void runPrompt(
           'Interpret the student’s spoken request about the selected diagram.',
-          recording
+          recording,
         )
       })
       .finally(() => {
-        finishingRecording.current = false
+        finishing.current = false
       })
   }, [runPrompt])
-
   const select = useCallback(
     (value: DiagramSelection) => {
       gate.current.cancel()
+      recordCancel()
+      opts.current.onInterrupt?.()
       inFlight.current = false
       replay.current = null
-      recordCancel()
-      opts.current.audio()?.stopPlayback()
-      opts.current.onInterrupt?.()
-      setBusy(false)
-      // Reconnect a saved attachment to its source; an unrelated selection must not update the previous model.
-      const match = opts.current.editor?.getCurrentPageShapes().find((shape) => {
-        if (shape.type !== 'attachment' || !shape.props.scene) return false
-        try {
-          return JSON.parse(shape.props.sourceIds).some((id: string) => value.shapeIds.includes(id))
-        } catch {
-          return false
-        }
-      })
-      associatedIds.current.clear()
-      sceneRef.current = null
-      if (match?.type === 'attachment') {
-        try {
-          sceneRef.current = validateScene(JSON.parse(match.props.scene))
-          associatedIds.current = new Set(JSON.parse(match.props.sourceIds))
-          sourceRef.current = 'Live interpretation'
-          setScene(sceneRef.current)
-        } catch {
-          /* Fresh interpretation remains available. */
-        }
-      }
-      selectionVisible.current = true
+      selected.current = value
+      visible.current = true
       setSelection(value)
-      selectionRef.current = value
-      setSelectionSession((value) => value + 1)
+      setSelectionSession((n) => n + 1)
       setMessage('')
+      setBusy(false)
       setExploring(false)
     },
-    [recordCancel]
+    [recordCancel],
   )
-
-  const reference = useCallback(
-    (double = false) => {
-      gate.current.cancel()
-      inFlight.current = false
-      replay.current = null
-      associatedIds.current.clear()
-      snapshot.current = null
-      setBusy(false)
-      sourceRef.current = 'Reference experiment · not AI recognition'
-      setSourceLabel(sourceRef.current)
-      setMessage(
-        'A validated reference experiment. Circle your own drawing and connect Gemini for live interpretation.'
-      )
-      updateScene({
-        ...createPendulumScene(double),
-        id: `reference-${crypto.randomUUID()}`,
-        title: 'Reference pendulum · not AI recognition',
-      })
-      setSyncState('Reference experiment')
-    },
-    [updateScene]
-  )
-
-  const resume = useCallback(() => {
-    gate.current.cancel()
-    inFlight.current = false
-    replay.current = null
-    associatedIds.current.clear()
-    snapshot.current = null
-    try {
-      const saved = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}')
-      sourceRef.current = 'Saved experiment · local playback'
-      setSourceLabel(sourceRef.current)
-      updateScene(validateScene(saved.scene))
-      setSyncState('Saved locally')
-      setMessage(
-        'Playing a saved scene locally. Request a fresh interpretation to reconnect it to your drawing.'
-      )
-    } catch {
-      setMessage('The saved scene could not be read. Open a reference experiment.')
-      setCanResume(false)
-    }
-  }, [updateScene])
-
   const dismiss = useCallback(
-    (clearSource = false) => {
+    (_clearSource = false) => {
       gate.current.cancel()
       recordCancel()
+      opts.current.onInterrupt?.()
       inFlight.current = false
       replay.current = null
-      opts.current.onInterrupt?.()
-      setBusy(false)
+      selected.current = null
+      visible.current = false
       setSelection(null)
-      selectionVisible.current = false
-      if (clearSource || !associatedIds.current.size) {
-        selectionRef.current = null
-        associatedIds.current.clear()
-        sceneRef.current = null
-        setSelectionSession((v) => v + 1)
-      }
+      setSelectionSession((n) => n + 1)
+      setBusy(false)
     },
-    [recordCancel]
+    [recordCancel],
   )
   useEffect(() => {
+    if (!options.editor) return
     const editor = options.editor
-    if (!editor) return
     let page = editor.getCurrentPageId()
     return editor.store.listen(() => {
       if (page !== editor.getCurrentPageId()) {
@@ -548,28 +466,54 @@ export function useWorlds(options: Options) {
       }
     })
   }, [options.editor, dismiss])
-
+  const reference = useCallback(
+    (double = false) => {
+      dismiss()
+      setSourceLabel('Reference experiment · not AI recognition')
+      updateScene(
+        identifyScene(
+          normalizeScene({
+            ...createPendulumScene(double),
+            title: 'Reference pendulum · not AI recognition',
+          }),
+          `reference-${crypto.randomUUID()}`,
+        ),
+      )
+    },
+    [dismiss, updateScene],
+  )
+  const resume = useCallback(() => {
+    dismiss()
+    try {
+      const saved = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}')
+      setSourceLabel('Saved experiment · local playback')
+      updateScene(normalizeScene(saved.scene))
+    } catch {
+      setMessage('The saved experiment could not be read.')
+      setCanResume(false)
+    }
+  }, [dismiss, updateScene])
   return {
-    dismiss,
     selection,
     scene,
     exploring,
     setExploring,
     recording,
     busy,
-    syncState,
     message,
+    syncState,
     sourceLabel,
     canResume,
-    select,
+    updateScene,
     runPrompt,
     recordStart,
-    recordEnd,
     recordCancel,
+    recordEnd,
+    select,
+    dismiss,
     reference,
     resume,
-    updateScene,
-    onSnapshot: useCallback((value: Snapshot) => {
+    onSnapshot: useCallback((value: SimulationSnapshot) => {
       snapshot.current = value
     }, []),
     getSnapshot: () => snapshot.current,
