@@ -48,7 +48,15 @@ import {
   type InputStyle,
   type OrientationPreset,
 } from './diagram2d'
-import type { ActiveAction, InteractionMode, ModelFormat, PartSummary, RenderMode } from './types'
+import type {
+  ActiveAction,
+  InteractionMode,
+  ModelFormat,
+  PartSummary,
+  PearceSavedAsset,
+  RenderMode,
+} from './types'
+import { buildParametricAssembly, validateParametricSpec } from './parametric3d'
 import {
   explainPartLocally,
   normalizeSpatialPreset,
@@ -59,16 +67,7 @@ import './pearce-panel.css'
 
 const PEARCE_URL = 'https://pearce.cydev.cfd'
 
-export interface PearceSavedAsset {
-  version: 1
-  kind?: 'diagram2d' | 'catalog' | 'cad'
-  destination: string
-  catalogId?: string
-  spatialPreset?: SpatialWidgetPreset
-  assets: Array<{ name: string; mimeType: string; dataUrl: string }>
-  diagramParams?: Partial<Diagram2DParams>
-  status?: 'ready' | 'pending_integration'
-}
+export type { PearceSavedAsset }
 
 export interface PearcePanelProps {
   title: string
@@ -228,12 +227,14 @@ export function PearcePanel({
         if (seq !== loadSeqRef.current) return false
         applyLoadedModel(res, item.credit)
         if (persist) {
+          const nextRev = (savedAssetsRef.current[0]?.assetsRevision ?? 0) + 1
           savedAssetsRef.current = [
             {
               version: 1,
               kind: 'catalog',
               destination: 'new',
               catalogId: item.id,
+              assetsRevision: nextRev,
               ...(preservePreset ? { spatialPreset: preservePreset } : {}),
               assets: [],
               status: 'ready',
@@ -412,10 +413,49 @@ export function PearcePanel({
 
     void (async () => {
       try {
+        const parametricEntry = savedEntries.find((e) => e.parametricSpec)
         const catalogEntry = savedEntries.find((e) => e.catalogId)
         const imageItems = savedEntries.flatMap((e) =>
           (e.assets || []).filter((a) => a.dataUrl?.startsWith('data:image/'))
         )
+
+        if (parametricEntry?.parametricSpec) {
+          try {
+            const spec = validateParametricSpec(parametricEntry.parametricSpec)
+            const group = buildParametricAssembly(spec)
+            if (seq !== loadSeqRef.current) return
+            const count = viewer.setModelFromObject(group, spec.title)
+            setSelectedPartId(null)
+            setSelectedCatalogId('')
+            setModelTitle(spec.title)
+            setModelFormat('PARAMETRIC')
+            const originLabel = parametricEntry.specSource === 'gemini' ? 'Gemini' : 'Local'
+            setModelMeta(
+              `${count} ${count === 1 ? 'part' : 'parts'} · Parametric · ${originLabel}`
+            )
+            refreshParts()
+            applySpatialPreset()
+            setLoadingText('')
+            // Keep the source sketch decoded in the background so the 2D→3D drawer stays usable.
+            if (imageItems[0]) {
+              const first = imageItems[0]
+              void decodeImageDataUrl(first.dataUrl, first.name)
+                .then((src) => {
+                  if (disposed || seq !== loadSeqRef.current) return
+                  setDiagramSource(src)
+                  setDiagramParams({
+                    ...DEFAULT_DIAGRAM_PARAMS,
+                    preserveStrokes: true,
+                    ...(parametricEntry.diagramParams || {}),
+                  })
+                })
+                .catch(() => {})
+            }
+            return
+          } catch {
+            // Corrupt or unsupported parametric spec falls through cleanly to catalog / 2D→3D crop.
+          }
+        }
 
         if (catalogEntry?.catalogId) {
           const item =
@@ -447,10 +487,13 @@ export function PearcePanel({
           const first = imageItems[0]
           const src = await decodeImageDataUrl(first.dataUrl, first.name)
           if (seq !== loadSeqRef.current) return
-          const baseAnalysis = analyzeDiagram(src.gray, src.width, src.height, DEFAULT_DIAGRAM_PARAMS)
-          const params: Diagram2DParams = {
+          const initialDiagramParams: Diagram2DParams = {
             ...DEFAULT_DIAGRAM_PARAMS,
             ...(savedEntries[0]?.diagramParams || {}),
+          }
+          const baseAnalysis = analyzeDiagram(src.gray, src.width, src.height, initialDiagramParams)
+          const params: Diagram2DParams = {
+            ...initialDiagramParams,
             mode:
               savedEntries[0]?.diagramParams?.mode ??
               initialPreset?.convertMode ??
@@ -651,9 +694,26 @@ export function PearcePanel({
       setDiagramOpen(false)
       // Sync updated transparent 3D thumbnail & diagram parameters back to Chalk's notebook page
       if (onUpdateAttachment) {
-        const updatedAssets = savedAssetsRef.current.map((entry, idx) =>
-          idx === 0 ? { ...entry, diagramParams: { ...diagramParams }, status: 'ready' as const } : entry
-        )
+        const updatedAssets = savedAssetsRef.current.map((entry, idx) => {
+          if (idx !== 0) return entry
+          const nextRev = (entry.assetsRevision ?? 1) + 1
+          if (!addToAssembly) {
+            const { parametricSpec: _dropSpec, specSource: _dropSrc, ...rest } = entry
+            return {
+              ...rest,
+              kind: 'diagram2d' as const,
+              assetsRevision: nextRev,
+              diagramParams: { ...diagramParams },
+              status: 'ready' as const,
+            }
+          }
+          return {
+            ...entry,
+            assetsRevision: nextRev,
+            diagramParams: { ...diagramParams },
+            status: 'ready' as const,
+          }
+        })
         savedAssetsRef.current = updatedAssets
         requestAnimationFrame(() => {
           const snap = viewerRef.current?.captureTransparentSnapshot()
@@ -675,10 +735,13 @@ export function PearcePanel({
     const v = viewerRef.current
     if (!v || !onUpdateAttachment) return
     const png = v.captureTransparentSnapshot()
-    // Preserve any source 2D diagram image in savedAssets before replacing the card preview
-    // with the rendered 3D snapshot so reopening does not re-trace the 3D render as a 2D drawing.
+    // Preserve any source 2D diagram image or parametric spec in savedAssets before replacing
+    // the card preview so reopening does not re-trace the 3D render as a 2D drawing.
     const hasSavedSource = savedAssetsRef.current.some(
-      (entry) => Boolean(entry.catalogId) || (entry.assets && entry.assets.length > 0)
+      (entry) =>
+        Boolean(entry.catalogId) ||
+        Boolean(entry.parametricSpec) ||
+        (entry.assets && entry.assets.length > 0)
     )
     if (!hasSavedSource && sourcePreviewRef.current && modelFormat === '2D→3D') {
       savedAssetsRef.current = [

@@ -289,6 +289,120 @@ function geminiRequestError(error: unknown): Error {
   return new Error('Gemini could not read the diagram. Check your connection and try again.')
 }
 
+export function imageDataUrlToPart(imageDataUrl: string): Part {
+  return imagePart(imageDataUrl)
+}
+
+export interface CallGeminiJsonOptions {
+  apiKey: string
+  model: string
+  parts: Part[]
+  systemInstruction: string
+  schema: Record<string, unknown>
+  temperature?: number
+  thinkingBudget?: number
+  timeoutMs?: number
+  signal?: AbortSignal
+  useProxy?: boolean
+  proxyUrl?: string
+}
+
+/**
+ * Shared structured-JSON Gemini caller supporting both direct browser API keys
+ * and the same-origin `/api/gemini` server proxy.
+ */
+export async function callGeminiJson({
+  apiKey,
+  model,
+  parts,
+  systemInstruction: sysInstruction,
+  schema,
+  temperature = 0.2,
+  thinkingBudget,
+  timeoutMs: reqTimeoutMs = 15_000,
+  signal,
+  useProxy = false,
+  proxyUrl = '/api/gemini',
+}: CallGeminiJsonOptions): Promise<string | undefined> {
+  const canceled = new DOMException('Gemini request was canceled.', 'AbortError')
+  if (signal?.aborted) throw canceled
+  const viaProxy = !apiKey.trim() && useProxy
+  if (!apiKey.trim() && !viaProxy) throw new Error('Connect a Gemini API key to use AI features.')
+  if (!model.trim()) throw new Error('No Gemini model configured.')
+
+  const controller = new AbortController()
+  const abort = () => controller.abort(canceled)
+  signal?.addEventListener('abort', abort, { once: true })
+  const timeout = setTimeout(() => {
+    controller.abort(new Error('Gemini request timed out.'))
+  }, reqTimeoutMs)
+  const interrupted = new Promise<never>((_resolve, reject) => {
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), {
+      once: true,
+    })
+  })
+
+  try {
+    if (viaProxy) {
+      const generationConfig: Record<string, unknown> = {
+        responseMimeType: 'application/json',
+        responseJsonSchema: schema,
+        temperature,
+      }
+      if (typeof thinkingBudget === 'number') {
+        generationConfig.thinkingConfig = { thinkingBudget }
+      }
+      const text = await Promise.race([
+        generateViaProxy(
+          proxyUrl,
+          {
+            model,
+            contents: [{ role: 'user', parts }],
+            systemInstruction: { parts: [{ text: sysInstruction }] },
+            generationConfig,
+          },
+          controller.signal
+        ),
+        interrupted,
+      ])
+      if (controller.signal.aborted) throw controller.signal.reason
+      return text
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { apiVersion: 'v1beta' },
+    })
+    const config: Record<string, unknown> = {
+      abortSignal: controller.signal,
+      systemInstruction: sysInstruction,
+      responseMimeType: 'application/json',
+      responseJsonSchema: schema,
+      temperature,
+    }
+    if (typeof thinkingBudget === 'number') {
+      config.thinkingConfig = { thinkingBudget }
+    }
+    const response = await Promise.race([
+      ai.models.generateContent({
+        model,
+        contents: [{ role: 'user', parts }],
+        config,
+      }),
+      interrupted,
+    ])
+    if (controller.signal.aborted) throw controller.signal.reason
+    return response.text
+  } catch (error) {
+    if (controller.signal.aborted) throw controller.signal.reason
+    if (error instanceof ProxyRequestError) throw error
+    throw geminiRequestError(error)
+  } finally {
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort', abort)
+  }
+}
+
 export async function interpretDiagram({
   apiKey,
   model,

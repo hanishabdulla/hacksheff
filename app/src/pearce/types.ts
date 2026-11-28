@@ -1,3 +1,7 @@
+import type { Diagram2DParams } from './diagram2d'
+import type { ParametricAssemblySpec } from './parametric3d'
+import type { SpatialWidgetPreset } from './spatialPresets'
+
 export type PoseKind = 'open' | 'pinch' | 'fist' | 'point'
 
 export type InteractionMode = 'VIEW' | 'SECTION' | 'INSPECT'
@@ -5,7 +9,16 @@ export type InteractionMode = 'VIEW' | 'SECTION' | 'INSPECT'
 /** Chalk-native render styles: Paper (default) matches Chalk's warm ivory sheet */
 export type RenderMode = 'paper' | 'machined' | 'blueprint' | 'xray'
 
-export type ModelFormat = 'STEP' | 'IGES' | 'BREP' | 'GLB' | 'GLTF' | 'STL' | 'OBJ' | '2D→3D'
+export type ModelFormat =
+  | 'STEP'
+  | 'IGES'
+  | 'BREP'
+  | 'GLB'
+  | 'GLTF'
+  | 'STL'
+  | 'OBJ'
+  | '2D→3D'
+  | 'PARAMETRIC'
 
 export interface Vec2 {
   x: number
@@ -112,4 +125,19 @@ export interface PartSummary {
   name: string
   visible: boolean
   dimensions: string
+}
+
+/** Unified persisted asset payload shared between notebook attachments and PearcePanel. */
+export interface PearceSavedAsset {
+  version: 1
+  kind?: 'diagram2d' | 'catalog' | 'cad' | 'parametric'
+  destination: string
+  catalogId?: string
+  spatialPreset?: SpatialWidgetPreset
+  parametricSpec?: ParametricAssemblySpec
+  specSource?: 'vector' | 'recognizer' | 'gemini'
+  assetsRevision?: number
+  diagramParams?: Partial<Diagram2DParams>
+  assets: Array<{ name: string; mimeType: string; dataUrl: string }>
+  status?: 'ready' | 'pending_integration'
 }
