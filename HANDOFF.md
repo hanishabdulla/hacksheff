@@ -3,7 +3,7 @@
 ## Project and repository
 - Product: notebook-first scientific learning; circle handwritten diagrams, ask contextual questions, attach faithful transparent models, expand into a minimalist black engineering workshop and keep models linked to source edits.
 - Repository: `/Users/joe/Desktop/shefhack/hacksheff`, origin `hanishabdulla/hacksheff`.
-- Working branch: `feature/chalk-workshop`; fetched baseline/newest relevant remote was `feature/chalk-notebook` at `577ff50`. Implementation commit will be recorded in the final checkpoint; `git log -1` is authoritative for any later documentation commit.
+- Working branch: `feature/chalk-workshop`; fetched baseline/newest relevant remote was `feature/chalk-notebook` at `577ff50`. Implementation commit: `c8e5936` (scientific workshop and persistent diagram simulations). This final documentation checkpoint follows it; `git log -1` is authoritative for the checkpoint commit.
 - Preserve existing notebook/voice/Pearce work. No resets, force pushes or main merges performed.
 
 ## Architecture and decisions
