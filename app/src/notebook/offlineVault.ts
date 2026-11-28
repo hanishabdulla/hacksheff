@@ -1,4 +1,5 @@
-import type { WorldScene } from '../worlds/contracts'
+import type { SceneInput } from '../simulation/contracts'
+import { validateScientificScene } from '../simulation/validation'
 import { validateScene } from '../worlds/validation'
 
 /** Learning artifacts a student can reopen without a network: local worlds, bundled CAD, widgets. */
@@ -17,12 +18,12 @@ interface VaultBase {
 }
 export type VaultEntry = VaultBase &
   (
-    | { kind: 'world'; scene: WorldScene }
+    | { kind: 'world'; scene: SceneInput }
     | { kind: 'cad'; catalogId: string }
     | { kind: 'widget'; html: string }
   )
 export type VaultInput =
-  | { kind: 'world'; scene: WorldScene; title?: string }
+  | { kind: 'world'; scene: SceneInput; title?: string }
   | { kind: 'cad'; catalogId: string; title: string }
   | { kind: 'widget'; html: string; title: string }
 
@@ -57,7 +58,13 @@ function toEntry(value: unknown, savedAt: number): VaultEntry | null {
   const input = value as Record<string, unknown>
   try {
     if (input.kind === 'world') {
-      const scene = validateScene(input.scene)
+      const scene: SceneInput =
+        input.scene &&
+        typeof input.scene === 'object' &&
+        'version' in input.scene &&
+        (input.scene as { version?: unknown }).version === 2
+          ? validateScientificScene(input.scene)
+          : validateScene(input.scene)
       return {
         kind: 'world',
         id: `world-${fingerprint(scene.id)}`,

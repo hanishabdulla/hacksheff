@@ -33,8 +33,14 @@ import { AudioEngine } from './ai/audioEngine'
 import { useWorlds } from './worlds/useWorlds'
 import { ExploreOverlay } from './worlds/ExploreOverlay'
 import { type AttachmentOpenDetail } from './notebook/AttachmentShape'
-import { addAttachment, addCadCatalogAttachment } from './notebook/attachments'
+import {
+  addAttachment,
+  addCadCatalogAttachment,
+  updateAttachmentScene,
+} from './notebook/attachments'
 import { PAPER } from './notebook/placement'
+import { useAttachmentSync } from './simulation/useAttachmentSync'
+import { interpretDiagram } from './worlds/interpretation'
 import { NotebookViewport } from './notebook/NotebookViewport'
 import { usePagePreviews } from './notebook/usePagePreviews'
 import { Toolbar, type NotebookTool } from './notebook/Toolbar'
@@ -43,7 +49,8 @@ import { createSampleNotebook, fitPage } from './notebook/sample'
 import { TutorVoice, SilenceDetector } from './notebook/voice'
 import { Viewer } from './notebook/Viewer'
 import { Upload, readImage, type UploadedImage } from './notebook/Upload'
-import type { DiagramSelection, WorldScene } from './worlds/contracts'
+import type { DiagramSelection } from './worlds/contracts'
+import type { ScientificScene } from './simulation/contracts'
 import {
   listVaultEntries,
   removeVaultEntry,
@@ -80,7 +87,11 @@ export default function App() {
   const [welcome, setWelcome] = useState(false)
   const [expanded, setExpanded] = useState<AttachmentOpenDetail | null>(null)
   const [image, setImage] = useState<UploadedImage | null>(null)
-  const [caption, setCaption] = useState<{ text: string; state: VoiceState; error?: string }>({
+  const [caption, setCaption] = useState<{
+    text: string
+    state: VoiceState
+    error?: string
+  }>({
     text: '',
     state: 'idle',
   })
@@ -101,7 +112,7 @@ export default function App() {
   const previewRevision = useRef(0)
   const vaultTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const attach = useCallback(
-    (scene: WorldScene | null, selection: DiagramSelection | null) => {
+    (scene: ScientificScene | null, selection: DiagramSelection | null) => {
       const version = generation.current,
         revision = ++previewRevision.current
       if (!editor) return
@@ -145,6 +156,20 @@ export default function App() {
       generation.current++
       voice.current?.dismiss()
     },
+  })
+  useAttachmentSync({
+    editor,
+    apiKey,
+    model: 'gemini-flash-latest',
+    tutorStyle,
+    interpret: (request) => interpretDiagram(request),
+    applyScene: (request) =>
+      updateAttachmentScene(editor!, request.attachmentId, request.scene, {
+        selection: request.selection,
+        sourceScene: request.sourceScene,
+        expectedPageId: request.pageId,
+        isCurrent: request.isCurrent,
+      }),
   })
   const worldsRef = useRef(worlds)
   worldsRef.current = worlds
@@ -327,7 +352,7 @@ export default function App() {
     setLibrary(false)
   }
   return (
-    <main className="notebook-app">
+    <main className={`notebook-app${expanded ? ' has-expanded-viewer' : ''}`}>
       <nav className="notebook-nav" aria-label="Notebook navigation">
         <div className="nav-start">
           <button
@@ -366,7 +391,11 @@ export default function App() {
           <button aria-label="Add page" title="Add page" onClick={addPage}>
             <FilePlus2 size={20} />
           </button>
-          <button aria-label="Fit page" title="Fit page" onClick={() => editor && fitPage(editor)}>
+          <button
+            aria-label="Fit page"
+            title="Fit page"
+            onClick={() => editor && fitPage(editor)}
+          >
             <Expand size={18} />
           </button>
           <button aria-label="Settings" title="Settings" onClick={() => setSettings(true)}>
@@ -412,8 +441,9 @@ export default function App() {
                     /3D inspection|Pearce/i.test(prompt) &&
                     worlds.selection
                   ) {
-                    attach(null, worlds.selection)
+                    const source = worlds.selection
                     worlds.dismiss()
+                    attach(null, source)
                     return
                   }
                   void worlds.runPrompt(prompt)
@@ -619,8 +649,8 @@ export default function App() {
               />
             </label>
             <p className="field-note">
-              Stored on this device. Gemini reads only the notes you select. A restricted personal
-              key is recommended for this hackathon build.
+              Stored on this device. Gemini reads only the notes you select. A restricted
+              personal key is recommended for this hackathon build.
             </p>
             {proxyAvailable && (
               <p className="field-note proxy-note">
@@ -629,8 +659,8 @@ export default function App() {
               </p>
             )}
             <p className="field-note">
-              Tap the microphone beside your selection when you want to speak. Selecting notes never
-              starts recording.
+              Tap the microphone beside your selection when you want to speak. Selecting notes
+              never starts recording.
             </p>
             <label>
               Pause before sending
@@ -715,7 +745,10 @@ export default function App() {
           editor={editor}
           detail={expanded}
           onClose={() => setExpanded(null)}
-          onSceneChange={worlds.updateScene}
+          onAnnotationSpeak={(text) => {
+            voice.current?.unlock()
+            void voice.current?.speak(text)
+          }}
           onSnapshot={worlds.onSnapshot}
         />
       )}
@@ -723,7 +756,7 @@ export default function App() {
   )
 }
 const VAULT_KIND_LABEL: Record<VaultEntry['kind'], string> = {
-  world: 'Pendulum · local',
+  world: 'Simulation · local',
   cad: '3D model · local',
   widget: 'Visual · local',
 }
@@ -771,7 +804,11 @@ function PageFooter({
           <ChevronRight size={16} />
         </button>
       </div>
-      <button className="zoom-button" onClick={() => fitPage(editor)} aria-label="Reset page zoom">
+      <button
+        className="zoom-button"
+        onClick={() => fitPage(editor)}
+        aria-label="Reset page zoom"
+      >
         {Math.round(state.zoom * 100)}%
       </button>
     </footer>
