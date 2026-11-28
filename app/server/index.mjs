@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { resolve, extname } from 'node:path'
 import { handleTts } from './tts.mjs'
+import { handleTelemetry, isTelemetryRoute } from './telemetry.mjs'
 try {
   process.loadEnvFile('.env.local')
 } catch {
@@ -33,6 +34,7 @@ const mime = {
 createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost')
   if (url.pathname === '/api/tts') return handleTts(req, res)
+  if (isTelemetryRoute(url.pathname)) return handleTelemetry(req, res, url)
   if (!['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(405)
     res.end()
