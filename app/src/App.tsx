@@ -29,7 +29,7 @@ import { AudioEngine } from './ai/audioEngine'
 import { useWorlds } from './worlds/useWorlds'
 import { ExploreOverlay } from './worlds/ExploreOverlay'
 import { type AttachmentOpenDetail } from './notebook/AttachmentShape'
-import { addAttachment } from './notebook/attachments'
+import { addAttachment, addCadCatalogAttachment } from './notebook/attachments'
 import { NotebookViewport } from './notebook/NotebookViewport'
 import { usePagePreviews } from './notebook/usePagePreviews'
 import { Toolbar, type NotebookTool } from './notebook/Toolbar'
@@ -307,6 +307,12 @@ export default function App() {
                 onPrompt={(prompt) => {
                   voice.current?.unlock()
                   worlds.recordCancel()
+                  // Off-the-grid local fallback: clicking "3D" works even without a Gemini key
+                  if (!apiKey.trim() && /3D inspection|Pearce/i.test(prompt) && worlds.selection) {
+                    attach(null, worlds.selection)
+                    worlds.dismiss()
+                    return
+                  }
                   void worlds.runPrompt(prompt)
                 }}
                 onRecordStart={() => {
@@ -343,6 +349,30 @@ export default function App() {
             }}
           >
             <FlaskConical size={17} /> Reference pendulum · local
+          </button>
+          <button
+            onClick={() => {
+              if (editor) {
+                void addCadCatalogAttachment(editor, 'mechanical-assembly-step', 'Mechanical assembly · STEP').catch(
+                  (e) => setNotice(e instanceof Error ? e.message : 'Could not add CAD model.')
+                )
+              }
+              setLibrary(false)
+            }}
+          >
+            <FlaskConical size={17} /> 3D CAD assembly (STEP) · local
+          </button>
+          <button
+            onClick={() => {
+              if (editor) {
+                void addCadCatalogAttachment(editor, 'gearbox-assy', 'Gearbox assembly · 3D').catch(
+                  (e) => setNotice(e instanceof Error ? e.message : 'Could not add 3D gearbox.')
+                )
+              }
+              setLibrary(false)
+            }}
+          >
+            <FlaskConical size={17} /> 3D Gearbox assembly · local
           </button>
           {worlds.canResume && (
             <button

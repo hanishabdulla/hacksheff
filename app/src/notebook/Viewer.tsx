@@ -1,13 +1,17 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { ExternalLink, LoaderCircle, X } from 'lucide-react'
+import { LoaderCircle } from 'lucide-react'
 import { useValue, type Editor } from 'tldraw'
 import type { AttachmentShape, AttachmentOpenDetail } from './AttachmentShape'
 import type { WorldScene } from '../worlds/contracts'
 import { validateScene } from '../worlds/validation'
+
 const WorldPanel = lazy(() =>
   import('../worlds/WorldPanel').then((m) => ({ default: m.WorldPanel }))
 )
-const PEARCE_URL = 'https://pearce.cydev.cfd'
+const PearcePanel = lazy(() =>
+  import('../pearce/PearcePanel').then((m) => ({ default: m.PearcePanel }))
+)
+
 export function Viewer({
   editor,
   detail,
@@ -30,6 +34,7 @@ export function Viewer({
   const oldFocus = useRef(document.activeElement as HTMLElement | null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+
   const close = () => {
     if (closing) return
     setClosing(true)
@@ -50,6 +55,7 @@ export function Viewer({
       )
     setTimeout(() => closeRef.current(), reduced ? 0 : 280)
   }
+
   useEffect(() => {
     const node = panel.current
     node?.focus({ preventScroll: true })
@@ -67,15 +73,18 @@ export function Viewer({
       )
     return () => oldFocus.current?.focus({ preventScroll: true })
   }, [])
+
   useEffect(() => {
     if (!shape) onClose()
   }, [shape, onClose])
+
   let scene: WorldScene | null = null
   try {
     if (shape?.props.scene) scene = validateScene(JSON.parse(shape.props.scene))
   } catch {
     /* Corrupt saved model is recoverable without breaking the notebook. */
   }
+
   return (
     <div
       className={`viewer-backdrop ${closing ? 'is-closing' : ''}`}
@@ -97,7 +106,7 @@ export function Viewer({
           }
           if (e.key === 'Tab') {
             const nodes = panel.current?.querySelectorAll<HTMLElement>(
-              'button:not([disabled]),a,input,iframe,[tabindex="0"]'
+              'button:not([disabled]),a,input,select,iframe,[tabindex="0"]'
             )
             if (!nodes?.length) return
             const first = nodes[0],
@@ -140,57 +149,39 @@ export function Viewer({
             />
           </Suspense>
         ) : (
-          <PearceViewer title={shape?.props.title || 'Inspect in 3D'} close={close} />
+          <Suspense
+            fallback={
+              <div className="viewer-loading">
+                <LoaderCircle className="spin" />
+                Opening Pearce 3D workspace…<button onClick={close}>Close</button>
+              </div>
+            }
+          >
+            <PearcePanel
+              title={shape?.props.title || 'Inspect in 3D'}
+              initialPreview={shape?.props.preview}
+              initialAssetsJson={shape?.props.assets}
+              onClose={close}
+              onUpdateAttachment={(update) => {
+                editor.run(
+                  () =>
+                    editor.updateShape({
+                      id: detail.id,
+                      type: 'attachment',
+                      props: {
+                        ...(update.preview ? { preview: update.preview } : {}),
+                        ...(update.title ? { title: update.title } : {}),
+                        ...(update.assets ? { assets: JSON.stringify(update.assets) } : {}),
+                        ...(update.status ? { status: update.status } : {}),
+                      },
+                    }),
+                  { ignoreShapeLock: true }
+                )
+              }}
+            />
+          </Suspense>
         )}
       </div>
-    </div>
-  )
-}
-function PearceViewer({ title, close }: { title: string; close: () => void }) {
-  const [status, setStatus] = useState<'loading' | 'loaded' | 'unavailable'>('loading')
-  useEffect(() => {
-    const timeout = setTimeout(() => setStatus((s) => (s === 'loading' ? 'unavailable' : s)), 12000)
-    return () => clearTimeout(timeout)
-  }, [])
-  return (
-    <div className="pearce-viewer">
-      <header>
-        <span>{title}</span>
-        <a href={PEARCE_URL} target="_blank" rel="noopener noreferrer">
-          Open Pearce <ExternalLink size={15} />
-        </a>
-        <button onClick={close} aria-label="Close viewer">
-          <X size={20} />
-        </button>
-      </header>
-      <div className="integration-note">
-        Pearce inspection workspace · selected model transfer is awaiting integration.
-      </div>
-      {status !== 'loaded' && (
-        <div className="pearce-status" role="status">
-          {status === 'loading' ? (
-            <>
-              <LoaderCircle className="spin" />
-              Loading Pearce…
-            </>
-          ) : (
-            <>
-              The embedded viewer could not be confirmed.{' '}
-              <a href={PEARCE_URL} target="_blank" rel="noopener noreferrer">
-                Open in a new tab
-              </a>
-            </>
-          )}
-        </div>
-      )}
-      <iframe
-        src={PEARCE_URL}
-        title="Pearce model inspection workspace"
-        referrerPolicy="no-referrer"
-        allow="fullscreen"
-        onLoad={() => setStatus('loaded')}
-        onError={() => setStatus('unavailable')}
-      />
     </div>
   )
 }

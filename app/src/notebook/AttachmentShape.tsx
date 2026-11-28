@@ -194,11 +194,23 @@ function Attachment({ shape }: { shape: AttachmentShape }) {
           </button>
         </div>
         <div className="attachment-caption">
-          {shape.props.assets !== '[]'
-            ? 'Source image · integration pending'
-            : shape.props.mode === 'simulation'
+          {(() => {
+            if (shape.props.assets && shape.props.assets !== '[]') {
+              try {
+                const list = JSON.parse(shape.props.assets)
+                if (Array.isArray(list) && list.length > 0) {
+                  return list.length > 1 || shape.props.mode === 'simulation'
+                    ? '3D assembly · Pearce'
+                    : '3D model · Pearce'
+                }
+              } catch {
+                /* Ignore malformed metadata */
+              }
+            }
+            return shape.props.mode === 'simulation'
               ? 'Interactive simulation'
-              : 'Inspect with Pearce'}
+              : 'Inspect with Pearce'
+          })()}
           {locked && <LockKeyhole size={11} />}
         </div>
       </div>

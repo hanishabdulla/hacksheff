@@ -306,13 +306,7 @@ try {
   await page.waitForTimeout(2200)
   assert.equal(calls.length, canceledCount)
   assert.equal(await page.getByRole('button', { name: 'Stop recording', exact: true }).count(), 0)
-  // Explicit inspection boundary; mock only the external page for deterministic framing UI.
-  await page.route('https://pearce.cydev.cfd/**', (route) =>
-    route.fulfill({
-      contentType: 'text/html',
-      body: '<html><body><h1>Pearce test fixture</h1></body></html>',
-    })
-  )
+  // Native local Pearce 3D inspection workspace inside Chalk (no external iframe needed).
   intent = 'inspect'
   await lasso({ x: 90, y: 380, w: 500, h: 355 })
   await page.getByRole('button', { name: 'Stop recording', exact: true }).waitFor()
@@ -323,9 +317,7 @@ try {
   await page.getByRole('button', { name: 'Select', exact: true }).click()
   await page.locator('.notebook-attachment').hover()
   await page.getByRole('button', { name: 'Open Selected model', exact: true }).click()
-  await page
-    .getByText('Pearce inspection workspace · selected model transfer is awaiting integration.')
-    .waitFor()
+  await page.locator('.pearce-panel canvas.pearce-gl-canvas').waitFor()
   assert.equal(
     await page.getByRole('link', { name: 'Open Pearce' }).getAttribute('href'),
     'https://pearce.cydev.cfd'
@@ -334,7 +326,7 @@ try {
   await page.getByRole('button', { name: 'Close viewer', exact: true }).click()
   await page.locator('.expanded-viewer').waitFor({ state: 'hidden' })
   console.log(
-    '[browser] Inspection attachment and honest Pearce integration boundary verified (external viewer mocked)'
+    '[browser] Native Pearce 3D inspection workspace inside Chalk verified (local WebGL + CAD)'
   )
   await page.getByRole('button', { name: 'Add page', exact: true }).first().click()
   await page.waitForTimeout(400)
@@ -364,7 +356,7 @@ try {
   await page.getByRole('button', { name: 'Add image', exact: true }).click()
   await page
     .locator('.attachment-caption')
-    .filter({ hasText: 'Source image · integration pending' })
+    .filter({ hasText: /3D (model|assembly) · Pearce/ })
     .waitFor()
   await page.getByRole('button', { name: 'Unpin attachment', exact: true }).waitFor()
   console.log(

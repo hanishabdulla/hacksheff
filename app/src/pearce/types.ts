@@ -1,0 +1,115 @@
+export type PoseKind = 'open' | 'pinch' | 'fist' | 'point'
+
+export type InteractionMode = 'VIEW' | 'SECTION' | 'INSPECT'
+
+/** Chalk-native render styles: Paper (default) matches Chalk's warm ivory sheet */
+export type RenderMode = 'paper' | 'machined' | 'blueprint' | 'xray'
+
+export type ModelFormat = 'STEP' | 'IGES' | 'BREP' | 'GLB' | 'GLTF' | 'STL' | 'OBJ' | '2D→3D'
+
+export interface Vec2 {
+  x: number
+  y: number
+}
+
+export interface EdgeProximity {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+export interface RawHandSample {
+  id: number
+  x: number
+  y: number
+  palmX: number
+  palmY: number
+  pinchRatio: number
+  rawPose: PoseKind
+  edges: EdgeProximity
+}
+
+export interface TrackedHand {
+  id: number
+  x: number
+  y: number
+  vx: number
+  vy: number
+  pinchRatio: number
+  pose: PoseKind
+  pinching: boolean
+  alpha: number
+  present: boolean
+  side: 'left' | 'right'
+}
+
+export interface TrackingSnapshot {
+  timestamp: number
+  hands: TrackedHand[]
+  activeCount: number
+  edges: EdgeProximity
+}
+
+export type ActiveAction =
+  | 'idle'
+  | 'rotate'
+  | 'scale'
+  | 'explode'
+  | 'section'
+  | 'inspect_hover'
+  | 'inspect_grab'
+  | 'dwell'
+
+export interface GestureFrame {
+  action: ActiveAction
+  rotateDelta: Vec2 | null
+  rotateSpeed: number
+  clutchStarted: boolean
+  clutchReleased: boolean
+  settling: boolean
+  twoHand: {
+    scaleFactor: number
+    panDelta: Vec2
+    rollDelta: number
+    totalScaleRatio: number
+  } | null
+  explodeDelta: number | null
+  pointer: Vec2 | null
+  inspectGrabbing: boolean
+  inspectGrabDelta: Vec2 | null
+  dwell: {
+    kind: 'mode' | 'reset'
+    progress: number
+    anchor: Vec2
+  } | null
+  cycleModeTriggered: boolean
+  resetTriggered: boolean
+  connector: {
+    a: Vec2
+    b: Vec2
+    label: string
+  } | null
+}
+
+export interface ModelCatalogItem {
+  id: string
+  name: string
+  format: ModelFormat
+  url: string
+  credit: string
+}
+
+export interface PartCallout {
+  name: string
+  dimensions: string
+  anchorScreen: Vec2
+  grabbed: boolean
+}
+
+export interface PartSummary {
+  id: number
+  name: string
+  visible: boolean
+  dimensions: string
+}

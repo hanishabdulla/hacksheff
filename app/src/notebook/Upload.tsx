@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AssetRecordType, createShapeId, type Editor } from 'tldraw'
 import { Box, FileImage, Layers, X } from 'lucide-react'
 import { addAttachment, attachmentsOnPage, type ModelAssetRequest } from './attachments'
+
 export interface UploadedImage {
   name: string
   mimeType: string
@@ -9,6 +10,7 @@ export interface UploadedImage {
   width: number
   height: number
 }
+
 export async function readImage(file: File): Promise<UploadedImage> {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type))
     throw new Error('Choose a PNG, JPEG or WebP image.')
@@ -26,6 +28,7 @@ export async function readImage(file: File): Promise<UploadedImage> {
     throw new Error('This image is too large. Resize it to fewer than 40 megapixels.')
   return { name: file.name, mimeType: file.type, dataUrl, width: image.width, height: image.height }
 }
+
 export function Upload({
   editor,
   image,
@@ -41,6 +44,7 @@ export function Upload({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const attachments = attachmentsOnPage(editor)
+
   const insert = () => {
     const id = AssetRecordType.createId(),
       w = Math.min(420, image.width),
@@ -71,20 +75,43 @@ export function Upload({
     })
     onClose()
   }
+
   const model = async (existing = false) => {
     setBusy(true)
     setError('')
     try {
+      const cleanName = image.name.replace(/\.[^.]+$/, '') || 'Diagram 3D'
+      let preview3d = image.dataUrl
+      let synthNote = ''
+
+      // Convert 2D CAD diagram to a real 3D solid locally & render a transparent 3D preview
+      try {
+        const { synthesizeDiagramFromDataUrl, renderObjectToTransparentPng } = await import(
+          '../pearce/load'
+        )
+        const synth = await synthesizeDiagramFromDataUrl(image.dataUrl, cleanName)
+        preview3d = renderObjectToTransparentPng(synth.group)
+        synthNote =
+          synth.recommendedMode === 'revolve'
+            ? 'Revolved 360° in 3D'
+            : `Extruded 3D solid (${synth.holes} holes)`
+      } catch {
+        // Keep clean source image preview if the upload is a tiny/empty image
+      }
+
       const request: ModelAssetRequest = {
         version: 1,
+        kind: 'diagram2d',
         destination: existing ? (destination as ModelAssetRequest['destination']) : 'new',
-        assets: [{ name: image.name, mimeType: image.mimeType, dataUrl: image.dataUrl }],
-        status: 'pending_integration',
+        assets: [{ name: cleanName, mimeType: image.mimeType, dataUrl: image.dataUrl }],
+        status: 'ready',
       }
+
       const id = existing
         ? attachments.find((a) => a.id === destination)?.id
-        : await addAttachment(editor, null, null, image.dataUrl)
+        : await addAttachment(editor, null, null, preview3d)
       if (!id) throw new Error('Select a destination model.')
+
       const target = editor.getShape(id)
       const previous = target?.type === 'attachment' ? JSON.parse(target.props.assets) : []
       editor.run(
@@ -92,14 +119,20 @@ export function Upload({
           editor.updateShape({
             id,
             type: 'attachment',
-            props: { assets: JSON.stringify([...previous, request]), status: 'pending' },
+            props: {
+              ...(existing ? {} : { title: cleanName }),
+              assets: JSON.stringify([...previous, request]),
+              status: 'ready',
+            },
           }),
         { ignoreShapeLock: true }
       )
       onMessage(
         existing
-          ? 'Image saved with this attachment. Component merging is awaiting the Pearce integration.'
-          : 'Source image saved as an inspection attachment. Image-to-3D generation is awaiting the Pearce integration.'
+          ? `Added "${cleanName}" as a 3D piece — open the model in Pearce to position it with your hands.`
+          : synthNote
+            ? `${synthNote} on this device. Tap the attachment to inspect in 3D.`
+            : 'Saved as a 3D inspection model. Open it in Pearce to adjust extrusion and inspect.'
       )
       onClose()
     } catch (e) {
@@ -108,6 +141,7 @@ export function Upload({
       setBusy(false)
     }
   }
+
   return (
     <div className="dialog-backdrop">
       <section
@@ -132,7 +166,8 @@ export function Upload({
         <button className="upload-choice" disabled={busy} onClick={() => void model()}>
           <Box size={21} />
           <span>
-            Create model attachment<small>Save the source for Pearce · generation pending</small>
+            Create model attachment
+            <small>Convert 2D diagram into a local 3D piece for Pearce</small>
           </span>
         </button>
         <div className="upload-existing">
@@ -154,7 +189,8 @@ export function Upload({
           </button>
         </div>
         <p className="field-note">
-          Images stay on this device. Model generation and merging are not connected yet.
+          Everything runs locally on this device. 2D CAD diagrams convert directly into 3D solids
+          and merge into existing assemblies inside Pearce.
         </p>
         {error && (
           <p role="alert" className="form-error">

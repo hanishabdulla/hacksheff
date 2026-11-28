@@ -5,3 +5,6 @@
 .env.*.local
 *.mp3
 app/artifacts/
+app/public/mediapipe/wasm/
+app/public/occt/occt-import-js.js
+app/public/occt/occt-import-js.wasm
