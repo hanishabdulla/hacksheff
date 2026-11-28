@@ -1,0 +1,1212 @@
+import {
+  Component,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
+import * as THREE from "three";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { OrbitControls } from "@react-three/drei";
+import {
+  X,
+  Pause,
+  Play,
+  RotateCcw,
+  SlidersHorizontal,
+  Eye,
+  EyeOff,
+  ChartNoAxesColumn,
+  Info,
+  Compass,
+  ChevronDown,
+  LoaderCircle,
+  AlertTriangle,
+} from "lucide-react";
+import type {
+  SceneInput,
+  ScientificScene,
+  SimulationRuntime,
+  SimulationSnapshot,
+  SimulationAnnotation,
+  ParameterValue,
+  Vector3,
+} from "./contracts";
+import { normalizeScene } from "./validation";
+import { createSimulationRuntime } from "./runtime";
+import {
+  createModelGraph,
+  reconcileModelGraph,
+  applyModelSnapshot,
+  disposeModelGraph,
+  modelBounds,
+  type ModelGraph,
+} from "./model-geometry";
+import {
+  fitZoom,
+  cameraDistance,
+  shouldReframe,
+  settleCameraControls,
+  VIEW_DIRECTIONS,
+  restoreZoom,
+  resizeZoom,
+  type RetainedCamera,
+  type WorkshopView,
+} from "./camera";
+import {
+  layoutAnnotations,
+  annotationCurve,
+  formatMeasurement,
+  type ProjectedAnnotation,
+} from "./annotation-layout";
+import "./workshop.css";
+
+export interface WorldPanelProps {
+  scene: SceneInput;
+  onClose: () => void;
+  onSceneChange?: (scene: ScientificScene) => void;
+  onSnapshot?: (snapshot: SimulationSnapshot) => void;
+  onAnnotationSpeak?: (text: string) => void;
+  sourceLabel?: string;
+  syncState?: string;
+  message?: string;
+}
+const retained = new Map<
+  string,
+  {
+    runtime: SimulationRuntime;
+    paused: boolean;
+    speed: number;
+    annotations: boolean;
+  }
+>();
+const cameras = new Map<string, RetainedCamera>();
+class WorkshopBoundary extends Component<
+  { children: ReactNode; onClose: () => void },
+  { error: string }
+> {
+  state = { error: "" };
+  static getDerivedStateFromError(error: Error) {
+    return { error: error.message || "The 3D view could not start." };
+  }
+  render() {
+    return this.state.error ? (
+      <div className="workshop-unavailable" role="alert">
+        <AlertTriangle size={24} />
+        <p>Unable to open this 3D view.</p>
+        <small>{this.state.error}</small>
+        <button onClick={this.props.onClose}>Return to notebook</button>
+      </div>
+    ) : (
+      this.props.children
+    );
+  }
+}
+export function Workshop({
+  scene: input,
+  onClose,
+  onSceneChange,
+  onSnapshot,
+  onAnnotationSpeak,
+  syncState,
+}: WorldPanelProps) {
+  const incoming = useMemo(() => normalizeScene(input), [input]);
+  const saved = useMemo(() => {
+    let value = retained.get(incoming.id);
+    if (!value || value.runtime.scene.family !== incoming.family) {
+      value = {
+        runtime: createSimulationRuntime(incoming),
+        paused: false,
+        speed: 1,
+        annotations: true,
+      };
+      retained.set(incoming.id, value);
+    }
+    if (retained.size > 12) {
+      const id = retained.keys().next().value!;
+      retained.delete(id);
+      cameras.delete(id);
+    }
+    return value;
+  }, [incoming.id, incoming.family]);
+  const runtime = saved.runtime;
+  const [scene, setScene] = useState(incoming);
+  const [paused, setPaused] = useState(saved.paused),
+    [speed, setSpeed] = useState(saved.speed);
+  const [annotations, setAnnotations] = useState(saved.annotations);
+  const [panel, setPanel] = useState<
+    "parameters" | "measurements" | "assumptions" | null
+  >(null);
+  const [viewMenu, setViewMenu] = useState(false);
+  const [viewRequest, setViewRequest] = useState<{
+    view: WorkshopView;
+    revision: number;
+  }>({
+    view: "reset",
+    revision: 0,
+  });
+  const [ready, setReady] = useState(false),
+    [error, setError] = useState("");
+  const [measurements, setMeasurements] = useState<SimulationSnapshot>(() =>
+    runtime.snapshot(),
+  );
+  const time = useRef<HTMLSpanElement>(null),
+    lastHUD = useRef(0),
+    lastSnapshot = useRef(0);
+  const labelHeights = useRef(new Map<string, number>());
+  const labelRefs = useRef(new Map<string, HTMLButtonElement>()),
+    arrowRefs = useRef(new Map<string, SVGPathElement>()),
+    valueRefs = useRef(new Map<string, HTMLSpanElement>());
+  useEffect(() => {
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.annotationId;
+        if (id) labelHeights.current.set(id, entry.contentRect.height);
+      }
+    });
+    for (const node of labelRefs.current.values()) observer.observe(node);
+    return () => observer.disconnect();
+  }, [scene.annotations.map((a) => a.id).join("|")]);
+  useEffect(() => {
+    runtime.reconcile(incoming);
+    setScene(runtime.scene);
+  }, [runtime, incoming]);
+  useEffect(() => {
+    runtime.setPaused(paused);
+    saved.paused = paused;
+  }, [runtime, paused, saved]);
+  useEffect(() => {
+    runtime.setSpeed(speed);
+    saved.speed = speed;
+  }, [runtime, speed, saved]);
+  useEffect(() => {
+    saved.annotations = annotations;
+  }, [annotations, saved]);
+  const frame = (snapshot: SimulationSnapshot, now: number) => {
+    if (time.current)
+      time.current.textContent = snapshot.time.toFixed(1) + " s";
+    if (panel === "measurements" && now - lastHUD.current > 140) {
+      lastHUD.current = now;
+      setMeasurements(snapshot);
+    }
+    if (onSnapshot && now - lastSnapshot.current > 900) {
+      lastSnapshot.current = now;
+      onSnapshot(snapshot);
+    }
+  };
+  const parameter = (id: string, value: ParameterValue) => {
+    try {
+      const next = runtime.setParameter(id, value);
+      setScene(next);
+      onSceneChange?.(next);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "This value is not supported.");
+    }
+  };
+  const view = (kind: WorkshopView) => {
+    setViewRequest((v) => ({ view: kind, revision: v.revision + 1 }));
+    setViewMenu(false);
+  };
+  return (
+    <section
+      className="world-panel workshop"
+      aria-label="Interactive scientific workshop"
+      onWheel={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
+    >
+      <header className="workshop-header">
+        <div className="workshop-title">
+          <span className="workshop-title-mark" />
+          {scene.title}
+        </div>
+        <div className="workshop-header-actions">
+          {syncState && syncState !== "Synced" && (
+            <span className="workshop-sync" aria-label={syncState}>
+              <LoaderCircle size={13} />
+            </span>
+          )}
+          <button
+            className={annotations ? "is-active" : ""}
+            aria-label={annotations ? "Hide annotations" : "Show annotations"}
+            title={annotations ? "Hide annotations" : "Show annotations"}
+            onClick={() => setAnnotations((v) => !v)}
+          >
+            {annotations ? <Eye size={17} /> : <EyeOff size={17} />}
+          </button>
+          <button
+            className={panel === "measurements" ? "is-active" : ""}
+            aria-label="Measurements"
+            title="Measurements"
+            aria-expanded={panel === "measurements"}
+            onClick={() =>
+              setPanel((v) => (v === "measurements" ? null : "measurements"))
+            }
+          >
+            <ChartNoAxesColumn size={17} />
+          </button>
+          <button
+            className={panel === "parameters" ? "is-active" : ""}
+            aria-label="Parameters"
+            title="Parameters"
+            aria-expanded={panel === "parameters"}
+            onClick={() =>
+              setPanel((v) => (v === "parameters" ? null : "parameters"))
+            }
+          >
+            <SlidersHorizontal size={17} />
+          </button>
+          <button
+            className={panel === "assumptions" ? "is-active" : ""}
+            aria-label="Model assumptions"
+            title="Model assumptions"
+            aria-expanded={panel === "assumptions"}
+            onClick={() =>
+              setPanel((v) => (v === "assumptions" ? null : "assumptions"))
+            }
+          >
+            <Info size={17} />
+          </button>
+          <i />
+          <button
+            onClick={onClose}
+            aria-label="Close 3D panel"
+            title="Return to notebook"
+          >
+            <X size={20} />
+          </button>
+        </div>
+      </header>
+      <div className="workshop-stage">
+        <WorkshopBoundary onClose={onClose}>
+          <Canvas
+            orthographic
+            shadows
+            dpr={[1, 1.5]}
+            camera={{ position: [1, 0.2, 6], zoom: 110, near: 0.01, far: 200 }}
+            gl={{
+              antialias: true,
+              alpha: false,
+              powerPreference: "high-performance",
+              toneMapping: THREE.ACESFilmicToneMapping,
+              toneMappingExposure: 1.06,
+            }}
+            onCreated={() => setReady(true)}
+          >
+            <WorkshopStage
+              scene={scene}
+              runtime={runtime}
+              viewRequest={viewRequest}
+              annotations={annotations}
+              reservedRight={panel ? 288 : 0}
+              labels={labelRefs.current}
+              labelHeights={labelHeights.current}
+              arrows={arrowRefs.current}
+              values={valueRefs.current}
+              onFrame={frame}
+            />
+          </Canvas>
+        </WorkshopBoundary>
+        {!ready && (
+          <div className="workshop-loading">
+            <LoaderCircle size={22} />
+            Opening the workshop…
+          </div>
+        )}
+        {annotations && (
+          <div
+            className="workshop-annotations"
+            aria-label="Educational annotations"
+          >
+            <svg aria-hidden="true">
+              <defs>
+                <marker
+                  id="workshop-arrowhead"
+                  markerWidth="7"
+                  markerHeight="7"
+                  refX="5.8"
+                  refY="3.5"
+                  orient="auto"
+                >
+                  <path
+                    d="M1 1 L6 3.5 L1 6"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1"
+                  />
+                </marker>
+              </defs>
+              {scene.annotations
+                .slice()
+                .sort((a, b) => b.priority - a.priority)
+                .slice(0, 5)
+                .map((a) => (
+                  <path
+                    key={a.id}
+                    ref={(node) => {
+                      if (node) arrowRefs.current.set(a.id, node);
+                      else arrowRefs.current.delete(a.id);
+                    }}
+                    className="workshop-arrow"
+                    markerEnd="url(#workshop-arrowhead)"
+                  />
+                ))}
+            </svg>
+            {scene.annotations
+              .slice()
+              .sort((a, b) => b.priority - a.priority)
+              .slice(0, 5)
+              .map((a, i) => (
+                <button
+                  key={a.id}
+                  ref={(node) => {
+                    if (node) labelRefs.current.set(a.id, node);
+                    else labelRefs.current.delete(a.id);
+                  }}
+                  className="workshop-annotation"
+                  data-annotation-id={a.id}
+                  style={
+                    {
+                      "--annotation-delay": `${-i * 1.17}s`,
+                      "--annotation-duration": `${4.8 + i * 0.39}s`,
+                    } as React.CSSProperties
+                  }
+                  onClick={() =>
+                    onAnnotationSpeak?.(
+                      annotationSpeech(a, scene, runtime.snapshot()),
+                    )
+                  }
+                  aria-label={`Explain ${a.title}`}
+                  title={onAnnotationSpeak ? "Hear this explanation" : a.text}
+                >
+                  <span className="annotation-ink">
+                    <strong>{a.title}</strong>
+                    <span>{a.text}</span>
+                    {a.measurementId && (
+                      <em
+                        ref={(node) => {
+                          if (node) valueRefs.current.set(a.id, node);
+                          else valueRefs.current.delete(a.id);
+                        }}
+                      />
+                    )}
+                  </span>
+                </button>
+              ))}
+          </div>
+        )}
+        {panel && (
+          <aside
+            className="workshop-popover"
+            aria-label={
+              panel === "parameters"
+                ? "Simulation parameters"
+                : panel === "measurements"
+                  ? "Live measurements"
+                  : "Model assumptions"
+            }
+          >
+            <header>
+              <span>
+                {panel === "parameters"
+                  ? "Parameters"
+                  : panel === "measurements"
+                    ? "Measurements"
+                    : "About this model"}
+              </span>
+              <button onClick={() => setPanel(null)} aria-label="Close panel">
+                <X size={15} />
+              </button>
+            </header>
+            {panel === "parameters" && (
+              <div className="workshop-parameters">
+                {scene.parameters.length ? (
+                  scene.parameters.map((p) => (
+                    <label
+                      className="workshop-parameter"
+                      key={p.id}
+                      title={p.description}
+                    >
+                      <span className="parameter-heading">
+                        <span>{p.label}</span>
+                        <output>
+                          {typeof p.value === "number"
+                            ? formatMeasurement(p.value, p.unit)
+                            : p.control === "toggle"
+                              ? ""
+                              : String(p.value)}
+                        </output>
+                      </span>
+                      {p.control === "slider" ? (
+                        <input
+                          type="range"
+                          aria-label={p.label + (p.unit ? " in " + p.unit : "")}
+                          value={Number(p.value)}
+                          min={p.min}
+                          max={p.max}
+                          step={p.step}
+                          onChange={(e) =>
+                            parameter(p.id, Number(e.target.value))
+                          }
+                        />
+                      ) : p.control === "number" ? (
+                        <input
+                          type="number"
+                          aria-label={p.label}
+                          value={Number(p.value)}
+                          min={p.min}
+                          max={p.max}
+                          step={p.step}
+                          onChange={(e) => {
+                            if (e.target.value !== "")
+                              parameter(p.id, Number(e.target.value));
+                          }}
+                        />
+                      ) : p.control === "toggle" ? (
+                        <input
+                          type="checkbox"
+                          aria-label={p.label}
+                          checked={Boolean(p.value)}
+                          onChange={(e) => parameter(p.id, e.target.checked)}
+                        />
+                      ) : (
+                        <select
+                          aria-label={p.label}
+                          value={String(p.value)}
+                          onChange={(e) => parameter(p.id, e.target.value)}
+                        >
+                          {p.options?.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </label>
+                  ))
+                ) : (
+                  <p className="workshop-note">
+                    This model has no adjustable parameters.
+                  </p>
+                )}
+              </div>
+            )}
+            {panel === "measurements" && (
+              <div className="workshop-measurements">
+                {scene.measurements.length ? (
+                  scene.measurements.map((m) => (
+                    <div key={m.id}>
+                      <span>{m.label}</span>
+                      <output className="wp-metric-val">
+                        {formatMeasurement(
+                          measurements.measurements[m.id],
+                          m.unit,
+                        )}
+                      </output>
+                    </div>
+                  ))
+                ) : (
+                  <p className="workshop-note">
+                    No measurements were defined for this model.
+                  </p>
+                )}
+              </div>
+            )}
+            {panel === "assumptions" && (
+              <div className="workshop-assumptions">
+                <p>
+                  {scene.family === "pendulum"
+                    ? "Planar pendulum dynamics."
+                    : scene.family === "gears"
+                      ? "Ideal external spur gears."
+                      : "Damped spring–mass dynamics."}
+                </p>
+                {scene.assumptions.map((a, i) => (
+                  <p key={i}>{a}</p>
+                ))}
+                <p className="workshop-note">
+                  The tiled workshop is a visual reference, not a collision
+                  surface.
+                </p>
+              </div>
+            )}
+          </aside>
+        )}
+        <div className="workshop-view-controls">
+          <button
+            aria-label="Camera views"
+            aria-expanded={viewMenu}
+            onClick={() => setViewMenu((v) => !v)}
+          >
+            <Compass size={16} />
+            <span>View</span>
+            <ChevronDown size={12} />
+          </button>
+          {viewMenu && (
+            <div className="workshop-view-menu">
+              <button onClick={() => view("front")}>Front</button>
+              <button onClick={() => view("side")}>Side</button>
+              <button onClick={() => view("isometric")}>Isometric</button>
+              <button onClick={() => view("reset")}>Reset View</button>
+            </div>
+          )}
+        </div>
+        <div className="workshop-playback" aria-label="Playback">
+          <button
+            onClick={() => setPaused((v) => !v)}
+            aria-label={paused ? "Resume" : "Pause"}
+            title={paused ? "Play" : "Pause"}
+          >
+            {paused ? <Play size={17} /> : <Pause size={17} />}
+          </button>
+          <button
+            aria-label="Reset"
+            title="Reset simulation"
+            onClick={() => {
+              runtime.reset();
+              setMeasurements(runtime.snapshot());
+            }}
+          >
+            <RotateCcw size={16} />
+          </button>
+          <i />
+          <select
+            aria-label="Playback speed"
+            value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value))}
+          >
+            {[0.25, 0.5, 1, 2].map((s) => (
+              <option key={s} value={s}>
+                {s}×
+              </option>
+            ))}
+          </select>
+          <span ref={time} className="workshop-time">
+            0.0 s
+          </span>
+        </div>
+        {error && (
+          <div role="alert" className="workshop-error">
+            {error}
+            <button aria-label="Dismiss error" onClick={() => setError("")}>
+              <X size={14} />
+            </button>
+          </div>
+        )}
+        <div className="workshop-interaction-hint">
+          Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Drag an
+          object to explore
+        </div>
+      </div>
+    </section>
+  );
+}
+function annotationSpeech(
+  a: SimulationAnnotation,
+  scene: ScientificScene,
+  snapshot: SimulationSnapshot,
+) {
+  const measurement = scene.measurements.find((m) => m.id === a.measurementId);
+  return `${a.title}. ${a.text}${measurement ? " " + measurement.label + ": " + formatMeasurement(snapshot.measurements[measurement.id], measurement.unit) + "." : ""}`;
+}
+
+interface StageProps {
+  scene: ScientificScene;
+  runtime: SimulationRuntime;
+  viewRequest: { view: WorkshopView; revision: number };
+  annotations: boolean;
+  reservedRight: number;
+  labels: Map<string, HTMLButtonElement>;
+  labelHeights: Map<string, number>;
+  arrows: Map<string, SVGPathElement>;
+  values: Map<string, HTMLSpanElement>;
+  onFrame: (snapshot: SimulationSnapshot, now: number) => void;
+}
+function WorkshopStage({
+  scene,
+  runtime,
+  viewRequest,
+  annotations,
+  reservedRight,
+  labels,
+  labelHeights,
+  arrows,
+  values,
+  onFrame,
+}: StageProps) {
+  const { camera, gl, size } = useThree();
+  const controls = useRef<ComponentRef<typeof OrbitControls> | null>(null);
+  const model = useMemo(() => createModelGraph(scene), [runtime]);
+  const bounds = useMemo(() => modelBounds(scene, true), [scene]);
+  const previousBounds = useRef(bounds);
+  const fit = useRef<{
+    position: THREE.Vector3;
+    target: THREE.Vector3;
+    zoom: number;
+  } | null>(null);
+  const latest = useRef({ scene, annotations, reservedRight, onFrame });
+  latest.current = { scene, annotations, reservedRight, onFrame };
+  const drag = useRef<{
+    id: string;
+    pointer: number;
+    kind: string;
+    plane: THREE.Plane;
+    offset: THREE.Vector3;
+  } | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const multi = useRef<{ distance: number; x: number; y: number } | null>(null);
+  const reduced = useRef(
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const cameraInitialized = useRef(false);
+  const lastSize = useRef(size);
+  const requestView = (view: WorkshopView, immediate = false) => {
+    const b = modelBounds(latest.current.scene, true),
+      target = new THREE.Vector3(...b.center);
+    const direction = new THREE.Vector3(...VIEW_DIRECTIONS[view]).normalize();
+    const position = target
+      .clone()
+      .addScaledVector(direction, cameraDistance(b));
+    const zoom = fitZoom(b, size.width, size.height);
+    if (immediate) {
+      camera.position.copy(position);
+      if (camera instanceof THREE.OrthographicCamera) camera.zoom = zoom;
+      controls.current?.target.copy(target);
+      camera.lookAt(target);
+      camera.updateProjectionMatrix();
+      controls.current?.update();
+    } else fit.current = { position, target, zoom };
+  };
+  useEffect(() => {
+    const saved = cameras.get(scene.id);
+    if (saved) {
+      // The source can grow while the modal is closed. Compare against the geometry that
+      // the retained camera actually framed, rather than initializing both bounds as new.
+      if (saved.bounds) previousBounds.current = saved.bounds;
+      camera.position.fromArray(saved.position);
+      controls.current?.target.fromArray(saved.target);
+      if (camera instanceof THREE.OrthographicCamera)
+        camera.zoom = restoreZoom(saved, size.width, size.height);
+      camera.lookAt(new THREE.Vector3(...saved.target));
+      camera.updateProjectionMatrix();
+      controls.current?.update();
+    } else requestView("reset", true);
+    cameraInitialized.current = true;
+    return () => {
+      if (controls.current)
+        cameras.set(scene.id, {
+          position: camera.position.toArray(),
+          target: controls.current.target.toArray(),
+          zoom: "zoom" in camera ? Number(camera.zoom) : 1,
+          width: lastSize.current.width,
+          height: lastSize.current.height,
+          bounds: previousBounds.current,
+        });
+    };
+  }, [runtime]);
+  useEffect(() => {
+    camera.near = Math.max(0.001, bounds.radius * 0.001);
+    camera.far = Math.max(200, bounds.radius * 30);
+    camera.updateProjectionMatrix();
+    reconcileModelGraph(model, scene);
+    if (
+      cameraInitialized.current &&
+      shouldReframe(previousBounds.current, bounds, camera)
+    ) {
+      const target = new THREE.Vector3(...bounds.center),
+        direction = camera.position
+          .clone()
+          .sub(controls.current?.target || target)
+          .normalize();
+      fit.current = {
+        target,
+        position: target
+          .clone()
+          .addScaledVector(direction, cameraDistance(bounds)),
+        zoom: Math.min(
+          "zoom" in camera ? Number(camera.zoom) : 100,
+          fitZoom(bounds, size.width, size.height),
+        ),
+      };
+    }
+    previousBounds.current = bounds;
+  }, [scene, model, bounds, camera, size]);
+  useEffect(() => {
+    if (viewRequest.revision) requestView(viewRequest.view);
+  }, [viewRequest]);
+  useEffect(() => {
+    if (
+      lastSize.current.width !== size.width ||
+      lastSize.current.height !== size.height
+    ) {
+      const ratio = resizeZoom(
+        1,
+        bounds,
+        lastSize.current.width,
+        lastSize.current.height,
+        size.width,
+        size.height,
+      );
+      if (camera instanceof THREE.OrthographicCamera) {
+        camera.zoom *= ratio;
+        if (fit.current) fit.current.zoom *= ratio;
+        camera.updateProjectionMatrix();
+      }
+      lastSize.current = size;
+    }
+  }, [size, camera, bounds]);
+  useEffect(() => () => disposeModelGraph(model), [model]);
+  useEffect(() => {
+    const dom = gl.domElement,
+      ray = new THREE.Raycaster(),
+      ndc = new THREE.Vector2(),
+      hit = new THREE.Vector3();
+    const rayAt = (x: number, y: number) => {
+      const r = dom.getBoundingClientRect();
+      ndc.set(
+        ((x - r.left) / r.width) * 2 - 1,
+        -((y - r.top) / r.height) * 2 + 1,
+      );
+      ray.setFromCamera(ndc, camera);
+    };
+    const finish = () => {
+      if (drag.current) {
+        const held = drag.current;
+        drag.current = null;
+        runtime.releaseObject(held.id);
+        try {
+          dom.releasePointerCapture(held.pointer);
+        } catch {}
+      }
+      pointers.current.clear();
+      multi.current = null;
+      if (controls.current) controls.current.enabled = true;
+      dom.style.cursor = "grab";
+    };
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      if (drag.current) {
+        if (drag.current.kind === "pen" && e.pointerType === "touch") {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          return;
+        }
+        pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pointers.current.size === 2) {
+          runtime.releaseObject(drag.current.id);
+          const p = [...pointers.current.values()];
+          multi.current = {
+            distance: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y),
+            x: (p[0].x + p[1].x) / 2,
+            y: (p[0].y + p[1].y) / 2,
+          };
+        }
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        try {
+          dom.setPointerCapture(e.pointerId);
+        } catch {}
+        return;
+      }
+      rayAt(e.clientX, e.clientY);
+      const found = ray
+        .intersectObjects([...model.objects.values()], true)
+        .find((result) => {
+          const id = result.object.userData.objectId;
+          return latest.current.scene.objects.some(
+            (o) => o.id === id && o.kind !== "anchor",
+          );
+        });
+      if (!found) return;
+      const id = found.object.userData.objectId,
+        object = latest.current.scene.objects.find((o) => o.id === id)!,
+        position = runtime.snapshot().positions[id] || object.position;
+      const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -position[2]);
+      if (!ray.ray.intersectPlane(plane, hit)) return;
+      const offset =
+        object.kind === "gear"
+          ? new THREE.Vector3()
+          : new THREE.Vector3(...position).sub(hit);
+      drag.current = {
+        id,
+        pointer: e.pointerId,
+        kind: e.pointerType,
+        plane,
+        offset,
+      };
+      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      fit.current = null;
+      if (controls.current) controls.current.enabled = false;
+      runtime.dragObject(id, hit.clone().add(offset).toArray());
+      dom.style.cursor = "grabbing";
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      try {
+        dom.setPointerCapture(e.pointerId);
+      } catch {}
+    };
+    const move = (e: PointerEvent) => {
+      if (!drag.current || !pointers.current.has(e.pointerId)) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (multi.current && pointers.current.size >= 2) {
+        const p = [...pointers.current.values()],
+          distance = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y),
+          x = (p[0].x + p[1].x) / 2,
+          y = (p[0].y + p[1].y) / 2,
+          old = multi.current;
+        if (camera instanceof THREE.OrthographicCamera) {
+          const z = fitZoom(
+            modelBounds(latest.current.scene, true),
+            size.width,
+            size.height,
+          );
+          camera.zoom = THREE.MathUtils.clamp(
+            (camera.zoom * distance) / Math.max(old.distance, 1),
+            z * 0.28,
+            z * 6,
+          );
+          const right = new THREE.Vector3().setFromMatrixColumn(
+              camera.matrixWorld,
+              0,
+            ),
+            up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1),
+            pan = right
+              .multiplyScalar(-(x - old.x) / camera.zoom)
+              .add(up.multiplyScalar((y - old.y) / camera.zoom));
+          camera.position.add(pan);
+          controls.current?.target.add(pan);
+          camera.updateProjectionMatrix();
+          controls.current?.update();
+        }
+        multi.current = { distance, x, y };
+        return;
+      }
+      rayAt(e.clientX, e.clientY);
+      if (ray.ray.intersectPlane(drag.current.plane, hit)) {
+        const point = hit.clone().add(drag.current.offset);
+        runtime.dragObject(drag.current.id, point.toArray());
+      }
+    };
+    const up = (e: PointerEvent) => {
+      if (!drag.current || !pointers.current.has(e.pointerId)) return;
+      e.stopImmediatePropagation();
+      pointers.current.delete(e.pointerId);
+      if (!pointers.current.size || e.pointerId === drag.current.pointer)
+        finish();
+    };
+    const visibility = () => {
+      if (document.hidden) finish();
+    };
+    dom.addEventListener("pointerdown", down, true);
+    dom.addEventListener("pointermove", move, true);
+    dom.addEventListener("pointerup", up, true);
+    dom.addEventListener("pointercancel", up, true);
+    dom.addEventListener("lostpointercapture", up, true);
+    window.addEventListener("blur", finish);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      finish();
+      dom.removeEventListener("pointerdown", down, true);
+      dom.removeEventListener("pointermove", move, true);
+      dom.removeEventListener("pointerup", up, true);
+      dom.removeEventListener("pointercancel", up, true);
+      dom.removeEventListener("lostpointercapture", up, true);
+      window.removeEventListener("blur", finish);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [camera, gl, model, runtime, size]);
+  const projected = useMemo(() => new THREE.Vector3(), []);
+  useFrame((_, delta) => {
+    runtime.step(Math.min(delta, 0.05));
+    const snapshot = runtime.snapshot(),
+      now = performance.now();
+    applyModelSnapshot(model, snapshot, Math.min(delta, 0.05));
+    if (fit.current && controls.current && !drag.current) {
+      const goal = fit.current,
+        alpha = reduced.current ? 1 : 1 - Math.exp(-Math.min(delta, 0.05) * 9);
+      camera.position.lerp(goal.position, alpha);
+      controls.current.target.lerp(goal.target, alpha);
+      if (camera instanceof THREE.OrthographicCamera) {
+        camera.zoom = THREE.MathUtils.lerp(camera.zoom, goal.zoom, alpha);
+        camera.updateProjectionMatrix();
+      }
+      controls.current.update();
+      if (
+        camera.position.distanceToSquared(goal.position) < 0.00001 &&
+        controls.current.target.distanceToSquared(goal.target) < 0.00001
+      )
+        fit.current = null;
+    }
+    latest.current.onFrame(snapshot, now);
+    if (controls.current)
+      cameras.set(scene.id, {
+        position: camera.position.toArray(),
+        target: controls.current.target.toArray(),
+        zoom: "zoom" in camera ? Number(camera.zoom) : 100,
+        width: size.width,
+        height: size.height,
+        bounds,
+      });
+    if (latest.current.annotations) {
+      const items: ProjectedAnnotation[] = [],
+        targets = new Map<string, { x: number; y: number }>();
+      for (const a of latest.current.scene.annotations) {
+        let target: Vector3 | undefined = a.position;
+        if (a.targetId) {
+          target = snapshot.positions[a.targetId];
+          if (!target) {
+            const c = latest.current.scene.connections.find(
+              (c) => c.id === a.targetId,
+            );
+            if (c) {
+              const p = snapshot.positions[c.from],
+                q = snapshot.positions[c.to];
+              if (p && q)
+                target = [
+                  (p[0] + q[0]) / 2,
+                  (p[1] + q[1]) / 2,
+                  (p[2] + q[2]) / 2,
+                ];
+            }
+          }
+        }
+        if (!target) continue;
+        projected.fromArray(target).project(camera);
+        if (projected.z < -1 || projected.z > 1) continue;
+        const targetX = ((projected.x + 1) * size.width) / 2,
+          targetY = ((1 - projected.y) * size.height) / 2;
+        projected
+          .set(
+            target[0] + a.offset[0],
+            target[1] + a.offset[1],
+            target[2] + a.offset[2],
+          )
+          .project(camera);
+        items.push({
+          id: a.id,
+          targetX,
+          targetY,
+          x: ((projected.x + 1) * size.width) / 2,
+          y: ((1 - projected.y) * size.height) / 2,
+          priority: a.priority,
+          height: labelHeights.get(a.id),
+        });
+        targets.set(a.id, { x: targetX, y: targetY });
+        if (a.measurementId) {
+          const m = latest.current.scene.measurements.find(
+              (m) => m.id === a.measurementId,
+            ),
+            node = values.get(a.id);
+          if (node)
+            node.textContent = formatMeasurement(
+              snapshot.measurements[a.measurementId],
+              m?.unit,
+            );
+        }
+      }
+      let minX = Infinity,
+        minY = Infinity,
+        maxX = -Infinity,
+        maxY = -Infinity;
+      for (const o of latest.current.scene.objects) {
+        const p = snapshot.positions[o.id] || o.position,
+          radius = o.kind === "gear" ? o.radius + (2 * o.radius) / o.teeth : 0,
+          half: Vector3 =
+            o.kind === "bob"
+              ? [o.radius, o.radius, o.radius]
+              : o.kind === "gear"
+                ? [radius, radius, o.thickness / 2]
+                : o.kind === "block"
+                  ? [o.size[0] / 2, o.size[1] / 2, o.size[2] / 2]
+                  : [0.325, 0.06, 0.08];
+        // Actual geometry bounds, including depth; center-only avoidance let labels cover teeth.
+        for (const sx of [-1, 1])
+          for (const sy of [-1, 1])
+            for (const sz of [-1, 1]) {
+              projected
+                .set(
+                  p[0] + sx * half[0],
+                  p[1] + sy * half[1],
+                  p[2] + sz * half[2],
+                )
+                .project(camera);
+              const x = ((projected.x + 1) * size.width) / 2,
+                y = ((1 - projected.y) * size.height) / 2;
+              minX = Math.min(minX, x);
+              maxX = Math.max(maxX, x);
+              minY = Math.min(minY, y);
+              maxY = Math.max(maxY, y);
+            }
+      }
+      const placements = layoutAnnotations(
+        items,
+        size.width,
+        size.height,
+        {
+          x: minX - 24,
+          y: minY - 24,
+          w: maxX - minX + 48,
+          h: maxY - minY + 48,
+        },
+        latest.current.reservedRight,
+      );
+      for (const a of latest.current.scene.annotations) {
+        const node = labels.get(a.id),
+          arrow = arrows.get(a.id),
+          rect = placements.get(a.id),
+          target = targets.get(a.id);
+        if (!node || !arrow) continue;
+        const visible = Boolean(rect && target);
+        node.style.opacity = visible ? "1" : "0";
+        node.style.pointerEvents = visible ? "auto" : "none";
+        arrow.style.opacity = visible ? ".58" : "0";
+        if (rect && target) {
+          node.style.transform = `translate(${rect.x}px,${rect.y}px)`;
+          node.style.width = rect.w + "px";
+          arrow.setAttribute(
+            "d",
+            annotationCurve(
+              rect,
+              target.x,
+              target.y,
+              reduced.current ? 0 : Math.sin(now / 1100) * 1.2,
+            ),
+          );
+        }
+      }
+    }
+  });
+  const zoom = fitZoom(bounds, size.width, size.height),
+    distance = cameraDistance(bounds);
+  return (
+    <>
+      <color attach="background" args={["#101010"]} />
+      <ambientLight intensity={0.5} />
+      <hemisphereLight args={["#dde2eb", "#151517", 1.2]} />
+      <directionalLight
+        position={[bounds.center[0] - 3, bounds.max[1] + 5, 5]}
+        intensity={5.2}
+        color="#ffffff"
+        castShadow
+        shadow-mapSize={[1024, 1024]}
+        shadow-camera-left={-bounds.radius * 2}
+        shadow-camera-right={bounds.radius * 2}
+        shadow-camera-top={bounds.radius * 2}
+        shadow-camera-bottom={-bounds.radius * 2}
+        shadow-bias={-0.0002}
+      />
+      <directionalLight
+        position={[bounds.center[0] + 4, bounds.center[1] + 1, 3]}
+        intensity={2.2}
+        color="#d5dce6"
+      />
+      <directionalLight
+        position={[bounds.center[0] + 1, bounds.max[1] + 2, -4]}
+        intensity={6}
+        color="#f5f7ff"
+      />
+      <WorkshopGrid
+        center={bounds.center}
+        radius={bounds.radius}
+        bottom={bounds.min[1]}
+      />
+      <primitive object={model.root} />
+      <OrbitControls
+        ref={controls}
+        makeDefault
+        enableDamping
+        dampingFactor={0.14}
+        rotateSpeed={0.65}
+        zoomSpeed={0.65}
+        panSpeed={0.7}
+        enablePan
+        minPolarAngle={Math.PI * 0.16}
+        maxPolarAngle={Math.PI * 0.84}
+        minZoom={zoom * 0.28}
+        maxZoom={zoom * 6}
+        minDistance={distance * 0.3}
+        maxDistance={distance * 5}
+        mouseButtons={{
+          LEFT: THREE.MOUSE.ROTATE,
+          MIDDLE: THREE.MOUSE.DOLLY,
+          RIGHT: THREE.MOUSE.PAN,
+        }}
+        touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
+        onStart={() => {
+          fit.current = null;
+        }}
+        onEnd={() => {
+          if (controls.current) settleCameraControls(controls.current);
+        }}
+      />
+    </>
+  );
+}
+function WorkshopGrid({
+  center,
+  radius,
+  bottom,
+}: {
+  center: Vector3;
+  radius: number;
+  bottom: number;
+}) {
+  const floor = bottom - Math.max(0.3, radius * 0.18),
+    extent = Math.max(8, radius * 9),
+    tile = Math.max(0.16, radius / 8),
+    wallZ = center[2] - Math.max(1.8, radius * 1.6);
+  const geometry = useMemo(() => {
+    const positions: number[] = [];
+    for (
+      let n = -Math.ceil(extent / tile);
+      n <= Math.ceil(extent / tile);
+      n++
+    ) {
+      const v = n * tile;
+      positions.push(v, 0, -extent, v, 0, extent, -extent, 0, v, extent, 0, v);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    return g;
+  }, [extent, tile]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <group name="visual-workshop-no-collisions">
+      <group position={[center[0], floor, center[2]]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[extent * 2, extent * 2]} />
+          <meshBasicMaterial color="#111111" toneMapped={false} />
+        </mesh>
+        <lineSegments geometry={geometry} position={[0, 0.002, 0]}>
+          <lineBasicMaterial
+            color="#e2e5eb"
+            transparent
+            opacity={0.085}
+            depthWrite={false}
+          />
+        </lineSegments>
+      </group>
+      <group
+        position={[center[0], center[1], wallZ]}
+        rotation={[Math.PI / 2, 0, 0]}
+      >
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[extent * 2, extent * 2]} />
+          <meshBasicMaterial color="#101010" toneMapped={false} />
+        </mesh>
+        <lineSegments geometry={geometry} position={[0, 0.003, 0]}>
+          <lineBasicMaterial
+            color="#f0f0f2"
+            transparent
+            opacity={0.038}
+            depthWrite={false}
+          />
+        </lineSegments>
+      </group>
+    </group>
+  );
+}

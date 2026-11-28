@@ -57,14 +57,14 @@ export function createDiagramSynchronizer(
   editor: Editor,
   initial: DiagramSelection,
   onChange: (selection: DiagramSelection) => void,
-  { debounceMs = 550, onInvalidate }: { debounceMs?: number; onInvalidate?: () => void } = {},
+  { debounceMs = 550, onInvalidate, originalSourceIds, referenceBounds: restoredBounds }: { debounceMs?: number; onInvalidate?: () => void; originalSourceIds?: string[]; referenceBounds?: Bounds } = {},
 ): { dispose(): void; updateSelection(selection: DiagramSelection): void } {
   let pageId = editor.getCurrentPageId()
   let selection = initial
   let selectedIds = new Set(initial.shapeIds)
-  let originalIds = selectedIds
-  let referenceBounds = initial.bounds
-  let expansion = Math.max(96, Math.max(initial.bounds.w, initial.bounds.h) * 1.25)
+  let originalIds = originalSourceIds ? new Set(originalSourceIds) : selectedIds
+  let referenceBounds = restoredBounds || initial.bounds
+  let expansion = Math.max(96, Math.max(referenceBounds.w, referenceBounds.h) * 1.25)
   const addedIds = new Set<TLShapeId>()
   let selectedChanged = false
   let timer: ReturnType<typeof setTimeout> | undefined

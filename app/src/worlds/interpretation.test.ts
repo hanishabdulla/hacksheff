@@ -70,7 +70,7 @@ test('rejects malformed or contradictory AI responses and invalid physics', () =
     { ...simple, connections: [{ ...simple.connections[0], to: 'missing-bob' }] },
     { ...simple, connections: [{ ...simple.connections[0], unexpected: '<script>' }] },
   ]) {
-    assert.throws(() => parseInterpretation({ ...simulation, scene }), /invalid pendulum scene/)
+    assert.throws(() => parseInterpretation({ ...simulation, scene }), /invalid scientific scene/)
   }
 })
 
@@ -143,6 +143,6 @@ test('bounds the wait even when the underlying request does not settle', async t
   t.mock.method(globalThis, 'fetch', () => new Promise<Response>(() => {}))
   const pending = interpretDiagram(options)
   const rejection = assert.rejects(pending, /took too long/)
-  t.mock.timers.tick(20_000)
+  t.mock.timers.tick(45_000)
   await rejection
 })

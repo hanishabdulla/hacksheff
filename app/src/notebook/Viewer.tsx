@@ -2,29 +2,32 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ExternalLink, LoaderCircle, X } from 'lucide-react'
 import { useValue, type Editor } from 'tldraw'
 import type { AttachmentShape, AttachmentOpenDetail } from './AttachmentShape'
-import type { WorldScene } from '../worlds/contracts'
-import { validateScene } from '../worlds/validation'
+import type { ScientificScene } from '../simulation/contracts'
+import { normalizeScene } from '../simulation/validation'
+import { updateAttachmentScene } from './attachments'
+import { recordAttachmentParameterOverride } from '../simulation/associations'
 const WorldPanel = lazy(() =>
-  import('../worlds/WorldPanel').then((m) => ({ default: m.WorldPanel }))
+  import('../worlds/WorldPanel').then((m) => ({ default: m.WorldPanel })),
 )
 const PEARCE_URL = 'https://pearce.cydev.cfd'
 export function Viewer({
   editor,
   detail,
   onClose,
-  onSceneChange,
+  onAnnotationSpeak,
   onSnapshot,
 }: {
   editor: Editor
   detail: AttachmentOpenDetail
   onClose: () => void
-  onSceneChange: (scene: WorldScene) => void
+  onAnnotationSpeak?: (text: string) => void
   onSnapshot: (snapshot: any) => void
 }) {
-  const shape = useValue('expanded attachment', () => editor.getShape<AttachmentShape>(detail.id), [
-    editor,
-    detail.id,
-  ])
+  const shape = useValue(
+    'expanded attachment',
+    () => editor.getShape<AttachmentShape>(detail.id),
+    [editor, detail.id],
+  )
   const [closing, setClosing] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const oldFocus = useRef(document.activeElement as HTMLElement | null)
@@ -36,7 +39,9 @@ export function Viewer({
     const bounds = editor.getShapePageBounds(detail.id)
     const start = bounds ? editor.pageToScreen(bounds) : detail.bounds
     const r = panel.current?.getBoundingClientRect()
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const reduced = window.matchMedia(
+      '(prefers-reduced-motion: reduce)',
+    ).matches
     if (r && !reduced)
       panel.current?.animate(
         [
@@ -46,7 +51,7 @@ export function Viewer({
             opacity: 0,
           },
         ],
-        { duration: 280, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }
+        { duration: 280, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' },
       )
     setTimeout(() => closeRef.current(), reduced ? 0 : 280)
   }
@@ -63,16 +68,17 @@ export function Viewer({
           },
           { transform: 'none', opacity: 1 },
         ],
-        { duration: 400, easing: 'cubic-bezier(.22,1,.36,1)' }
+        { duration: 400, easing: 'cubic-bezier(.22,1,.36,1)' },
       )
     return () => oldFocus.current?.focus({ preventScroll: true })
   }, [])
   useEffect(() => {
     if (!shape) onClose()
   }, [shape, onClose])
-  let scene: WorldScene | null = null
+  let scene: ScientificScene | null = null
   try {
-    if (shape?.props.scene) scene = validateScene(JSON.parse(shape.props.scene))
+    if (shape?.props.scene)
+      scene = normalizeScene(JSON.parse(shape.props.scene))
   } catch {
     /* Corrupt saved model is recoverable without breaking the notebook. */
   }
@@ -97,7 +103,7 @@ export function Viewer({
           }
           if (e.key === 'Tab') {
             const nodes = panel.current?.querySelectorAll<HTMLElement>(
-              'button:not([disabled]),a,input,iframe,[tabindex="0"]'
+              'button:not([disabled]),a,input,select,iframe,[tabindex="0"]',
             )
             if (!nodes?.length) return
             const first = nodes[0],
@@ -125,31 +131,54 @@ export function Viewer({
               scene={scene}
               onClose={close}
               onSceneChange={(value) => {
-                editor.run(
-                  () =>
-                    editor.updateShape({
-                      id: detail.id,
-                      type: 'attachment',
-                      props: { scene: JSON.stringify(value) },
-                    }),
-                  { ignoreShapeLock: true }
+                // Parameter edits target this attachment, independently of the last Explore selection.
+                let before: ScientificScene | null = null
+                try {
+                  const saved = editor.getShape<AttachmentShape>(detail.id)
+                  if (saved?.props.scene)
+                    before = normalizeScene(JSON.parse(saved.props.scene))
+                } catch {
+                  /* Invalid cache can be recovered by a valid edit. */
+                }
+                for (const parameter of value.parameters) {
+                  const previous = before?.parameters.find(
+                    (p) => p.id === parameter.id,
+                  )
+                  if (previous && previous.value !== parameter.value)
+                    recordAttachmentParameterOverride(
+                      editor,
+                      detail.id,
+                      parameter.id,
+                      parameter.value,
+                    )
+                }
+                void updateAttachmentScene(editor, detail.id, value).catch(
+                  () => {},
                 )
-                onSceneChange(value)
               }}
+              onAnnotationSpeak={onAnnotationSpeak}
               onSnapshot={onSnapshot}
             />
           </Suspense>
         ) : (
-          <PearceViewer title={shape?.props.title || 'Inspect in 3D'} close={close} />
+          <PearceViewer
+            title={shape?.props.title || 'Inspect in 3D'}
+            close={close}
+          />
         )}
       </div>
     </div>
   )
 }
 function PearceViewer({ title, close }: { title: string; close: () => void }) {
-  const [status, setStatus] = useState<'loading' | 'loaded' | 'unavailable'>('loading')
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'unavailable'>(
+    'loading',
+  )
   useEffect(() => {
-    const timeout = setTimeout(() => setStatus((s) => (s === 'loading' ? 'unavailable' : s)), 12000)
+    const timeout = setTimeout(
+      () => setStatus((s) => (s === 'loading' ? 'unavailable' : s)),
+      12000,
+    )
     return () => clearTimeout(timeout)
   }, [])
   return (
@@ -164,7 +193,8 @@ function PearceViewer({ title, close }: { title: string; close: () => void }) {
         </button>
       </header>
       <div className="integration-note">
-        Pearce inspection workspace · selected model transfer is awaiting integration.
+        Pearce inspection workspace · selected model transfer is awaiting
+        integration.
       </div>
       {status !== 'loaded' && (
         <div className="pearce-status" role="status">

@@ -29,7 +29,9 @@ import { AudioEngine } from './ai/audioEngine'
 import { useWorlds } from './worlds/useWorlds'
 import { ExploreOverlay } from './worlds/ExploreOverlay'
 import { type AttachmentOpenDetail } from './notebook/AttachmentShape'
-import { addAttachment } from './notebook/attachments'
+import { addAttachment, updateAttachmentScene } from './notebook/attachments'
+import { useAttachmentSync } from './simulation/useAttachmentSync'
+import { interpretDiagram } from './worlds/interpretation'
 import { NotebookViewport } from './notebook/NotebookViewport'
 import { usePagePreviews } from './notebook/usePagePreviews'
 import { Toolbar, type NotebookTool } from './notebook/Toolbar'
@@ -38,7 +40,8 @@ import { createSampleNotebook, fitPage } from './notebook/sample'
 import { TutorVoice, SilenceDetector } from './notebook/voice'
 import { Viewer } from './notebook/Viewer'
 import { Upload, readImage, type UploadedImage } from './notebook/Upload'
-import type { DiagramSelection, WorldScene } from './worlds/contracts'
+import type { DiagramSelection } from './worlds/contracts'
+import type { ScientificScene } from './simulation/contracts'
 import './notebook/notebook.css'
 
 const KEY = 'chalk_gemini_api_key'
@@ -53,27 +56,34 @@ export default function App() {
   const [search, setSearch] = useState(false)
   const [query, setQuery] = useState('')
   const [apiKey, setApiKey] = useState(
-    () => import.meta.env.VITE_GEMINI_API_KEY || localStorage.getItem(KEY) || ''
+    () =>
+      import.meta.env.VITE_GEMINI_API_KEY || localStorage.getItem(KEY) || '',
   )
   const [silenceMs, setSilenceMs] = useState(
-    () => Number(localStorage.getItem('chalk-silence-ms')) || 1800
+    () => Number(localStorage.getItem('chalk-silence-ms')) || 1800,
   )
   const [threshold, setThreshold] = useState(
-    () => Number(localStorage.getItem('chalk-voice-threshold')) || 0.015
+    () => Number(localStorage.getItem('chalk-voice-threshold')) || 0.015,
   )
   const [tutorStyle, setTutorStyle] = useState<'explain' | 'tutor'>('explain')
   const [notice, setNotice] = useState('')
   const [welcome, setWelcome] = useState(false)
   const [expanded, setExpanded] = useState<AttachmentOpenDetail | null>(null)
   const [image, setImage] = useState<UploadedImage | null>(null)
-  const [caption, setCaption] = useState<{ text: string; state: VoiceState; error?: string }>({
+  const [caption, setCaption] = useState<{
+    text: string
+    state: VoiceState
+    error?: string
+  }>({
     text: '',
     state: 'idle',
   })
   const [muted, setMuted] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const voice = useRef<TutorVoice | null>(null)
-  voice.current ??= new TutorVoice((text, state, error) => setCaption({ text, state, error }))
+  voice.current ??= new TutorVoice((text, state, error) =>
+    setCaption({ text, state, error }),
+  )
   const audio = useRef<AudioEngine | null>(null)
   const getAudio = useCallback(() => {
     audio.current ??= new AudioEngine()
@@ -83,28 +93,38 @@ export default function App() {
   const queue = useRef(Promise.resolve())
   const previewRevision = useRef(0)
   const attach = useCallback(
-    (scene: WorldScene | null, selection: DiagramSelection | null) => {
+    (scene: ScientificScene | null, selection: DiagramSelection | null) => {
       const version = generation.current,
         revision = ++previewRevision.current
       if (!editor) return
       queue.current = queue.current
         .catch(() => {})
         .then(async () => {
-          if (version !== generation.current || revision !== previewRevision.current) return
+          if (
+            version !== generation.current ||
+            revision !== previewRevision.current
+          )
+            return
           try {
             await addAttachment(
               editor,
               selection,
               scene,
               undefined,
-              () => version === generation.current && revision === previewRevision.current
+              () =>
+                version === generation.current &&
+                revision === previewRevision.current,
             )
           } catch (e) {
-            setNotice(e instanceof Error ? e.message : 'Could not place the attachment.')
+            setNotice(
+              e instanceof Error
+                ? e.message
+                : 'Could not place the attachment.',
+            )
           }
         })
     },
-    [editor]
+    [editor],
   )
   const worlds = useWorlds({
     editor,
@@ -121,6 +141,20 @@ export default function App() {
       voice.current?.dismiss()
     },
   })
+  useAttachmentSync({
+    editor,
+    apiKey,
+    model: 'gemini-flash-latest',
+    tutorStyle,
+    interpret: (request) => interpretDiagram(request),
+    applyScene: (request) =>
+      updateAttachmentScene(editor!, request.attachmentId, request.scene, {
+        selection: request.selection,
+        sourceScene: request.sourceScene,
+        expectedPageId: request.pageId,
+        isCurrent: request.isCurrent,
+      }),
+  })
   const worldsRef = useRef(worlds)
   worldsRef.current = worlds
   const mount = useCallback((ed: Editor) => {
@@ -128,7 +162,8 @@ export default function App() {
     ed.setCurrentTool('draw')
     ed.setStyleForNextShapes(DefaultColorStyle, 'black')
     // A separate sample is opt-in. Existing chalk-tutor-v1 contents remain untouched.
-    if (ed.getPages().length === 1 && ed.getCurrentPageShapes().length === 0) setWelcome(true)
+    if (ed.getPages().length === 1 && ed.getCurrentPageShapes().length === 0)
+      setWelcome(true)
     requestAnimationFrame(() => fitPage(ed))
     const pencil = (e: PointerEvent) => {
       if (e.pointerType === 'pen' && !ed.getInstanceState().isPenMode)
@@ -162,7 +197,7 @@ export default function App() {
         }
       },
       threshold,
-      silenceMs
+      silenceMs,
     )
     engine.onMicRms = (level) => detector.sample(level)
     const timer = setInterval(() => detector.sample(0), 150)
@@ -228,7 +263,7 @@ export default function App() {
     setLibrary(false)
   }
   return (
-    <main className="notebook-app">
+    <main className={`notebook-app${expanded ? ' has-expanded-viewer' : ''}`}>
       <nav className="notebook-nav" aria-label="Notebook navigation">
         <div className="nav-start">
           <button
@@ -267,10 +302,18 @@ export default function App() {
           <button aria-label="Add page" title="Add page" onClick={addPage}>
             <FilePlus2 size={20} />
           </button>
-          <button aria-label="Fit page" title="Fit page" onClick={() => editor && fitPage(editor)}>
+          <button
+            aria-label="Fit page"
+            title="Fit page"
+            onClick={() => editor && fitPage(editor)}
+          >
             <Expand size={18} />
           </button>
-          <button aria-label="Settings" title="Settings" onClick={() => setSettings(true)}>
+          <button
+            aria-label="Settings"
+            title="Settings"
+            onClick={() => setSettings(true)}
+          >
             <Settings size={20} />
           </button>
         </div>
@@ -404,10 +447,16 @@ export default function App() {
             >
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
-            <button aria-label="Replay answer" onClick={() => voice.current?.replay()}>
+            <button
+              aria-label="Replay answer"
+              onClick={() => voice.current?.replay()}
+            >
               <RotateCcw size={15} />
             </button>
-            <button aria-label="Dismiss subtitles" onClick={() => voice.current?.dismiss()}>
+            <button
+              aria-label="Dismiss subtitles"
+              onClick={() => voice.current?.dismiss()}
+            >
               <X size={16} />
             </button>
           </div>
@@ -423,7 +472,10 @@ export default function App() {
           >
             <header>
               <h2>Notebook settings</h2>
-              <button aria-label="Close settings" onClick={() => setSettings(false)}>
+              <button
+                aria-label="Close settings"
+                onClick={() => setSettings(false)}
+              >
                 <X size={20} />
               </button>
             </header>
@@ -441,12 +493,12 @@ export default function App() {
               />
             </label>
             <p className="field-note">
-              Stored on this device. Gemini reads only the notes you select. A restricted personal
-              key is recommended for this hackathon build.
+              Stored on this device. Gemini reads only the notes you select. A
+              restricted personal key is recommended for this hackathon build.
             </p>
             <p className="field-note">
-              Tap the microphone beside your selection when you want to speak. Selecting notes never
-              starts recording.
+              Tap the microphone beside your selection when you want to speak.
+              Selecting notes never starts recording.
             </p>
             <label>
               Pause before sending
@@ -480,15 +532,18 @@ export default function App() {
               Tutor style
               <select
                 value={tutorStyle}
-                onChange={(e) => setTutorStyle(e.target.value as typeof tutorStyle)}
+                onChange={(e) =>
+                  setTutorStyle(e.target.value as typeof tutorStyle)
+                }
               >
                 <option value="explain">Explain clearly</option>
                 <option value="tutor">Guide me with hints</option>
               </select>
             </label>
             <p className="field-note">
-              Voice by ElevenLabs. Configure the voice on the server. Recordings end after 30
-              seconds, or 10 seconds without speech. iPad microphone access requires HTTPS.
+              Voice by ElevenLabs. Configure the voice on the server. Recordings
+              end after 30 seconds, or 10 seconds without speech. iPad
+              microphone access requires HTTPS.
             </p>
             <button
               className="primary-button"
@@ -514,7 +569,9 @@ export default function App() {
           try {
             setImage(await readImage(f))
           } catch (err) {
-            setNotice(err instanceof Error ? err.message : 'Could not read image.')
+            setNotice(
+              err instanceof Error ? err.message : 'Could not read image.',
+            )
           }
         }}
       />
@@ -531,14 +588,23 @@ export default function App() {
           editor={editor}
           detail={expanded}
           onClose={() => setExpanded(null)}
-          onSceneChange={worlds.updateScene}
+          onAnnotationSpeak={(text) => {
+            voice.current?.unlock()
+            void voice.current?.speak(text)
+          }}
           onSnapshot={worlds.onSnapshot}
         />
       )}
     </main>
   )
 }
-function PageFooter({ editor, onSwitch }: { editor: Editor; onSwitch: (id: TLPageId) => void }) {
+function PageFooter({
+  editor,
+  onSwitch,
+}: {
+  editor: Editor
+  onSwitch: (id: TLPageId) => void
+}) {
   const state = useValue(
     'page footer',
     () => ({
@@ -546,7 +612,7 @@ function PageFooter({ editor, onSwitch }: { editor: Editor; onSwitch: (id: TLPag
       current: editor.getCurrentPageId(),
       zoom: editor.getZoomLevel(),
     }),
-    [editor]
+    [editor],
   )
   const i = state.pages.findIndex((p) => p.id === state.current)
   return (
@@ -563,7 +629,8 @@ function PageFooter({ editor, onSwitch }: { editor: Editor; onSwitch: (id: TLPag
           <ChevronLeft size={16} />
         </button>
         <span>
-          {i + 1} <span className="page-count-divider">/</span> {state.pages.length}
+          {i + 1} <span className="page-count-divider">/</span>{' '}
+          {state.pages.length}
         </span>
         <button
           aria-label="Next page"
@@ -573,7 +640,11 @@ function PageFooter({ editor, onSwitch }: { editor: Editor; onSwitch: (id: TLPag
           <ChevronRight size={16} />
         </button>
       </div>
-      <button className="zoom-button" onClick={() => fitPage(editor)} aria-label="Reset page zoom">
+      <button
+        className="zoom-button"
+        onClick={() => fitPage(editor)}
+        aria-label="Reset page zoom"
+      >
         {Math.round(state.zoom * 100)}%
       </button>
     </footer>
@@ -605,12 +676,12 @@ function SearchPanel({
                   s.type === 'text' &&
                   renderPlaintextFromRichText(editor, s.props.richText)
                     .toLowerCase()
-                    .includes(query.toLowerCase())
+                    .includes(query.toLowerCase()),
               )
-              .map((s) => ({ page, shape: s! }))
+              .map((s) => ({ page, shape: s! })),
           )
         : [],
-    [editor, query]
+    [editor, query],
   )
   return (
     <section className="search-popover" aria-label="Search notes">
