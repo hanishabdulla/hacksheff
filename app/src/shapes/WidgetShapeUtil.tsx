@@ -1,3 +1,4 @@
+import { injectWidgetSecurityAndBridge } from './widgetSecurity'
 import {
   BaseBoxShapeUtil,
   HTMLContainer,
@@ -23,28 +24,19 @@ declare module 'tldraw' {
 
 export type WidgetShape = TLShape<'widget'>
 
-function injectErrorBridge(shapeId: string, html: string): string {
-  const bridge = `<script>
-window.onerror = function(msg, src, line) {
-  try {
-    parent.postMessage({ type: 'chalk-widget-error', shapeId: ${JSON.stringify(shapeId)}, error: String(msg) + ' (line ' + line + ')' }, '*');
-  } catch (e) {}
-};
-window.addEventListener('unhandledrejection', function(ev) {
-  try {
-    parent.postMessage({ type: 'chalk-widget-error', shapeId: ${JSON.stringify(shapeId)}, error: String(ev.reason) }, '*');
-  } catch (e) {}
-});
-</script>`
+export { injectErrorBridge, injectWidgetSecurityAndBridge } from './widgetSecurity'
 
-  if (!html) return ''
-  if (html.includes('<head>')) {
-    return html.replace('<head>', `<head>${bridge}`)
-  }
-  if (html.includes('<html>')) {
-    return html.replace('<html>', `<html><head>${bridge}</head>`)
-  }
-  return `<!doctype html><html><head><meta charset="utf-8" /><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;font-family:-apple-system,BlinkMacSystemFont,sans-serif;}</style>${bridge}</head><body>${html}</body></html>`
+/** Chalk notebook palette: warm paper, slate-blue chrome and graphite ink. */
+const UI = {
+  paper: '#fffefa',
+  toolbar: '#f4f5f7',
+  slate: '#465675',
+  ink: '#30343b',
+  accent: '#8799b5',
+  line: '#d6dae0',
+  ready: '#5c8a6b',
+  error: '#b5483b',
+  loading: '#c08a2e',
 }
 
 export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
@@ -78,40 +70,49 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
   component(shape: WidgetShape) {
     const { w, h, title, html, imageUrl, status, errorText } = shape.props
     const isDiagram = Boolean(imageUrl)
-    const srcDoc = status === 'ready' && html && !isDiagram ? injectErrorBridge(shape.id, html) : ''
+    const isLocal = (shape.meta as Record<string, unknown>)?.source === 'local'
+    const srcDoc =
+      status === 'ready' && html && !isDiagram ? injectWidgetSecurityAndBridge(shape.id, html) : ''
+    const badge = isDiagram
+      ? 'Diagram · draw on top'
+      : isLocal
+        ? 'Verified · offline'
+        : status === 'loading'
+          ? 'Building…'
+          : 'Live · touch'
 
     return (
       <HTMLContainer
         id={shape.id}
+        className="chalk-widget"
         style={{
           width: w,
           height: h,
           // Diagrams let Apple Pencil draw straight on top when using pen tool; widgets capture touch for sliders/buttons
           pointerEvents: isDiagram ? 'none' : 'all',
-          borderRadius: 18,
+          borderRadius: 14,
           overflow: 'hidden',
-          background: 'rgba(255, 255, 255, 0.98)',
-          border: '1.5px solid rgba(124, 58, 237, 0.28)',
-          boxShadow: '0 14px 36px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(124, 58, 237, 0.08)',
+          background: UI.paper,
+          border: `1px solid ${UI.line}`,
+          boxShadow: '0 2px 4px rgba(48, 52, 59, 0.05), 0 10px 26px rgba(48, 52, 59, 0.12)',
           display: 'flex',
           flexDirection: 'column',
+          color: UI.ink,
         }}
       >
         {/* Drag handle header */}
         <div
+          className="chalk-widget-header"
           style={{
             height: 36,
             minHeight: 36,
-            padding: '0 10px 0 12px',
+            padding: '0 8px 0 12px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: isDiagram
-              ? 'linear-gradient(90deg, rgba(124,58,237,0.10), rgba(59,130,246,0.08))'
-              : 'linear-gradient(90deg, #1e1b4b, #0f172a)',
-            borderBottom: isDiagram
-              ? '1px solid rgba(124, 58, 237, 0.14)'
-              : '1px solid rgba(139, 92, 246, 0.28)',
+            background: UI.toolbar,
+            borderBottom: `1px solid ${UI.line}`,
+            borderTop: `3px solid ${UI.slate}`,
             cursor: 'grab',
             userSelect: 'none',
             WebkitUserSelect: 'none',
@@ -120,12 +121,13 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden' }}>
             <span
+              aria-hidden
               style={{
-                width: 8,
-                height: 8,
+                width: 7,
+                height: 7,
                 borderRadius: '50%',
-                background: status === 'ready' ? '#22c55e' : status === 'error' ? '#ef4444' : '#f59e0b',
-                boxShadow: status === 'loading' ? '0 0 8px #f59e0b' : '0 0 6px rgba(34,197,94,0.6)',
+                background:
+                  status === 'ready' ? UI.ready : status === 'error' ? UI.error : UI.loading,
                 flexShrink: 0,
               }}
             />
@@ -133,7 +135,7 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
               style={{
                 fontSize: 12.5,
                 fontWeight: 600,
-                color: isDiagram ? '#1e1b4b' : '#f8fafc',
+                color: UI.ink,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -152,25 +154,28 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
               style={{
                 fontSize: 10,
                 fontWeight: 600,
-                color: isDiagram ? '#6d28d9' : '#a78bfa',
+                color: UI.slate,
                 textTransform: 'uppercase',
                 letterSpacing: '0.06em',
-                opacity: 0.9,
+                padding: '3px 7px',
+                borderRadius: 999,
+                background: 'rgba(70, 86, 117, 0.08)',
               }}
             >
-              {isDiagram ? 'AI Diagram · Draw on top' : 'Live Sim · Touch'}
+              {badge}
             </span>
             <button
               title="Close visual"
+              aria-label="Close visual"
               onClick={() => this.editor.deleteShape(shape.id)}
               style={{
-                width: 22,
-                height: 22,
+                width: 24,
+                height: 24,
                 borderRadius: '50%',
-                border: 'none',
-                background: isDiagram ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.12)',
-                color: isDiagram ? '#475569' : '#cbd5e1',
-                fontSize: 13,
+                border: `1px solid ${UI.line}`,
+                background: UI.paper,
+                color: UI.ink,
+                fontSize: 14,
                 lineHeight: 1,
                 cursor: 'pointer',
                 display: 'flex',
@@ -185,12 +190,13 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
 
         {/* Body */}
         <div
+          className="chalk-widget-body"
           style={{
             flex: 1,
             position: 'relative',
             width: '100%',
             height: 'calc(100% - 36px)',
-            background: isDiagram ? '#ffffff' : '#0b1120',
+            background: UI.paper,
           }}
           onPointerDown={isDiagram ? undefined : stopEventPropagation}
           onTouchStart={isDiagram ? undefined : stopEventPropagation}
@@ -206,20 +212,19 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 12,
-                color: '#e2e8f0',
-                background:
-                  'linear-gradient(110deg, #0f172a 8%, #1e1b4b 20%, #0f172a 36%)',
+                color: UI.slate,
+                background: `linear-gradient(110deg, ${UI.paper} 8%, ${UI.toolbar} 20%, ${UI.paper} 36%)`,
                 backgroundSize: '200% 100%',
                 animation: 'chalk-shimmer 1.4s linear infinite',
               }}
             >
               <div
                 style={{
-                  width: 32,
-                  height: 32,
+                  width: 28,
+                  height: 28,
                   borderRadius: '50%',
-                  border: '3px solid rgba(167, 139, 250, 0.25)',
-                  borderTopColor: '#38bdf8',
+                  border: `3px solid rgba(70, 86, 117, 0.18)`,
+                  borderTopColor: UI.slate,
                   animation: 'chalk-spin 0.8s linear infinite',
                 }}
               />
@@ -229,6 +234,7 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
 
           {status === 'error' && (
             <div
+              role="alert"
               style={{
                 width: '100%',
                 height: '100%',
@@ -238,13 +244,13 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
                 alignItems: 'center',
                 justifyContent: 'center',
                 textAlign: 'center',
-                color: '#991b1b',
+                color: UI.error,
                 fontSize: 12,
                 gap: 6,
               }}
             >
               <strong>Visual failed to render</strong>
-              <span style={{ opacity: 0.75 }}>{errorText || 'Unknown error'}</span>
+              <span style={{ color: UI.ink, opacity: 0.75 }}>{errorText || 'Unknown error'}</span>
             </div>
           )}
 
@@ -270,13 +276,15 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
             <iframe
               title={title}
               sandbox="allow-scripts"
+              referrerPolicy="no-referrer"
+              data-chalk-widget={shape.id}
               srcDoc={srcDoc}
               style={{
                 width: '100%',
                 height: '100%',
                 border: 0,
                 display: 'block',
-                background: 'transparent',
+                background: UI.paper,
               }}
             />
           )}
@@ -287,7 +295,7 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
 
   override getIndicatorPath(shape: WidgetShape): Path2D {
     const path = new Path2D()
-    path.roundRect(0, 0, shape.props.w, shape.props.h, 18)
+    path.roundRect(0, 0, shape.props.w, shape.props.h, 14)
     return path
   }
 }

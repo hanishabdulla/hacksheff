@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { GoogleGenAI } from '@google/genai'
 import type { Editor } from 'tldraw'
+import {
+  annotateLocalMistake,
+  annotateSelection,
+  selectionText,
+  spawnWidgetBesideSelection,
+} from '../ai/canvasActions'
+import { isVisualRequest, matchLocalSimulation, mentionsPendulum } from '../notebook/localSimulations'
 import type { AudioEngine } from '../ai/audioEngine'
 import type { ChalkSession, TutorStyle } from '../ai/geminiSession'
 import type { DiagramSelection } from './contracts'
@@ -27,6 +35,34 @@ interface Options {
   onInspect?: (selection: DiagramSelection) => void
   onInterrupt?: () => void
 }
+/**
+ * No API key or offline: spawn a verified local widget for visual requests, or circle a wrong
+ * derivative in typed working. Returns the tutor message, or null to fall through to guidance.
+ */
+function runOffline(
+  editor: Editor,
+  prompt: string,
+  selection: DiagramSelection,
+  tutorStyle: TutorStyle,
+  model: string
+): string | null {
+  if (isVisualRequest(prompt)) {
+    const local = matchLocalSimulation(prompt, selectionText(editor, selection.shapeIds))
+    if (!local) return null
+    spawnWidgetBesideSelection(editor, {
+      ai: null,
+      model,
+      selection,
+      title: local.title,
+      spec: local.summary,
+      local,
+    })
+    return `Opened a verified offline ${local.title.toLowerCase()} beside your notes. ${local.summary}`
+  }
+  if (/3D inspection|Pearce/i.test(prompt)) return null
+  return annotateLocalMistake(editor, selection.shapeIds, tutorStyle)
+}
+
 /** Explicit Explore turns. Persistent attachment synchronization has a separate per-link owner. */
 export function useWorlds(options: Options) {
   const [selection, setSelection] = useState<DiagramSelection | null>(null)
@@ -82,12 +118,23 @@ export function useWorlds(options: Options) {
         current = opts.current
       if (!selection || !current.editor) return
       if (!selection.shapeIds.length) {
+        gate.current.cancel()
+        setBusy(false)
+        setSyncState('Clarification needed')
         setMessage(
           'The selected content was removed. Select a complete diagram again.',
         )
         return
       }
       if (!current.apiKey.trim()) {
+        setBusy(false)
+        // Offline Ink-to-Interaction: verified local widgets and deterministic mistake marks.
+        const offline = runOffline(current.editor, prompt, selection, current.tutorStyle, current.model)
+        if (offline) {
+          setSyncState('Synced')
+          setMessage(offline)
+          return
+        }
         setMessage('Add your Gemini key in Settings to ask about these notes.')
         return
       }
@@ -161,6 +208,68 @@ export function useWorlds(options: Options) {
         if (visible.current) setSelection(captured)
         setMessage(result.message)
         current.onMessage(result.message)
+        if (result.intent === 'annotate' || result.intent === 'advise') {
+          setSyncState('Marking your notes')
+          try {
+            const marked = await annotateSelection({
+              editor: current.editor,
+              ai: new GoogleGenAI({ apiKey: current.apiKey, httpOptions: { apiVersion: 'v1beta' } }),
+              model: current.model,
+              selection: captured,
+              prompt,
+              message: result.message,
+              intent: result.intent,
+              signal: request.signal,
+            })
+            if (marked === 0) {
+              annotateLocalMistake(current.editor, captured.shapeIds, current.tutorStyle)
+            }
+          } catch (error) {
+            if (request.signal.aborted || !gate.current.isCurrent(request.revision)) throw error
+            // Marks are a bonus on top of the spoken reply; use the deterministic checker instead.
+            annotateLocalMistake(current.editor, captured.shapeIds, current.tutorStyle)
+          }
+          if (!gate.current.isCurrent(request.revision)) return
+        }
+        const notesText = selectionText(current.editor, captured.shapeIds)
+        // The student's own words name the widget; Gemini's reply (needed for handwritten ink,
+        // which has no text) only picks a fallback when it clearly names the topic.
+        const ownLocal = matchLocalSimulation(prompt, notesText)
+        const nearestLocal =
+          ownLocal ||
+          matchLocalSimulation(prompt, `${notesText}\n${result.message}`, { minScore: 2 })
+        // An explicit "visualise/simulate" still gets its widget when Gemini chose to explain or
+        // correct the working first; pendulums and linked worlds keep the validated 3D path.
+        const visualAsk =
+          !linked &&
+          isVisualRequest(prompt) &&
+          !mentionsPendulum(`${prompt}\n${notesText}\n${result.message}`)
+        if (
+          result.intent === 'visualize' ||
+          (visualAsk &&
+            (['explain', 'advise', 'annotate'].includes(result.intent) ||
+              (result.intent === 'clarify' && nearestLocal)))
+        ) {
+          const title = ownLocal?.title || 'Interactive explorer'
+          spawnWidgetBesideSelection(current.editor, {
+            ai: new GoogleGenAI({ apiKey: current.apiKey, httpOptions: { apiVersion: 'v1beta' } }),
+            model: current.model,
+            selection: captured,
+            title,
+            spec:
+              `Student request: ${JSON.stringify(prompt)}. Tutor reading of the selected notes: ${JSON.stringify(result.message)}.` +
+              (notesText ? ` Text in the selection: ${JSON.stringify(notesText)}.` : '') +
+              ' Build an interactive simulation of exactly this concept to sit beside the notes.' +
+              (nearestLocal ? ` Closest verified reference: ${nearestLocal.summary}` : ''),
+            local: nearestLocal,
+            signal: request.signal,
+          })
+          if (result.intent === 'clarify') {
+            setMessage(`Building an interactive ${title.toLowerCase()} beside your notes.`)
+          }
+          setSyncState('Synced')
+          return
+        }
         if (result.intent === 'inspect') {
           current.onInspect?.(captured)
           setSyncState('Synced')
@@ -185,14 +294,21 @@ export function useWorlds(options: Options) {
         }
         setSyncState('Synced')
       } catch (error) {
-        if (gate.current.isCurrent(request.revision)) {
-          setSyncState('Clarification needed')
-          setMessage(
-            error instanceof Error
-              ? error.message
-              : 'Could not interpret the drawing. Please try again.',
-          )
+        if (!gate.current.isCurrent(request.revision)) return
+        if (!request.signal.aborted && current.editor.getCurrentPageId() === page) {
+          const offline = runOffline(current.editor, prompt, selection, current.tutorStyle, current.model)
+          if (offline) {
+            setSyncState('Synced')
+            setMessage(offline)
+            return
+          }
         }
+        setSyncState('Clarification needed')
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : 'Could not interpret the drawing. Please try again.',
+        )
       } finally {
         if (gate.current.isCurrent(request.revision)) {
           inFlight.current = false
