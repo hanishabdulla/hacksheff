@@ -93,6 +93,9 @@ export class PearceStageViewer {
   private contextLost = false
   private onContextLostCb: ((lost: boolean) => void) | null = null
   private onPartSelectedCb: ((partId: number | null) => void) | null = null
+  private onInteractionCb: ((reason: string) => void) | null = null
+  private lastNotifiedInteractMs = 0
+  private liveFrameCanvas: HTMLCanvasElement | null = null
   private width = 640
   private height = 480
 
@@ -214,6 +217,18 @@ export class PearceStageViewer {
 
   setOnPartSelected(cb: ((partId: number | null) => void) | null): void {
     this.onPartSelectedCb = cb
+  }
+
+  setOnInteraction(cb: ((reason: string) => void) | null): void {
+    this.onInteractionCb = cb
+  }
+
+  private emitInteraction(reason: string): void {
+    if (!this.onInteractionCb) return
+    const now = performance.now()
+    if (now - this.lastNotifiedInteractMs < 240) return
+    this.lastNotifiedInteractMs = now
+    this.onInteractionCb(reason)
   }
 
   getSectionNormalized(): number {
@@ -573,6 +588,132 @@ export class PearceStageViewer {
   setExploded(exploded: boolean): void {
     this.exploder.setTarget(exploded ? 0.72 : 0)
     this.lastInteractMs = performance.now()
+  }
+
+  setExplodeAmount(amount: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(amount) ? amount : 0))
+    this.exploder.setTarget(clamped)
+    this.lastInteractMs = performance.now()
+  }
+
+  setCameraView(view: 'isometric' | 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom'): void {
+    const qYaw = new THREE.Quaternion()
+    const qPitch = new THREE.Quaternion()
+    switch (view) {
+      case 'front':
+        this.targetQuat.identity()
+        break
+      case 'back':
+        this.targetQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI)
+        break
+      case 'left':
+        this.targetQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2)
+        break
+      case 'right':
+        this.targetQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2)
+        break
+      case 'top':
+        this.targetQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2)
+        break
+      case 'bottom':
+        this.targetQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2)
+        break
+      case 'isometric':
+      default:
+        qYaw.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.52)
+        qPitch.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.24)
+        this.targetQuat.copy(qPitch).multiply(qYaw).normalize()
+        break
+    }
+    this.inertiaVel = 0
+    this.resetting = true
+    this.lastInteractMs = performance.now()
+  }
+
+  focusPartByQuery(query: string, isolate = false): PartSummary | null {
+    const q = query.trim().toLowerCase()
+    if (!q) return null
+    const parts = this.exploder.parts
+    const asNum = Number(q)
+    const match =
+      (Number.isInteger(asNum) ? parts.find((p) => p.id === asNum) : undefined) ||
+      parts.find((p) => p.name.toLowerCase() === q) ||
+      parts.find((p) => p.name.toLowerCase().includes(q)) ||
+      parts.find((p) => q.includes(p.name.toLowerCase()))
+    if (!match) return null
+
+    this.setInteractionMode('INSPECT')
+    for (const p of parts) {
+      p.object.visible = isolate ? p.id === match.id : true
+    }
+    this.isolatedPartId = isolate ? match.id : null
+    this.pinnedPartId = match.id
+    this.refreshMaterialHighlights()
+    this.onPartSelectedCb?.(match.id)
+    this.lastInteractMs = performance.now()
+    return {
+      id: match.id,
+      name: match.name,
+      visible: match.object.visible,
+      dimensions: this.formatDims(match.size),
+    }
+  }
+
+  getLiveTelemetry(): {
+    renderMode: RenderMode
+    interactionMode: InteractionMode
+    explodePercent: number
+    sectionPercent: number
+    zoomScale: number
+    pinnedPart: PartSummary | null
+    hoveredPart: PartSummary | null
+    isolatedPart: PartSummary | null
+    parts: PartSummary[]
+  } {
+    const pinned = this.pinnedPartId !== null ? this.getPartSummary(this.pinnedPartId) : null
+    const hovered = this.hoveredPart ? this.getPartSummary(this.hoveredPart.id) : null
+    const isolated = this.isolatedPartId !== null ? this.getPartSummary(this.isolatedPartId) : null
+    return {
+      renderMode: this.renderMode,
+      interactionMode: this.interactionMode,
+      explodePercent: Math.round(this.exploder.factor * 100),
+      sectionPercent: Math.round(this.getSectionNormalized() * 100),
+      zoomScale: Number(this.currentScale.toFixed(2)),
+      pinnedPart: pinned,
+      hoveredPart: hovered,
+      isolatedPart: isolated,
+      parts: this.getPartSummaries(),
+    }
+  }
+
+  /**
+   * Captures a compact live JPEG frame (base64 without data URL prefix) of the exact current
+   * 3D viewport (including shading, grid, highlights, and section cut) for Gemini Live vision.
+   */
+  captureLiveFrameJpeg(maxW = 640, maxH = 360, quality = 0.68): string | null {
+    if (this.contextLost) return null
+    const cw = this.canvas.width
+    const ch = this.canvas.height
+    if (cw < 4 || ch < 4) return null
+
+    this.renderer.render(this.scene, this.camera)
+    const scale = Math.min(1, maxW / cw, maxH / ch)
+    const dw = Math.max(2, Math.round(cw * scale))
+    const dh = Math.max(2, Math.round(ch * scale))
+
+    if (!this.liveFrameCanvas) {
+      this.liveFrameCanvas = document.createElement('canvas')
+    }
+    if (this.liveFrameCanvas.width !== dw || this.liveFrameCanvas.height !== dh) {
+      this.liveFrameCanvas.width = dw
+      this.liveFrameCanvas.height = dh
+    }
+    const ctx = this.liveFrameCanvas.getContext('2d')
+    if (!ctx) return null
+    ctx.drawImage(this.canvas, 0, 0, dw, dh)
+    const dataUrl = this.liveFrameCanvas.toDataURL('image/jpeg', quality)
+    const idx = dataUrl.indexOf(',')
+    return idx >= 0 ? dataUrl.slice(idx + 1) : null
   }
 
   getPartSummary(partId: number): PartSummary | null {
@@ -1077,6 +1218,7 @@ export class PearceStageViewer {
 
       if (gestureMode === 'grab' && this.mouseGrabbingPart && this.grabbedPart) {
         this.dragPartByScreenDelta(this.grabbedPart, dx, dy)
+        this.emitInteraction(`grabbed part ${this.grabbedPart.name}`)
         return
       }
 
@@ -1087,6 +1229,7 @@ export class PearceStageViewer {
         this.targetPos.addScaledVector(up, -dy * 2.6)
         this.targetPos.x = Math.max(-1.8, Math.min(1.8, this.targetPos.x))
         this.targetPos.y = Math.max(-1.2, Math.min(1.2, this.targetPos.y))
+        this.emitInteraction('panned camera')
         return
       }
 
@@ -1100,6 +1243,7 @@ export class PearceStageViewer {
           this.tmpQuat.setFromAxisAngle(axis, dist * 4.2)
           this.targetQuat.premultiply(this.tmpQuat).normalize()
           this.pivot.quaternion.copy(this.targetQuat)
+          this.emitInteraction('orbited 3D model')
         }
       }
     }
@@ -1161,6 +1305,7 @@ export class PearceStageViewer {
         Math.log(MIN_SCALE),
         Math.min(Math.log(MAX_SCALE), this.targetScaleLog + delta)
       )
+      this.emitInteraction('zoomed 3D model')
     }
 
     this.canvas.addEventListener('pointerdown', onDown)

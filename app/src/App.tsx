@@ -891,6 +891,8 @@ export default function App() {
           }}
           onSnapshot={worlds.onSnapshot}
           onAskChalkPart={askChalkAboutPart}
+          apiKey={apiKey}
+          tutorStyle={tutorStyle}
         />
       )}
     </main>

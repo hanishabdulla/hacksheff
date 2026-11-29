@@ -9,6 +9,7 @@ import {
   Layers,
   LoaderCircle,
   MessageSquare,
+  Mic,
   RotateCcw,
   Scissors,
   SlidersHorizontal,
@@ -64,6 +65,9 @@ import {
   type PartQuestionContext,
   type SpatialWidgetPreset,
 } from './spatialPresets'
+import { PEARCE_LIVE_TOOLS, type Live3DToolResult } from '../ai/live3dSession'
+import { useLive3DVoice } from '../ai/useLive3DVoice'
+import { Live3DVoiceBar } from '../ai/Live3DVoiceBar'
 import './pearce-panel.css'
 
 const PEARCE_URL = 'https://pearce.cydev.cfd'
@@ -75,6 +79,8 @@ export interface PearcePanelProps {
   initialPreview?: string
   initialAssetsJson?: string
   initialCadState?: unknown
+  apiKey?: string
+  tutorStyle?: 'tutor' | 'explain'
   onClose: () => void
   onAskChalkPart?: (context: PartQuestionContext, signal?: AbortSignal) => Promise<string> | string
   onUpdateAttachment?: (update: {
@@ -113,6 +119,8 @@ export function PearcePanel({
   initialPreview,
   initialAssetsJson,
   initialCadState,
+  apiKey,
+  tutorStyle = 'explain',
   onClose,
   onAskChalkPart,
   onUpdateAttachment,
@@ -193,6 +201,145 @@ export function PearcePanel({
     if (!v) return
     setParts(v.getPartSummaries())
   }, [])
+
+  const liveVoice = useLive3DVoice({
+    apiKey,
+    tutorStyle,
+    workspaceKind: 'pearce',
+    tools: PEARCE_LIVE_TOOLS,
+    getContextSummary: () => {
+      const v = viewerRef.current
+      if (!v) return `Model: ${modelTitle} (${modelFormat})`
+      const t = v.getLiveTelemetry()
+      const partList = t.parts
+        .slice(0, 32)
+        .map((p) => `#${p.id} "${p.name}" (${p.dimensions}${p.visible ? '' : ', hidden'})`)
+        .join('; ')
+      return [
+        `Model: ${modelTitle} (${modelFormat})`,
+        modelMeta ? `Details: ${modelMeta}` : '',
+        `Shading: ${t.renderMode}, Mode: ${t.interactionMode}, Exploded: ${t.explodePercent}%, Section cut: ${t.sectionPercent}%, Zoom: ${t.zoomScale}x`,
+        t.pinnedPart ? `Selected part: ${t.pinnedPart.name} (${t.pinnedPart.dimensions})` : '',
+        t.hoveredPart ? `Hovered part: ${t.hoveredPart.name}` : '',
+        t.isolatedPart ? `Isolated part: ${t.isolatedPart.name}` : '',
+        partList ? `Parts (${t.parts.length}): ${partList}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    },
+    captureFrameJpeg: () => viewerRef.current?.captureLiveFrameJpeg() ?? null,
+    onToolCall: (name, args): Live3DToolResult => {
+      const v = viewerRef.current
+      if (!v) return { response: { ok: false, error: '3D viewer is not ready.' } }
+
+      switch (name) {
+        case 'focus_part': {
+          const query = String(args.partNameOrId ?? '')
+          const isolate = Boolean(args.isolate)
+          const matched = v.focusPartByQuery(query, isolate)
+          if (!matched) {
+            return {
+              response: {
+                ok: false,
+                error: `No part matched "${query}".`,
+                availableParts: v.getPartSummaries().map((p) => p.name),
+              },
+            }
+          }
+          setInteractionMode('INSPECT')
+          setSelectedPartId(matched.id)
+          refreshParts()
+          sfxRef.current?.engage()
+          return {
+            response: { ok: true, focused: matched, isolated: isolate },
+            actionLabel: isolate ? `Isolated: ${matched.name}` : `Focused: ${matched.name}`,
+          }
+        }
+        case 'set_explode': {
+          const amount = Math.max(0, Math.min(1, Number(args.amount ?? 0.72)))
+          v.setExplodeAmount(amount)
+          sfxRef.current?.engage()
+          const pct = Math.round(amount * 100)
+          return {
+            response: { ok: true, explodePercent: pct },
+            actionLabel: pct > 0 ? `Exploded ${pct}%` : 'Reassembled',
+          }
+        }
+        case 'set_section': {
+          const enabled = Boolean(args.enabled)
+          const nextMode: InteractionMode = enabled ? 'SECTION' : 'VIEW'
+          setInteractionMode(nextMode)
+          v.setInteractionMode(nextMode)
+          if (enabled && typeof args.position === 'number' && Number.isFinite(args.position)) {
+            const clamped = Math.max(0.05, Math.min(0.95, args.position))
+            setSectionNorm(clamped)
+            v.setSectionNormalized(clamped)
+          } else if (enabled) {
+            setSectionNorm(v.getSectionNormalized())
+          }
+          sfxRef.current?.modeSwitch()
+          return {
+            response: {
+              ok: true,
+              sectionActive: enabled,
+              position: Number(v.getSectionNormalized().toFixed(2)),
+            },
+            actionLabel: enabled ? 'Section cut active' : 'Section cut off',
+          }
+        }
+        case 'set_render_mode': {
+          const mode = String(args.mode ?? 'paper') as RenderMode
+          if (!['paper', 'machined', 'blueprint', 'xray'].includes(mode)) {
+            return { response: { ok: false, error: `Unknown render mode "${mode}"` } }
+          }
+          setRenderMode(mode)
+          v.setRenderMode(mode)
+          sfxRef.current?.modeSwitch()
+          const labelMap: Record<RenderMode, string> = {
+            paper: 'Paper view',
+            machined: 'Machined view',
+            blueprint: 'Blueprint view',
+            xray: 'X-Ray view',
+          }
+          return {
+            response: { ok: true, renderMode: mode },
+            actionLabel: labelMap[mode],
+          }
+        }
+        case 'set_camera_view': {
+          const view = String(args.view ?? 'isometric') as
+            | 'isometric'
+            | 'front'
+            | 'back'
+            | 'left'
+            | 'right'
+            | 'top'
+            | 'bottom'
+          v.setCameraView(view)
+          return {
+            response: { ok: true, view },
+            actionLabel: `View: ${view}`,
+          }
+        }
+        case 'reset_view': {
+          setSelectedPartId(null)
+          setInteractionMode('VIEW')
+          v.setInteractionMode('VIEW')
+          v.resetView(false)
+          refreshParts()
+          sfxRef.current?.reset()
+          return {
+            response: { ok: true },
+            actionLabel: 'Reset 3D view',
+          }
+        }
+        default:
+          return { response: { ok: false, error: `Unknown tool "${name}"` } }
+      }
+    },
+  })
+  const liveVoiceRef = useRef(liveVoice)
+  liveVoiceRef.current = liveVoice
 
   const applyLoadedModel = useCallback(
     (res: LoadedModelResult, credit: string) => {
@@ -321,7 +468,16 @@ export function PearcePanel({
     hudRef.current = hud
     trackerRef.current = tracker
     viewer.setOnContextLost((lost) => setContextLost(lost))
-    viewer.setOnPartSelected((partId) => setSelectedPartId(partId))
+    viewer.setOnPartSelected((partId) => {
+      setSelectedPartId(partId)
+      const picked = partId !== null ? viewer.getPartSummary(partId) : null
+      liveVoiceRef.current.notifyInteraction(
+        picked ? `Student clicked part "${picked.name}" (${picked.dimensions}).` : 'Student cleared part selection.'
+      )
+    })
+    viewer.setOnInteraction((reason) => {
+      liveVoiceRef.current.notifyInteraction(`Student ${reason}.`)
+    })
 
     let rafId = 0
     let prev = performance.now()
@@ -753,6 +909,7 @@ export function PearcePanel({
   const handleRenderMode = (mode: RenderMode) => {
     setRenderMode(mode)
     viewerRef.current?.setRenderMode(mode)
+    liveVoiceRef.current.notifyInteraction(`Student switched shading to ${mode}.`)
   }
 
   const handleInteractionMode = (mode: InteractionMode) => {
@@ -762,6 +919,7 @@ export function PearcePanel({
       setSectionNorm(viewerRef.current.getSectionNormalized())
     }
     sfxRef.current?.modeSwitch()
+    liveVoiceRef.current.notifyInteraction(`Student switched interaction mode to ${mode}.`)
   }
 
   const handleIncomingFiles = async (files: FileList | File[]) => {
@@ -1065,6 +1223,31 @@ export function PearcePanel({
 
           <button
             type="button"
+            className={`pearce-btn live3d-trigger-btn ${liveVoice.isActive ? 'active' : ''}`}
+            onClick={liveVoice.toggle}
+            title="Real-time voice conversation with Chalk while it watches your 3D view"
+          >
+            <span
+              className={`live3d-trigger-dot ${
+                liveVoice.status === 'listening' || liveVoice.status === 'speaking' || liveVoice.status === 'muted'
+                  ? 'is-live'
+                  : liveVoice.status === 'connecting'
+                    ? 'is-connecting'
+                    : ''
+              }`}
+            />
+            <Mic size={14} />
+            <span>
+              {liveVoice.status === 'connecting'
+                ? 'Connecting…'
+                : liveVoice.isActive
+                  ? 'Live · End'
+                  : 'Talk to Chalk'}
+            </span>
+          </button>
+
+          <button
+            type="button"
             className={`pearce-btn ${trackingState === 'live' ? 'active' : ''}`}
             onClick={() => void toggleTracking()}
             title="On-device webcam hand tracking (no camera feed shown)"
@@ -1237,6 +1420,7 @@ export function PearcePanel({
                 const next = Number(e.target.value)
                 setSectionNorm(next)
                 viewerRef.current?.setSectionNormalized(next)
+                liveVoiceRef.current.notifyInteraction(`Student moved section cut to ${Math.round(next * 100)}%.`)
               }}
             />
           </div>
@@ -1247,6 +1431,20 @@ export function PearcePanel({
             Drop .STEP / .IGES / .GLB / .STL CAD file or 2D .JPG / .PNG blueprint
           </div>
         )}
+
+        <Live3DVoiceBar
+          status={liveVoice.status}
+          detail={liveVoice.detail}
+          muted={liveVoice.muted}
+          micLevel={liveVoice.micLevel}
+          aiLevel={liveVoice.aiLevel}
+          caption={liveVoice.caption}
+          actionChip={liveVoice.actionChip}
+          darkSurface={renderMode === 'blueprint' || renderMode === 'xray'}
+          onToggleMute={liveVoice.toggleMute}
+          onStop={liveVoice.stop}
+          onSendText={liveVoice.sendText}
+        />
 
         {/* Left Collapsible Drawer: 2D CAD Diagram -> 3D Solid Synthesizer */}
         {diagramOpen && (
@@ -1635,6 +1833,10 @@ export function PearcePanel({
             onClick={() => {
               viewerRef.current?.toggleExplode()
               sfxRef.current?.engage()
+              const nextPct = Math.round((viewerRef.current?.explodeFactor ?? 0) > 0.1 ? 0 : 72)
+              liveVoiceRef.current.notifyInteraction(
+                nextPct > 0 ? 'Student exploded the 3D assembly.' : 'Student reassembled the 3D assembly.'
+              )
             }}
           >
             <Maximize2 size={13} />

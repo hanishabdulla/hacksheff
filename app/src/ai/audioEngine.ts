@@ -296,7 +296,7 @@ export class AudioEngine {
     }
     this.activeSources.clear()
     this.nextStartTime = 0
-    if ('speechSynthesis' in window) {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel()
       } catch {

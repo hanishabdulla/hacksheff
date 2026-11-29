@@ -56,6 +56,8 @@ export function Viewer({
   onAnnotationSpeak,
   onSnapshot,
   onAskChalkPart,
+  apiKey,
+  tutorStyle,
 }: {
   editor: Editor
   detail: AttachmentOpenDetail
@@ -63,6 +65,8 @@ export function Viewer({
   onAnnotationSpeak?: (text: string) => void
   onSnapshot: (snapshot: any) => void
   onAskChalkPart?: (context: PartQuestionContext, signal?: AbortSignal) => Promise<string> | string
+  apiKey?: string
+  tutorStyle?: 'tutor' | 'explain'
 }) {
   const shape = useValue(
     'expanded attachment',
@@ -261,6 +265,8 @@ export function Viewer({
                 }}
                 onAnnotationSpeak={onAnnotationSpeak}
                 onSnapshot={onSnapshot}
+                apiKey={apiKey}
+                tutorStyle={tutorStyle}
               />
             </Suspense>
           ) : sceneParseError && shape?.props.mode === 'simulation' ? (
@@ -295,6 +301,8 @@ export function Viewer({
                 initialCadState={shape?.meta.chalkCadState}
                 onClose={close}
                 onAskChalkPart={onAskChalkPart}
+                apiKey={apiKey}
+                tutorStyle={tutorStyle}
                 onUpdateAttachment={(update) => {
                   editor.run(
                     () =>

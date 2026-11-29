@@ -26,7 +26,11 @@ import {
   ChevronDown,
   LoaderCircle,
   AlertTriangle,
+  Mic,
 } from "lucide-react";
+import { WORKSHOP_LIVE_TOOLS, type Live3DToolResult } from "../ai/live3dSession";
+import { useLive3DVoice } from "../ai/useLive3DVoice";
+import { Live3DVoiceBar } from "../ai/Live3DVoiceBar";
 import type {
   SceneInput,
   ScientificScene,
@@ -71,6 +75,8 @@ export interface WorldPanelProps {
   onSceneChange?: (scene: ScientificScene) => void;
   onSnapshot?: (snapshot: SimulationSnapshot) => void;
   onAnnotationSpeak?: (text: string) => void;
+  apiKey?: string;
+  tutorStyle?: "tutor" | "explain";
   sourceLabel?: string;
   syncState?: string;
   message?: string;
@@ -112,6 +118,8 @@ export function Workshop({
   onSceneChange,
   onSnapshot,
   onAnnotationSpeak,
+  apiKey,
+  tutorStyle = "explain",
   syncState,
 }: WorldPanelProps) {
   const incoming = useMemo(() => normalizeScene(input), [input]);
@@ -165,6 +173,7 @@ export function Workshop({
   const labelRefs = useRef(new Map<string, HTMLButtonElement>()),
     arrowRefs = useRef(new Map<string, SVGPathElement>()),
     valueRefs = useRef(new Map<string, HTMLSpanElement>());
+  const captureFrameRef = useRef<(() => string | null) | null>(null);
   useEffect(() => {
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -208,6 +217,10 @@ export function Workshop({
       setScene(next);
       onSceneChange?.(next);
       setError("");
+      const desc = next.parameters.find((p) => p.id === id);
+      liveVoiceRef.current.notifyInteraction(
+        `Student adjusted ${desc?.label || id} to ${value}${desc?.unit ? ` ${desc.unit}` : ""}.`,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "This value is not supported.");
     }
@@ -215,7 +228,140 @@ export function Workshop({
   const view = (kind: WorkshopView) => {
     setViewRequest((v) => ({ view: kind, revision: v.revision + 1 }));
     setViewMenu(false);
+    liveVoiceRef.current.notifyInteraction(`Student changed camera view to ${kind}.`);
   };
+  const liveVoice = useLive3DVoice({
+    apiKey,
+    tutorStyle,
+    workspaceKind: "workshop",
+    tools: WORKSHOP_LIVE_TOOLS,
+    getContextSummary: () => {
+      const snap = runtime.snapshot();
+      const paramLines = scene.parameters
+        .map(
+          (p) =>
+            `${p.id} ("${p.label}"): ${p.value}${p.unit ? ` ${p.unit}` : ""}` +
+            (typeof p.min === "number" && typeof p.max === "number"
+              ? ` [range ${p.min}..${p.max}]`
+              : ""),
+        )
+        .join("; ");
+      const measLines = scene.measurements
+        .map((m) => {
+          const val = snap.measurements[m.id];
+          return `${m.label}: ${typeof val === "number" ? formatMeasurement(val, m.unit) : "n/a"}`;
+        })
+        .join("; ");
+      return [
+        `Simulation: ${scene.title} (family: ${scene.family})`,
+        `Playback: ${paused ? "paused" : "running"} at ${speed}x, t=${snap.time.toFixed(2)}s`,
+        paramLines ? `Parameters: ${paramLines}` : "",
+        measLines ? `Live measurements: ${measLines}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    },
+    captureFrameJpeg: () => captureFrameRef.current?.() ?? null,
+    onToolCall: (name, args): Live3DToolResult => {
+      switch (name) {
+        case "set_parameter": {
+          const query = String(args.parameterId ?? "").trim().toLowerCase();
+          const target =
+            scene.parameters.find((p) => p.id.toLowerCase() === query) ||
+            scene.parameters.find((p) => p.label.toLowerCase() === query) ||
+            scene.parameters.find((p) => p.label.toLowerCase().includes(query));
+          if (!target) {
+            return {
+              response: {
+                ok: false,
+                error: `Unknown parameter "${query}".`,
+                availableParameters: scene.parameters.map((p) => ({ id: p.id, label: p.label })),
+              },
+            };
+          }
+          let val = Number(args.value);
+          if (!Number.isFinite(val)) {
+            return { response: { ok: false, error: "Invalid numeric value." } };
+          }
+          if (typeof target.min === "number") val = Math.max(target.min, val);
+          if (typeof target.max === "number") val = Math.min(target.max, val);
+          const next = runtime.setParameter(target.id, val);
+          setScene(next);
+          onSceneChange?.(next);
+          const formatted = formatMeasurement(val, target.unit);
+          return {
+            response: { ok: true, parameterId: target.id, label: target.label, value: val },
+            actionLabel: `${target.label} → ${formatted}`,
+          };
+        }
+        case "set_playback": {
+          const playing = Boolean(args.playing);
+          setPaused(!playing);
+          if (typeof args.speed === "number" && Number.isFinite(args.speed)) {
+            const targetSpeed = args.speed;
+            const allowed = [0.25, 0.5, 1, 2];
+            const nearest = allowed.reduce((a, b) =>
+              Math.abs(b - targetSpeed) < Math.abs(a - targetSpeed) ? b : a,
+            );
+            setSpeed(nearest);
+            return {
+              response: { ok: true, playing, speed: nearest },
+              actionLabel: playing ? `Playing at ${nearest}×` : "Paused",
+            };
+          }
+          return {
+            response: { ok: true, playing },
+            actionLabel: playing ? "Resumed" : "Paused",
+          };
+        }
+        case "set_camera_view": {
+          const v = String(args.view ?? "reset") as WorkshopView;
+          const valid: WorkshopView[] = ["reset", "front", "side", "isometric"];
+          const chosen = valid.includes(v) ? v : "reset";
+          setViewRequest((prev) => ({ view: chosen, revision: prev.revision + 1 }));
+          return {
+            response: { ok: true, view: chosen },
+            actionLabel: `View: ${chosen}`,
+          };
+        }
+        case "reset_simulation": {
+          runtime.reset();
+          setMeasurements(runtime.snapshot());
+          return {
+            response: { ok: true },
+            actionLabel: "Reset simulation",
+          };
+        }
+        case "get_live_measurements": {
+          const snap = runtime.snapshot();
+          const readings: Record<string, string> = {};
+          for (const m of scene.measurements) {
+            const v = snap.measurements[m.id];
+            if (typeof v === "number") readings[m.label] = formatMeasurement(v, m.unit);
+          }
+          return {
+            response: {
+              ok: true,
+              timeSeconds: Number(snap.time.toFixed(2)),
+              paused,
+              speed,
+              readings,
+              parameters: scene.parameters.map((p) => ({
+                id: p.id,
+                label: p.label,
+                value: p.value,
+                unit: p.unit,
+              })),
+            },
+          };
+        }
+        default:
+          return { response: { ok: false, error: `Unknown tool "${name}"` } };
+      }
+    },
+  });
+  const liveVoiceRef = useRef(liveVoice);
+  liveVoiceRef.current = liveVoice;
   return (
     <section
       className="world-panel workshop"
@@ -234,6 +380,25 @@ export function Workshop({
               <LoaderCircle size={13} />
             </span>
           )}
+          <button
+            className={`live3d-trigger-btn ${liveVoice.isActive ? "is-active" : ""}`}
+            aria-label={liveVoice.isActive ? "End live 3D voice" : "Talk to Chalk in 3D"}
+            title="Live back-and-forth voice with Chalk while it sees your 3D simulation"
+            onClick={liveVoice.toggle}
+          >
+            <span
+              className={`live3d-trigger-dot ${
+                liveVoice.status === "listening" ||
+                liveVoice.status === "speaking" ||
+                liveVoice.status === "muted"
+                  ? "is-live"
+                  : liveVoice.status === "connecting"
+                    ? "is-connecting"
+                    : ""
+              }`}
+            />
+            <Mic size={16} />
+          </button>
           <button
             className={annotations ? "is-active" : ""}
             aria-label={annotations ? "Hide annotations" : "Show annotations"}
@@ -330,6 +495,8 @@ export function Workshop({
               labelHeights={labelHeights.current}
               arrows={arrowRefs.current}
               values={valueRefs.current}
+              captureFrameRef={captureFrameRef}
+              onUserInteract={(summary) => liveVoiceRef.current.notifyInteraction(summary)}
               onFrame={frame}
             />
           </Canvas>
@@ -589,9 +756,30 @@ export function Workshop({
             </div>
           )}
         </div>
+        <Live3DVoiceBar
+          status={liveVoice.status}
+          detail={liveVoice.detail}
+          muted={liveVoice.muted}
+          micLevel={liveVoice.micLevel}
+          aiLevel={liveVoice.aiLevel}
+          caption={liveVoice.caption}
+          actionChip={liveVoice.actionChip}
+          bottomOffset={72}
+          onToggleMute={liveVoice.toggleMute}
+          onStop={liveVoice.stop}
+          onSendText={liveVoice.sendText}
+        />
         <div className="workshop-playback" aria-label="Playback">
           <button
-            onClick={() => setPaused((v) => !v)}
+            onClick={() => {
+              setPaused((v) => {
+                const next = !v;
+                liveVoiceRef.current.notifyInteraction(
+                  next ? "Student paused the simulation." : "Student resumed the simulation.",
+                );
+                return next;
+              });
+            }}
             aria-label={paused ? "Resume" : "Pause"}
             title={paused ? "Play" : "Pause"}
           >
@@ -603,6 +791,7 @@ export function Workshop({
             onClick={() => {
               runtime.reset();
               setMeasurements(runtime.snapshot());
+              liveVoiceRef.current.notifyInteraction("Student reset the simulation.");
             }}
           >
             <RotateCcw size={16} />
@@ -658,6 +847,8 @@ interface StageProps {
   labelHeights: Map<string, number>;
   arrows: Map<string, SVGPathElement>;
   values: Map<string, HTMLSpanElement>;
+  captureFrameRef: React.MutableRefObject<(() => string | null) | null>;
+  onUserInteract?: (summary: string) => void;
   onFrame: (snapshot: SimulationSnapshot, now: number) => void;
 }
 function WorkshopStage({
@@ -670,9 +861,40 @@ function WorkshopStage({
   labelHeights,
   arrows,
   values,
+  captureFrameRef,
+  onUserInteract,
   onFrame,
 }: StageProps) {
-  const { camera, gl, size } = useThree();
+  const { camera, gl, scene: threeScene, size } = useThree();
+  const liveCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const interactRef = useRef(onUserInteract);
+  interactRef.current = onUserInteract;
+  useEffect(() => {
+    captureFrameRef.current = () => {
+      const dom = gl.domElement;
+      if (!dom || dom.width < 4 || dom.height < 4) return null;
+      gl.render(threeScene, camera);
+      const scale = Math.min(1, 640 / dom.width, 360 / dom.height);
+      const dw = Math.max(2, Math.round(dom.width * scale));
+      const dh = Math.max(2, Math.round(dom.height * scale));
+      if (!liveCanvasRef.current) {
+        liveCanvasRef.current = document.createElement("canvas");
+      }
+      if (liveCanvasRef.current.width !== dw || liveCanvasRef.current.height !== dh) {
+        liveCanvasRef.current.width = dw;
+        liveCanvasRef.current.height = dh;
+      }
+      const ctx = liveCanvasRef.current.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(dom, 0, 0, dw, dh);
+      const url = liveCanvasRef.current.toDataURL("image/jpeg", 0.68);
+      const idx = url.indexOf(",");
+      return idx >= 0 ? url.slice(idx + 1) : null;
+    };
+    return () => {
+      captureFrameRef.current = null;
+    };
+  }, [gl, threeScene, camera, captureFrameRef]);
   const controls = useRef<ComponentRef<typeof OrbitControls> | null>(null);
   const model = useMemo(() => createModelGraph(scene), [runtime]);
   const bounds = useMemo(() => modelBounds(scene, true), [scene]);
@@ -826,6 +1048,7 @@ function WorkshopStage({
         const held = drag.current;
         drag.current = null;
         runtime.releaseObject(held.id);
+        interactRef.current?.(`Student dragged and released 3D object "${held.id}".`);
         try {
           dom.releasePointerCapture(held.pointer);
         } catch {}
