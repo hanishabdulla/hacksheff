@@ -10,6 +10,7 @@ import {
   Radio,
   RefreshCw,
   Router,
+  ScanQrCode,
   Unplug,
   Users,
   WifiOff,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react'
 import { normalizeRoomCode, type CollabMode, type CollabPeer } from './protocol'
 import type { P2PState } from './p2pWebRtc'
+import { QrScanner, classifyScannedText, type ScannedCode } from './QrScanner'
 import './collab.css'
 
 export interface CollabPopoverProps {
@@ -43,6 +45,34 @@ export interface CollabPopoverProps {
 
 type Tab = 'room' | 'p2p'
 type P2PRole = 'host' | 'join'
+
+/** A QR code scanned in-app, tagged with a unique id so each scan triggers exactly one action. */
+interface ScanEvent {
+  id: number
+  item: ScannedCode
+}
+
+interface ScanProps {
+  scanned: ScanEvent | null
+  onOpenScanner: (purpose: ScanPurpose) => void
+}
+
+type ScanPurpose = 'room' | 'p2p-invite' | 'p2p-reply'
+
+const SCAN_COPY: Record<ScanPurpose, { title: string; hint: string }> = {
+  room: {
+    title: 'Scan to join',
+    hint: 'Point at the QR code on the other device. Room and Off-Grid invites both work.',
+  },
+  'p2p-invite': {
+    title: "Scan host's invite",
+    hint: "Point at the host's invite QR. Your reply code appears right after.",
+  },
+  'p2p-reply': {
+    title: 'Scan reply code',
+    hint: "Point at the reply QR on the guest's screen to connect.",
+  },
+}
 
 const QR_MAX_LENGTH = 2000
 
@@ -168,10 +198,28 @@ export function CollabPopover(props: CollabPopoverProps) {
   const p2pActive = p2pState === 'waiting-answer' || p2pState === 'waiting-host' || p2pState === 'connected'
   const [tab, setTab] = useState<Tab>(() => (p2pActive || (offGrid && !roomCode) ? 'p2p' : 'room'))
   const rootRef = useRef<HTMLDivElement>(null)
+  const [scanPurpose, setScanPurpose] = useState<ScanPurpose | null>(null)
+  const [scanned, setScanned] = useState<ScanEvent | null>(null)
+  const scanIdRef = useRef(0)
+  const scannerOpenRef = useRef(false)
+  scannerOpenRef.current = scanPurpose !== null
+
+  /** Routes any scanned markr QR to the right flow, whichever button opened the scanner. */
+  const handleScan = async (text: string): Promise<true | string> => {
+    const item = await classifyScannedText(text)
+    if (!item) return "That QR code isn't a markr invite. Scan the code shown in another device's Collaborate panel."
+    if (item.kind === 'p2p-answer' && p2pState !== 'waiting-answer') {
+      return 'That is a reply code. Scan it on the host device, after the host creates an invite.'
+    }
+    setTab(item.kind === 'room' ? 'room' : 'p2p')
+    setScanned({ id: ++scanIdRef.current, item })
+    return true
+  }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (scannerOpenRef.current) return
         event.stopPropagation()
         onClose()
       }
@@ -225,8 +273,21 @@ export function CollabPopover(props: CollabPopoverProps) {
       </div>
 
       <div className="markr-collab-body" role="tabpanel">
-        {tab === 'room' ? <RoomTab {...props} /> : <P2PTab {...props} />}
+        {tab === 'room' ? (
+          <RoomTab {...props} scanned={scanned} onOpenScanner={setScanPurpose} />
+        ) : (
+          <P2PTab {...props} scanned={scanned} onOpenScanner={setScanPurpose} />
+        )}
       </div>
+
+      {scanPurpose && (
+        <QrScanner
+          title={SCAN_COPY[scanPurpose].title}
+          hint={SCAN_COPY[scanPurpose].hint}
+          onResult={handleScan}
+          onClose={() => setScanPurpose(null)}
+        />
+      )}
 
       <footer className="markr-collab-footer">
         <span className="markr-collab-dot" style={{ background: selfPeer.color }} />
@@ -251,10 +312,37 @@ function StatusPill({ mode }: { mode: CollabMode }) {
 
 /* ---------------------------------------------------------------------------------------------- */
 
-function RoomTab({ roomCode, mode, peers, selfPeer, offGrid, onStartRoom, onJoinRoom, onLeaveRoom }: CollabPopoverProps) {
+function RoomTab({
+  roomCode,
+  mode,
+  peers,
+  selfPeer,
+  offGrid,
+  onStartRoom,
+  onJoinRoom,
+  onLeaveRoom,
+  scanned,
+  onOpenScanner,
+}: CollabPopoverProps & ScanProps) {
   const [joinCode, setJoinCode] = useState('')
   const [busy, setBusy] = useState<'start' | 'join' | null>(null)
   const [error, setError] = useState('')
+  const handledScanRef = useRef(0)
+
+  // Join straight away when a room QR was scanned.
+  useEffect(() => {
+    if (!scanned || scanned.item.kind !== 'room' || handledScanRef.current === scanned.id) return
+    handledScanRef.current = scanned.id
+    const code = scanned.item.code
+    if (code === roomCode) return
+    setJoinCode(code)
+    setBusy('join')
+    setError('')
+    onJoinRoom(code)
+      .then(() => setJoinCode(''))
+      .catch((err) => setError(errorMessage(err, 'Could not join that room.')))
+      .finally(() => setBusy(null))
+  }, [scanned, roomCode, onJoinRoom])
   const inviteLink = useMemo(
     () => (roomCode ? `${window.location.origin}/?room=${encodeURIComponent(roomCode)}` : ''),
     [roomCode]
@@ -356,6 +444,14 @@ function RoomTab({ roomCode, mode, peers, selfPeer, offGrid, onStartRoom, onJoin
           </button>
         </div>
       </form>
+      <button
+        type="button"
+        className="markr-collab-btn markr-collab-btn-ghost markr-collab-btn-block"
+        onClick={() => onOpenScanner('room')}
+        disabled={busy !== null}
+      >
+        <ScanQrCode size={15} /> Scan QR code with camera
+      </button>
       {error && (
         <p className="markr-collab-error" role="alert">
           {error}
@@ -378,7 +474,9 @@ function P2PTab({
   onAcceptP2POffer,
   onDisconnectP2P,
   onMergeNotebookFile,
-}: CollabPopoverProps) {
+  scanned,
+  onOpenScanner,
+}: CollabPopoverProps & ScanProps) {
   const [role, setRole] = useState<P2PRole>(p2pState === 'waiting-host' ? 'join' : 'host')
   const [answerInput, setAnswerInput] = useState('')
   const [offerInput, setOfferInput] = useState('')
@@ -386,6 +484,25 @@ function P2PTab({
   const [localError, setLocalError] = useState('')
   const [mergeStatus, setMergeStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const handledScanRef = useRef(0)
+
+  // A scanned invite generates our reply immediately; a scanned reply connects immediately.
+  useEffect(() => {
+    if (!scanned || handledScanRef.current === scanned.id) return
+    const { item } = scanned
+    if (item.kind === 'room') return
+    handledScanRef.current = scanned.id
+    if (item.kind === 'p2p-offer') {
+      setRole('join')
+      setOfferInput(item.code)
+      void run(() => onAcceptP2POffer(item.code), 'Could not read that invite code.')
+    } else {
+      setRole('host')
+      setAnswerInput(item.code)
+      void run(() => onAcceptP2PAnswer(item.code), 'Could not connect with that reply code.')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanned])
 
   useEffect(() => {
     if (p2pState === 'waiting-host') setRole('join')
@@ -518,7 +635,15 @@ function P2PTab({
               >
                 <span className="markr-collab-step-num">2</span>
                 <div>
-                  <label htmlFor="markr-p2p-answer">Paste the reply code from the other device.</label>
+                  <label htmlFor="markr-p2p-answer">Scan or paste the reply code from the other device.</label>
+                  <button
+                    type="button"
+                    className="markr-collab-btn markr-collab-btn-secondary markr-collab-btn-block"
+                    disabled={!hostCode || busy}
+                    onClick={() => onOpenScanner('p2p-reply')}
+                  >
+                    <ScanQrCode size={15} /> Scan reply QR
+                  </button>
                   <textarea
                     id="markr-p2p-answer"
                     className="markr-collab-input markr-collab-code-input"
@@ -552,7 +677,15 @@ function P2PTab({
               >
                 <span className="markr-collab-step-num">1</span>
                 <div>
-                  <label htmlFor="markr-p2p-offer">Paste the host's invite code.</label>
+                  <label htmlFor="markr-p2p-offer">Scan or paste the host's invite code.</label>
+                  <button
+                    type="button"
+                    className="markr-collab-btn markr-collab-btn-secondary markr-collab-btn-block"
+                    disabled={busy}
+                    onClick={() => onOpenScanner('p2p-invite')}
+                  >
+                    <ScanQrCode size={15} /> Scan invite QR
+                  </button>
                   <textarea
                     id="markr-p2p-offer"
                     className="markr-collab-input markr-collab-code-input"

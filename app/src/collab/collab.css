@@ -625,3 +625,244 @@
     transition: none;
   }
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * In-app QR scanner (fully offline: native BarcodeDetector or bundled jsQR)
+ * ------------------------------------------------------------------------------------------- */
+
+.markr-qr-scanner {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, var(--sat, 0px)) max(12px, var(--sar, 0px)) max(12px, var(--sab, 0px))
+    max(12px, var(--sal, 0px));
+  background: #10141bcc;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: markr-collab-in 0.16s ease;
+  color: #30343b;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.markr-qr-panel {
+  width: min(440px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: #fcfcfd;
+  border-radius: 12px;
+  box-shadow: 0 18px 50px #0006;
+  overflow: auto;
+}
+
+.markr-qr-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.markr-qr-header strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  color: var(--header, #465675);
+}
+
+.markr-qr-scanner button,
+.markr-qr-scanner select {
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.markr-qr-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+  color: #5c7495;
+}
+.markr-qr-icon-btn:hover {
+  background: #f0f2f5;
+}
+
+.markr-qr-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  max-height: 62dvh;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0d1117;
+}
+.markr-qr-viewport video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.markr-qr-viewport.is-blocked video {
+  display: none;
+}
+
+.markr-qr-frame {
+  position: absolute;
+  inset: 12%;
+  pointer-events: none;
+  border-radius: 12px;
+  box-shadow: 0 0 0 999px #0d111773;
+}
+.markr-qr-frame span {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border: 3px solid #fff;
+}
+.markr-qr-frame span:nth-child(1) {
+  top: 0;
+  left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-top-left-radius: 12px;
+}
+.markr-qr-frame span:nth-child(2) {
+  top: 0;
+  right: 0;
+  border-left: 0;
+  border-bottom: 0;
+  border-top-right-radius: 12px;
+}
+.markr-qr-frame span:nth-child(3) {
+  bottom: 0;
+  left: 0;
+  border-right: 0;
+  border-top: 0;
+  border-bottom-left-radius: 12px;
+}
+.markr-qr-frame span:nth-child(4) {
+  bottom: 0;
+  right: 0;
+  border-left: 0;
+  border-top: 0;
+  border-bottom-right-radius: 12px;
+}
+.markr-qr-laser {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: 8%;
+  height: 2px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 12px #fff;
+  opacity: 0.85;
+  animation: markr-qr-sweep 1.8s ease-in-out infinite alternate;
+}
+@keyframes markr-qr-sweep {
+  to {
+    top: 92%;
+  }
+}
+
+.markr-qr-status {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #000a;
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.markr-qr-blocked {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: #e6e9ee;
+  font-size: 13.5px;
+}
+
+.markr-qr-hint {
+  margin: 0;
+  min-height: 2.9em;
+  color: #5c7495;
+  text-align: center;
+}
+
+.markr-qr-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+.markr-qr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid #e5e8ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #5c7495;
+  cursor: pointer;
+}
+.markr-qr-btn:hover {
+  background: #f4f5f7;
+}
+.markr-qr-btn.is-primary {
+  flex: 1 1 100%;
+  border-color: var(--header, #465675);
+  background: var(--header, #465675);
+  color: #fff;
+}
+.markr-qr-btn.is-primary:hover {
+  background: #3b4965;
+}
+.markr-qr-select {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.markr-qr-select select {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid #e5e8ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #30343b;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markr-qr-laser {
+    animation: none;
+    top: 50%;
+  }
+}
