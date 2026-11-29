@@ -11,6 +11,15 @@
     },
     "api/live-token.mjs": {
       "maxDuration": 20
+    },
+    "api/telemetry/batch.mjs": {
+      "maxDuration": 30
+    },
+    "api/class/*.mjs": {
+      "maxDuration": 20
+    },
+    "api/db/stats.mjs": {
+      "maxDuration": 20
     }
   },
   "headers": [

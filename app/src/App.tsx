@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Box,
   createShapeId,
@@ -94,15 +94,22 @@ import {
   parsePortableNotebook,
 } from './notebook/portableNotebook'
 import './notebook/notebook.css'
+import { ClassLab, LabStatus } from './telemetry/ClassLab'
+import { labSharingEnabled, recordEvent, setLabSharing, startLabSync, subscribeLab } from './telemetry/outbox'
 
 const MODEL = AI_MODELS.flash
 type VoiceState = 'idle' | 'processing' | 'speaking' | 'text' | 'error'
 export default function App() {
   const [editor, setEditor] = useState<Editor | null>(null)
+  const editorRef = useRef(editor)
+  editorRef.current = editor
   const previews = usePagePreviews(editor)
   const [tool, setTool] = useState<NotebookTool>('draw')
   const [sidebar, setSidebar] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [classLab, setClassLab] = useState(false)
+  const sharing = useSyncExternalStore(subscribeLab, labSharingEnabled)
+  useEffect(startLabSync, [])
   const [library, setLibrary] = useState(false)
   const [search, setSearch] = useState(false)
   const [query, setQuery] = useState('')
@@ -344,7 +351,12 @@ export default function App() {
     const open = (event: Event) => {
       worldsRef.current.recordCancel()
       voice.current?.dismiss()
-      setExpanded((event as CustomEvent<AttachmentOpenDetail>).detail)
+      const detail = (event as CustomEvent<AttachmentOpenDetail>).detail
+      const shape = editorRef.current?.getShape(detail.id)
+      if (shape?.type === 'attachment') {
+        recordEvent({ kind: shape.props.mode === 'simulation' ? 'sim_open' : 'model_open' })
+      }
+      setExpanded(detail)
     }
     const cancel = () => {
       worldsRef.current.recordCancel()
@@ -739,6 +751,9 @@ export default function App() {
           <button onClick={derivativeDemo}>
             <Sigma size={17} /> Calculus derivative demo · local
           </button>
+          <button onClick={() => { setLibrary(false); setClassLab(true) }}>
+            <FlaskConical size={17} /> Class Lab
+          </button>
           <button
             onClick={() => {
               worlds.reference(false)
@@ -972,6 +987,18 @@ export default function App() {
                 />
               </label>
             </div>
+            <label className="lab-sharing">
+              <input
+                type="checkbox"
+                checked={sharing}
+                onChange={(e) => setLabSharing(e.target.checked)}
+              />
+              Share anonymous lab data with my class
+            </label>
+            <p className="field-note">
+              Shares pendulum measurements and activity categories under a random device ID.
+              Notebook content and question text stay out of Class Lab.
+            </p>
             <p className="field-note proxy-note">
               {offGrid ? (
                 <>
@@ -1086,6 +1113,7 @@ export default function App() {
           onMessage={setNotice}
         />
       )}
+      {classLab && <ClassLab onClose={() => setClassLab(false)} />}
       {expanded && editor && (
         <Viewer
           editor={editor}
@@ -1165,6 +1193,7 @@ function PageFooter({
           <Plane size={11} />
           <span>{offGrid ? 'Off-Grid ON' : 'Off-Grid'}</span>
         </button>
+        <LabStatus />
       </div>
       <div>
         <button

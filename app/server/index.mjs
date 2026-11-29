@@ -6,6 +6,7 @@ import { handleGemini } from './gemini.mjs'
 import { handleSession } from './session.mjs'
 import { handleLiveToken } from './liveToken.mjs'
 import { setSecurityHeaders } from './headers.mjs'
+import { handleTelemetry, isTelemetryRoute } from './telemetry.mjs'
 try {
   process.loadEnvFile('.env.local')
 } catch {
@@ -43,6 +44,7 @@ createServer(async (req, res) => {
   if (url.pathname === '/api/gemini') return handleGemini(req, res)
   if (url.pathname === '/api/session') return handleSession(req, res)
   if (url.pathname === '/api/live-token') return handleLiveToken(req, res)
+  if (isTelemetryRoute(url.pathname)) return handleTelemetry(req, res, url)
   if (!['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(405)
     res.end()

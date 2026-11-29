@@ -62,6 +62,8 @@ export class PendulumRuntime {
   private remainder = 0
   private speed = 1
   private paused = false
+  private sampleTick = 0
+  onSample?: (state: ReturnType<PendulumRuntime['snapshot']>) => void
   private heldBob: string | null = null
 
   constructor(scene: WorldScene) {
@@ -110,6 +112,7 @@ export class PendulumRuntime {
   reset(): void {
     this.state = this.initialState()
     this.elapsed = 0
+    this.sampleTick = 0
     this.remainder = 0
     this.heldBob = null
   }
@@ -193,6 +196,10 @@ export class PendulumRuntime {
       this.state = this.integrate(this.state, TICK)
       this.elapsed += TICK
       this.remainder -= TICK
+      if (this.onSample && ++this.sampleTick === 8) {
+        this.sampleTick = 0
+        this.onSample(this.snapshot())
+      }
     }
     this.remainder = Math.max(0, this.remainder)
   }

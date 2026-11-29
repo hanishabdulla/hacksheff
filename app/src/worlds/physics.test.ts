@@ -172,3 +172,17 @@ test('strongly unequal masses and short links pass through near alignment with f
   near(state.time, 1, 1e-12)
   near(state.totalEnergy / initial, 1, 1e-4)
 })
+
+test('telemetry observes at 30 Hz without altering RK4 state', () => {
+  const reference = new PendulumRuntime(createPendulumScene(true))
+  const instrumented = new PendulumRuntime(createPendulumScene(true))
+  const times: number[] = []
+  instrumented.onSample = state => times.push(state.time)
+  for (let frame = 0; frame < 60; frame++) {
+    reference.step(1 / 60)
+    instrumented.step(1 / 60)
+  }
+  assert.equal(times.length, 30)
+  times.forEach((time, i) => near(time, (i + 1) / 30, 1e-12))
+  assert.deepEqual(instrumented.snapshot(), reference.snapshot())
+})

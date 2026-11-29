@@ -47,6 +47,26 @@ Serverless or multiple instances additionally require durable Upstash-compatible
 
 Without a cloud connection, drawing and already saved local models work. **chalk → Reference pendulum · local** adds an explicitly labelled reference, not handwriting recognition. The library can also add the last saved experiment. Notebook pages, previews, assets and attachment placement live in tldraw IndexedDB. Wait briefly for autosave before closing the browser.
 
+## Tiger Data
+
+Chalk keeps the notebook editable while offline. With **Share anonymous lab data with my class** enabled (the demo default), a separate IndexedDB outbox records pendulum run parameters, 30 Hz state and energy samples, and activity categories. It sends batches when connected and removes them after an acknowledgement. Class Lab receives a random device UUID and allowlisted topic labels. Names, notebook content, and question text stay out of telemetry. Turning sharing off discards unsent data and stops recording new lab activity.
+
+From `app/`, set the server-only `TIGER_DATABASE_URL` in the ignored `.env.local` or inject it into the Node process environment. Use a Tiger Data PostgreSQL connection URL with `sslmode=require`. Chalk enforces certificate and hostname verification when connecting.
+
+```bash
+npm run db:check
+npm run db:migrate  # safe to run again
+npm run db:seed     # adds 30 labelled simulated runs and compresses eligible chunks
+npm run build
+npm start
+```
+
+On the Vultr VM, inject the same server environment variables into the Node production service. Keep credentials out of Git and client-side Vite variables. If Tiger Data IP allowlisting is enabled, add the VM's outbound IP. Serve the app over HTTPS through a reverse proxy that preserves the public Host header so browser secure-context features and same-origin API requests work. The telemetry and Class Lab routes run in the Node server on the same origin as Chalk.
+
+To demo, open **chalk → Class Lab** for the simulated runs, fitted period curve, and compression stats. Open **chalk → Reference pendulum · local**, then open its attachment. For a run to count toward the small-angle fit, drag the bob near vertical before releasing it. Let it run for at least eight simulated seconds, return to the notebook, and reopen Class Lab to see the point for this device. Block `/api/telemetry/batch` while running another trial to see the queued sample count, then unblock it to see the run sync. The app needs to be open before going offline.
+
+With a migrated, seeded database and the production server running, `node scripts/tiger-lab-smoke.mjs` verifies the live and offline paths in a fresh browser and adds two real test trials to Class Lab.
+
 ## iPad
 
 Use trusted HTTPS on the iPad; plain LAN HTTP cannot access the microphone. Localhost is secure on the development computer only. A reverse proxy or HTTPS tunnel can forward port 5173, including `/api/tts`. Grant microphone access from a tap. Recording always uses tap-to-speak, including on Safari. AudioContext is unlocked in explicit selection/microphone/replay gestures. Microphone tracks are released after a turn, cancellation, page switch or backgrounding.

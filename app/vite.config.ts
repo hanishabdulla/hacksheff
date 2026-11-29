@@ -52,9 +52,22 @@ export default defineConfig(({ mode }) => {
       })
     },
   }
+  const telemetry = {
+    name: 'chalk-telemetry',
+    configureServer(server: any) {
+      server.middlewares.use(async (req: any, res: any, next: () => void) => {
+        const url = new URL(req.url, 'http://localhost')
+        if (!/^\/api\/(telemetry|class|db)\//.test(url.pathname)) return next()
+        // @ts-ignore Shared JavaScript server module.
+        const { handleTelemetry, isTelemetryRoute } = await import('./server/telemetry.mjs')
+        if (!isTelemetryRoute(url.pathname)) return next()
+        await handleTelemetry(req, res, url, env)
+      })
+    },
+  }
   return {
     define: { __CHALK_BUILD_ID__: JSON.stringify(buildId) },
-    plugins: [react(), tts, offlineManifest],
+    plugins: [react(), tts, telemetry, offlineManifest],
     server: {
       host: true,
       port: 5173,

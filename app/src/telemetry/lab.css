@@ -1,0 +1,54 @@
+.page-save-text { display: inline-flex; align-items: center; gap: 5px; }
+.lab-status {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 2px 7px;
+  border: 1px solid #d8e0dc;
+  border-radius: 12px;
+  background: #f5f8f5;
+  color: #486457;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.notebook-dialog.lab-dialog {
+  width: min(650px, calc(100% - 24px));
+  max-height: 90dvh;
+  overflow: auto;
+}
+.lab-dialog::backdrop { background: #23334266; }
+.lab-dialog h3 { margin: 18px 0 6px; font-size: 14px; }
+.lab-dialog p { margin: 8px 0; }
+.lab-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 12px 0;
+}
+.lab-metrics > div {
+  padding: 10px;
+  border-radius: 9px;
+  background: #f0f5f3;
+}
+.lab-metrics dt { font-size: 11px; color: #496158; }
+.lab-metrics dd { margin: 4px 0 0; font-size: clamp(15px, 3vw, 24px); font-variant-numeric: tabular-nums; }
+.lab-plot { display: block; width: 100%; }
+.lab-plot text { fill: #485563; font-size: 12px; }
+.lab-grid path { stroke: #dce3e7; }
+.lab-fit { stroke: #577367; stroke-width: 1.6; stroke-dasharray: 4 3; fill: none; }
+.lab-point.simulated-class { fill: #8a95a0; }
+.lab-point.class-run { fill: #496685; }
+.lab-point.this-device { fill: #16725d; stroke: white; stroke-width: 1.5; }
+.lab-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11px; }
+.lab-key::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; background: #496685; }
+.lab-key.simulated-class::before { background: #8a95a0; }
+.lab-key.this-device::before { background: #16725d; }
+.lab-questions { list-style: none; padding: 0; }
+.lab-questions li { display: grid; grid-template-columns: minmax(100px, 1fr) 2fr auto; gap: 12px; align-items: center; font-size: 13px; }
+.lab-questions meter { width: 100%; }
+.lab-dialog .lab-storage { padding-top: 10px; border-top: 1px solid #e4e9e7; color: #496158; font-size: 12px; }
+.notebook-dialog .lab-sharing { flex-direction: row; gap: 8px; align-items: center; }
+@media (max-width: 650px) {
+  .page-footer .page-save { visibility: visible; width: auto; }
+  .page-save-text { display: none; }
+  .lab-status { margin-inline-start: 0; }
+}

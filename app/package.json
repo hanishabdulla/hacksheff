@@ -9,10 +9,13 @@
     "build": "tsc -b && vite build",
     "preview": "node server/index.mjs",
     "start": "node server/index.mjs",
-    "test": "NODE_ENV=test tsx --test src/ai/*.test.ts src/worlds/*.test.ts src/notebook/*.test.ts src/pearce/*.test.ts src/simulation/*.test.ts server/*.test.mjs",
+    "test": "NODE_ENV=test tsx --test src/ai/*.test.ts src/worlds/*.test.ts src/notebook/*.test.ts src/pearce/*.test.ts src/simulation/*.test.ts src/telemetry/*.test.ts server/*.test.mjs",
     "test:browser": "node scripts/notebook-scroll-smoke.mjs && node scripts/notebook-smoke.mjs && node scripts/workshop-smoke.mjs",
     "prebuild": "node scripts/build-widget-programs.mjs",
-    "predev": "node scripts/build-widget-programs.mjs"
+    "predev": "node scripts/build-widget-programs.mjs",
+    "db:check": "node scripts/db-check.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:seed": "tsx scripts/seed-class.mjs"
   },
   "dependencies": {
     "@google/genai": "latest",
@@ -22,6 +25,7 @@
     "@tldraw/assets": "5.6.2",
     "lucide-react": "latest",
     "occt-import-js": "^0.0.23",
+    "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "^0.187.0",
@@ -33,6 +37,7 @@
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "fake-indexeddb": "^6.2.8",
     "playwright": "^1.65.1",
     "tsx": "^4.23.15",
     "typescript": "~5.7.2",
