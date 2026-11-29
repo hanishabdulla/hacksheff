@@ -2,7 +2,14 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig(({ mode }) => {
-  const env = { ...process.env, ...loadEnv(mode, process.cwd(), ''), CHALK_DEV: 'true' }
+  const loaded = loadEnv(mode, process.cwd(), '')
+  const env = {
+    ...process.env,
+    ...loaded,
+    GEMINI_API_KEY:
+      process.env.GEMINI_API_KEY || loaded.GEMINI_API_KEY || loaded.VITE_GEMINI_API_KEY || '',
+    CHALK_DEV: 'true',
+  }
   const buildId = mode === 'development' ? 'dev' : Date.now().toString(36)
   const tts = {
     name: 'chalk-tts',
@@ -21,6 +28,11 @@ export default defineConfig(({ mode }) => {
         // @ts-ignore Shared JavaScript server module.
         const { handleGemini } = await import('./server/gemini.mjs')
         await handleGemini(req, res, env)
+      })
+      server.middlewares.use('/api/live-token', async (req: any, res: any) => {
+        // @ts-ignore Shared JavaScript server module.
+        const { handleLiveToken } = await import('./server/liveToken.mjs')
+        await handleLiveToken(req, res, env)
       })
     },
   }

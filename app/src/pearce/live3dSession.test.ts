@@ -33,7 +33,7 @@ test('PEARCE_LIVE_TOOLS and WORKSHOP_LIVE_TOOLS declare complete bidirectional 3
   }
 })
 
-test('Live3DTutorSession fails gracefully with a calm status when no API key is configured', async () => {
+test('Live3DTutorSession fails gracefully with a calm status when no key or server token is available', async () => {
   const statuses: Array<{ status: Live3DStatus; detail?: string }> = []
   const session = new Live3DTutorSession({
     apiKey: '   ',
@@ -55,7 +55,7 @@ test('Live3DTutorSession fails gracefully with a calm status when no API key is 
   assert.equal(ok, false)
   assert.equal(session.isConnected, false)
   assert.equal(statuses.at(-1)?.status, 'error')
-  assert.match(statuses.at(-1)?.detail || '', /Gemini API key/i)
+  assert.ok((statuses.at(-1)?.detail || '').length > 0)
 
   // Calling interaction/mute/text/disconnect on an inactive session must never throw.
   session.notifyInteraction('orbited')

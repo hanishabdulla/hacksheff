@@ -88,6 +88,7 @@ export class AudioEngine {
    * MUST be called synchronously inside a user tap/click handler on iPad Safari!
    */
   unlockSync(): void {
+    if (typeof window === 'undefined') return
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||

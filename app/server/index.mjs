@@ -4,6 +4,7 @@ import { resolve, extname } from 'node:path'
 import { handleTts } from './tts.mjs'
 import { handleGemini } from './gemini.mjs'
 import { handleSession } from './session.mjs'
+import { handleLiveToken } from './liveToken.mjs'
 import { setSecurityHeaders } from './headers.mjs'
 try {
   process.loadEnvFile('.env.local')
@@ -41,6 +42,7 @@ createServer(async (req, res) => {
   if (url.pathname === '/api/tts') return handleTts(req, res)
   if (url.pathname === '/api/gemini') return handleGemini(req, res)
   if (url.pathname === '/api/session') return handleSession(req, res)
+  if (url.pathname === '/api/live-token') return handleLiveToken(req, res)
   if (!['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(405)
     res.end()

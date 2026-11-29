@@ -7,6 +7,7 @@ import {
 } from '@google/genai'
 import { AudioEngine, arrayBufferToBase64 } from './audioEngine'
 import { detectBestModels, type TutorStyle } from './geminiSession'
+import { requestLiveToken } from './service'
 
 export type Live3DStatus =
   | 'idle'
@@ -283,30 +284,55 @@ export class Live3DTutorSession {
    */
   async start(): Promise<boolean> {
     if (this.closed) return false
-    const key = this.opts.apiKey.trim()
-    if (!key) {
-      this.opts.callbacks.onStatus('error', 'Add your Gemini API key in Settings for live 3D voice.')
-      return false
-    }
 
     this.audio.unlockSync()
     this.opts.callbacks.onStatus('connecting', 'Starting microphone & Gemini Live…')
 
-    // Start mic in parallel with model detection so connection feels instant.
-    const [micOk, detected] = await Promise.all([
-      this.audio.initMic(),
-      detectBestModels(key),
-    ])
+    const directKey = this.opts.apiKey.trim()
+    let authKey = directKey
+    let liveModel = ''
+    let apiVersion: 'v1alpha' | 'v1beta' = 'v1beta'
+    let micOk = false
+
+    if (directKey) {
+      const [micRes, detected] = await Promise.all([
+        this.audio.initMic(),
+        detectBestModels(directKey),
+      ])
+      micOk = micRes
+      liveModel =
+        detected.liveModel ||
+        detected.allLiveModels[0] ||
+        'gemini-2.5-flash-native-audio-latest'
+      apiVersion = 'v1beta'
+    } else {
+      // Server-only credential architecture: mint a single-use ephemeral token via /api/live-token.
+      try {
+        const [micRes, minted] = await Promise.all([
+          this.audio.initMic(),
+          requestLiveToken(),
+        ])
+        micOk = micRes
+        authKey = minted.token
+        liveModel = minted.model
+        apiVersion = minted.apiVersion
+      } catch (err) {
+        this.audio.releaseMic()
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Live 3D voice requires server-side Gemini configuration.'
+        this.opts.callbacks.onStatus('error', msg)
+        return false
+      }
+    }
+
     if (this.closed) {
       this.audio.releaseMic()
       return false
     }
 
     this.micReady = micOk
-    const liveModel =
-      detected.liveModel ||
-      detected.allLiveModels[0] ||
-      'gemini-2.5-flash-native-audio-latest'
     this.activeModel = liveModel
 
     this.audio.onMicRms = (rms) => {
@@ -356,8 +382,8 @@ export class Live3DTutorSession {
 
     try {
       const ai = new GoogleGenAI({
-        apiKey: key,
-        httpOptions: { apiVersion: 'v1beta' },
+        apiKey: authKey,
+        httpOptions: { apiVersion },
       })
 
       const session = await ai.live.connect({

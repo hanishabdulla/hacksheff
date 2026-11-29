@@ -331,3 +331,45 @@ export function createAIClient(options: ClientOptions = {}): AIClient {
     },
   }
 }
+
+export interface LiveTokenResponse {
+  token: string
+  model: string
+  apiVersion: 'v1alpha' | 'v1beta'
+}
+
+/**
+ * Requests a single-use, short-lived Gemini Live ephemeral token from the same-origin
+ * server endpoint so the browser never needs direct access to GEMINI_API_KEY.
+ */
+export async function requestLiveToken(
+  signal?: AbortSignal,
+  transport: typeof fetch = fetch
+): Promise<LiveTokenResponse> {
+  const controller = new AbortController()
+  const abort = () => controller.abort(signal?.reason)
+  if (signal?.aborted) abort()
+  else signal?.addEventListener('abort', abort, { once: true })
+  const timer = setTimeout(() => controller.abort(new AIServiceError(504, safeError(504))), 15_000)
+  try {
+    const response = await authorized(
+      '/api/live-token',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+      transport,
+      controller.signal
+    )
+    if (!response.ok) throw new AIServiceError(response.status, safeError(response.status))
+    const data = (await abortable(response.json(), controller.signal)) as Partial<LiveTokenResponse>
+    if (typeof data?.token !== 'string' || !data.token || typeof data?.model !== 'string') {
+      throw new AIServiceError(502, safeError(502))
+    }
+    return {
+      token: data.token,
+      model: data.model,
+      apiVersion: data.apiVersion === 'v1beta' ? 'v1beta' : 'v1alpha',
+    }
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', abort)
+  }
+}
