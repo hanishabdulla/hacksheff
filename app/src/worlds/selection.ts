@@ -33,10 +33,12 @@ function isStudentShape(editor: Editor, shape: TLShape) {
   // Exporting a container also exports every child, including unrelated ink and annotations.
   return (
     !shape.meta.ai &&
+    shape.type !== 'attachment' &&
+    shape.type !== 'widget' &&
     shape.type !== 'group' &&
     !editor.isShapeHidden(shape) &&
     editor.getSortedChildIdsForParent(shape.id).length === 0 &&
-    !editor.getShapeAncestors(shape).some((ancestor) => ancestor.meta.ai)
+    !editor.getShapeAncestors(shape).some((ancestor) => ancestor.meta.ai || ancestor.type === 'attachment' || ancestor.type === 'widget')
   )
 }
 

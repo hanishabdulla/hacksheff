@@ -300,6 +300,7 @@ function Attachment({ shape }: { shape: AttachmentShape }) {
           {['waiting', 'syncing', 'preview'].includes(synchronization?.status || '') && (
             <LoaderCircle className="spin" size={11} aria-label="Syncing model" />
           )}
+          {synchronization?.status === 'paused' && <span aria-label="Model update paused" title="Waiting for connectivity or demo access">Update pending · </span>}
           {synchronization?.status === 'error' && (
             <AlertCircle size={11} aria-label="Model update needs attention" />
           )}

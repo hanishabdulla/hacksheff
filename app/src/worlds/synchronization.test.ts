@@ -291,3 +291,21 @@ test('restored source IDs keep the original admission envelope instead of drifti
   assert.ok(changes[0].shapeIds.includes('shape:near-source'))
   assert.ok(!changes[0].shapeIds.includes('shape:drift-after-reload'))
 })
+
+test('erased mass labels can be replaced inside the original source envelope after reload', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const mass = shape('old-mass-label', 10, 170, 40, 12, 'line')
+  const board = mockEditor(pivot, bob, mass), changes: DiagramSelection[] = []
+  const original = { ...selection, shapeIds: [...selection.shapeIds, mass.id], bounds: { x: 0, y: 0, w: 100, h: 200 } }
+  const sync = createDiagramSynchronizer(board.editor, original, next => changes.push(next), {
+    debounceMs, originalSourceIds: original.shapeIds, referenceBounds: original.bounds,
+  })
+  t.after(sync.dispose)
+  board.edit({ remove: [mass] })
+  t.mock.timers.tick(debounceMs)
+  assert.equal(changes[0].bounds.y + changes[0].bounds.h, 95)
+  board.edit({ add: [shape('new-mass-label', 10, 170, 45, 12, 'line'), shape('unrelated-note', 400, 400, 30, 12)] })
+  t.mock.timers.tick(debounceMs)
+  assert.ok(changes[1].shapeIds.includes('shape:new-mass-label'))
+  assert.ok(!changes[1].shapeIds.includes('shape:unrelated-note'))
+})

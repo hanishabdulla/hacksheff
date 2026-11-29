@@ -1,3 +1,5 @@
+import { authenticatedFetch } from '../ai/service'
+import { recordStage } from '../ai/diagnostics'
 export interface Alignment {
   characters: string[]
   character_start_times_seconds: number[]
@@ -83,7 +85,7 @@ export class TutorVoice {
   async speak(text: string) {
     this.stop()
     this.lastText = text
-    if (this.muted) {
+    if (this.muted || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
       this.update(text, 'text')
       return
     }
@@ -91,13 +93,15 @@ export class TutorVoice {
     this.request = new AbortController()
     this.update(text, 'processing')
     try {
-      const response = await fetch('/api/tts', {
+      const requestStarted = performance.now()
+      const response = await authenticatedFetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: text.slice(0, 1600) }),
         signal: this.request.signal,
       })
       const data = await response.json()
+      recordStage({ stage: 'speech-request', ms: performance.now() - requestStarted, outcome: response.ok ? 'ok' : 'error' })
       if (!response.ok) throw new Error(data.error || 'Voice unavailable. Read your answer below.')
       if (revision !== this.revision) return
       if (!this.context || this.context.state !== 'running')
@@ -129,6 +133,7 @@ export class TutorVoice {
           this.update('', 'idle')
         }
       }
+      recordStage({ stage: 'speech-playback', ms: performance.now() - requestStarted, outcome: 'ok' })
       source.start()
       tick()
     } catch (error) {

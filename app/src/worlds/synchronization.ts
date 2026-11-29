@@ -5,7 +5,7 @@ type Bounds = DiagramSelection['bounds']
 const attachmentGap = 18
 
 function isStudentShape(record: TLRecord): record is TLShape {
-  return record.typeName === 'shape' && !record.meta.ai && record.type !== 'attachment'
+  return record.typeName === 'shape' && !record.meta.ai && record.type !== 'attachment' && record.type !== 'widget'
 }
 
 function isDiagramShape(record: TLRecord): record is TLShape {
@@ -64,6 +64,9 @@ export function createDiagramSynchronizer(
   let selectedIds = new Set(initial.shapeIds)
   let originalIds = originalSourceIds ? new Set(originalSourceIds) : selectedIds
   let referenceBounds = restoredBounds || initial.bounds
+  // Keep the student's original selection available for replacement labels after erasure.
+  // Surviving geometry may shrink; that must not erase the admitted source region on reload.
+  let sourceEnvelope = { ...(restoredBounds || initial.bounds) }
   let expansion = Math.max(96, Math.max(referenceBounds.w, referenceBounds.h) * 1.25)
   const addedIds = new Set<TLShapeId>()
   let selectedChanged = false
@@ -131,7 +134,7 @@ export function createDiagramSynchronizer(
       for (const [id, bounds] of candidates) {
         const attached = contains(referenceBounds, bounds, expansion) &&
           diagramBounds.some(member => touches(member, bounds))
-        if (contains(activeBounds, bounds) || attached) {
+        if (contains(activeBounds, bounds) || contains(sourceEnvelope, bounds) || attached) {
           members.set(id, bounds)
           diagramBounds.push(bounds)
           candidates.delete(id)
@@ -166,7 +169,7 @@ export function createDiagramSynchronizer(
     if (selectedIds.has(shape.id)) return true
     const bounds = editor.getShapePageBounds(shape)
     if (!bounds || !contains(referenceBounds, bounds, expansion)) return false
-    return contains(selection.bounds, bounds) || [...selectedIds].some(id => {
+    return contains(selection.bounds, bounds) || contains(sourceEnvelope, bounds) || [...selectedIds].some(id => {
       const member = onPage(id as TLShapeId)
       const memberBounds = member && editor.getShapePageBounds(member)
       return !!memberBounds && touches(memberBounds, bounds)
@@ -234,6 +237,7 @@ export function createDiagramSynchronizer(
       selectedIds = new Set(next.shapeIds)
       originalIds = selectedIds
       referenceBounds = next.bounds
+      sourceEnvelope = { ...next.bounds }
       expansion = Math.max(96, Math.max(next.bounds.w, next.bounds.h) * 1.25)
     },
     dispose() {

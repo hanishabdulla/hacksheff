@@ -1,78 +1,83 @@
-/** Same-origin proxy shared by Vite and the production Node server. No credentials reach Vite's client env. */
+import {
+  authenticate,
+  boundedEnv,
+  failure,
+  HttpError,
+  json,
+  readJson,
+  requestDeadline,
+  withSignal,
+} from './security.mjs'
+import { reservePaidUsage } from './limits.mjs'
+/** ElevenLabs credentials and voice identity remain server-only; the shared demo session protects billing. */
 export async function handleTts(req, res, env = process.env) {
   res.setHeader('Cache-Control', 'no-store')
-  const fail = (status, error) => {
-    res.statusCode = status
-    res.setHeader('Content-Type', 'application/json')
-    res.end(JSON.stringify({ error }))
-  }
-  if (req.method !== 'POST') return fail(405, 'Use POST.')
-  if (req.headers.origin) {
-    try {
-      if (new URL(req.headers.origin).host !== req.headers.host)
-        return fail(403, 'Same-origin requests only.')
-    } catch {
-      return fail(403, 'Invalid request origin.')
-    }
-  }
-  if (!env.ELEVENLABS_API_KEY)
-    return fail(503, 'Tutor voice is not configured. Text is still available.')
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 25_000)
-  res.on('close', () => {
-    if (!res.writableEnded) controller.abort()
-  })
+  let deadline, release
   try {
-    let body = ''
-    for await (const chunk of req) {
-      body += chunk
-      if (Buffer.byteLength(body) > 10_000) return fail(413, 'Question is too long.')
-    }
-    let input
-    try {
-      input = JSON.parse(body)
-    } catch {
-      return fail(400, 'Invalid request.')
-    }
-    if (typeof input.text !== 'string' || !input.text.trim() || input.text.length > 1600)
-      return fail(400, 'Speech must contain 1–1600 characters.')
-    const voice = encodeURIComponent(env.ELEVENLABS_VOICE_ID || 'JBFqnCBsd6RMkjVDRZzb')
-    const upstream = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`,
-      {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: input.text,
-          model_id: env.ELEVENLABS_MODEL_ID || 'eleven_flash_v2_5',
-          voice_settings: { stability: 0.55, similarity_boost: 0.75 },
-        }),
-      }
+    if (req.method !== 'POST') throw new HttpError(405, 'Use POST.')
+    const session = authenticate(req, env)
+    if (!env.ELEVENLABS_API_KEY)
+      throw new HttpError(503, 'Tutor voice is not configured. Text is still available.')
+    deadline = requestDeadline(req, res, boundedEnv(env, 'CHALK_TTS_TIMEOUT_MS', 25000, 25000))
+    const input = await readJson(req, 10000, deadline.signal)
+    if (
+      !input ||
+      typeof input !== 'object' ||
+      Array.isArray(input) ||
+      Object.keys(input).some((k) => k !== 'text') ||
+      typeof input.text !== 'string' ||
+      !input.text.trim() ||
+      input.text.length > 1600
     )
-    if (!upstream.ok)
-      return fail(
+      throw new HttpError(400, 'Speech must contain 1–1600 characters.')
+    release = await reservePaidUsage(req, env, session.id, Math.max(64, input.text.length))
+    const voice = env.ELEVENLABS_VOICE_ID || 'JBFqnCBsd6RMkjVDRZzb'
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(voice))
+      throw new HttpError(503, 'Tutor voice configuration is invalid.')
+    deadline.signal.throwIfAborted()
+    const upstream = await withSignal(
+      fetch(
+        `https://api.elevenlabs.io/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`,
+        {
+          method: 'POST',
+          signal: deadline.signal,
+          headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: input.text,
+            model_id: env.ELEVENLABS_MODEL_ID || 'eleven_flash_v2_5',
+            voice_settings: { stability: 0.55, similarity_boost: 0.75 },
+          }),
+        }
+      ),
+      deadline.signal
+    )
+    if (!upstream.ok) {
+      void upstream.body?.cancel().catch(() => {})
+      throw new HttpError(
         upstream.status === 429 ? 429 : 502,
-        upstream.status === 429
-          ? 'Tutor voice is busy. Please retry shortly.'
-          : 'Tutor voice unavailable. Your answer is shown as text.'
+        'Tutor voice unavailable. Your answer is shown as text.'
       )
-    const result = await upstream.json()
-    if (!result.audio_base64) return fail(502, 'Tutor voice returned no audio.')
-    res.setHeader('Content-Type', 'application/json')
-    res.end(
-      JSON.stringify({
-        audio_base64: result.audio_base64,
-        alignment: result.normalized_alignment || result.alignment || null,
-      })
+    }
+    const result = await withSignal(upstream.json(), deadline.signal)
+    if (
+      typeof result?.audio_base64 !== 'string' ||
+      !result.audio_base64 ||
+      result.audio_base64.length > 8000000
     )
-  } catch {
-    if (!res.destroyed)
-      fail(
-        controller.signal.aborted ? 504 : 502,
-        'Tutor voice could not connect. Your answer is still available.'
-      )
+      throw new HttpError(502, 'Tutor voice returned no usable audio.')
+    json(res, 200, {
+      audio_base64: result.audio_base64,
+      alignment: result.normalized_alignment || result.alignment || null,
+    })
+  } catch (error) {
+    failure(
+      res,
+      deadline?.signal.aborted
+        ? new HttpError(504, 'Tutor voice took too long. Your answer is still available.')
+        : error
+    )
   } finally {
-    clearTimeout(timeout)
+    deadline?.dispose()
+    if (release) await release().catch(() => {})
   }
 }

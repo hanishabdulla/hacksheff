@@ -136,6 +136,18 @@ test('capture never falls back to whole-notebook export for an empty or invalid 
   assert.equal(exportCalls.length, 0)
 })
 
+test('generated attachments and widgets never contaminate a neighbouring student source crop', async () => {
+  const geometry = new Rectangle2d({ width: 5, height: 5, isFilled: true }), transform = Mat.Translate(-30, 70)
+  const student = shapeFixture('student', geometry, transform)
+  const model = shapeFixture('model', geometry, transform), widget = shapeFixture('widget', geometry, transform)
+  model.shape = { ...model.shape, type: 'attachment' } as TLShape
+  widget.shape = { ...widget.shape, type: 'widget' } as TLShape
+  const { editor, exportCalls } = editorFixture([student, model, widget])
+  assert.deepEqual(collectDiagramShapes(editor, lasso), [student.shape.id])
+  await captureSelection(editor, { shapeIds: [student.shape.id, model.shape.id, widget.shape.id], bounds, imageDataUrl: '' })
+  assert.deepEqual(exportCalls[0][0], [student.shape.id])
+})
+
 test('capture recovers when notebook asset export never settles', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const student = shapeFixture('student', new Rectangle2d({ width: 5, height: 5, isFilled: true }))

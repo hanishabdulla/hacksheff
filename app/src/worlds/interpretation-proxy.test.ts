@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { InterpretationResult } from './contracts'
 import { interpretDiagram } from './interpretation'
 
+const sessionStatus = { authenticated: true, configured: true, requiresCode: false, csrfToken: 'test-token', gemini: true, tts: true }
 const explanation: InterpretationResult = {
   intent: 'explain',
   confidence: 0.92,
@@ -22,10 +23,12 @@ test('without a browser key or proxy, interpretation still asks for a key', asyn
 
 test('with no browser key, useProxy posts the REST body to the same-origin proxy', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/session') return Response.json(sessionStatus)
     assert.equal(url, '/api/gemini')
     assert.equal(init.method, 'POST')
-    const headers = init.headers as Record<string, string>
-    assert.equal(headers['x-goog-api-key'], undefined)
+    const headers = new Headers(init.headers)
+    assert.equal(headers.get('x-goog-api-key'), null)
+    assert.equal(headers.get('X-Chalk-CSRF'), 'test-token')
     const body = JSON.parse(init.body as string)
     assert.equal(body.model, 'gemini-flash-test')
     const [context, image, voice] = body.contents[0].parts
@@ -39,28 +42,29 @@ test('with no browser key, useProxy posts the REST body to the same-origin proxy
   })
   const result = await interpretDiagram({ ...options, useProxy: true, audio: { wavBase64: 'd2F2', durationMs: 300 } })
   assert.deepEqual(result, explanation)
-  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(fetch.mock.calls.filter(call => call.arguments[0] === '/api/gemini').length, 1)
 })
 
-test('a browser key keeps the direct Gemini path even when the proxy is available', async t => {
+test('the supported server configuration takes precedence over a stale browser key', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async (url: string) => {
-    assert.equal(new URL(url).pathname, '/v1beta/models/gemini-flash-test:generateContent')
+    if (url === '/api/session') return Response.json(sessionStatus)
+    assert.equal(url, '/api/gemini')
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(explanation) }] } }] })
   })
   assert.deepEqual(await interpretDiagram({ ...options, apiKey: 'browser-key', useProxy: true }), explanation)
-  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(fetch.mock.calls.filter(call => call.arguments[0] === '/api/gemini').length, 1)
 })
 
 test('proxy failures map to calm messages without API-key advice or upstream text', async t => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+  const fetch = t.mock.method(globalThis, 'fetch', async (url: string) => url === '/api/session' ? Response.json(sessionStatus) :
     Response.json({ error: 'private upstream detail' }, { status: 503 }))
   await assert.rejects(interpretDiagram({ ...options, useProxy: true }), { message: /not configured/ })
-  fetch.mock.mockImplementation(async () => Response.json({ error: 'x' }, { status: 429 }))
-  await assert.rejects(interpretDiagram({ ...options, useProxy: true }), { message: /rate or quota/ })
-  fetch.mock.mockImplementation(async () => Response.json({ error: 'x' }, { status: 403 }))
+  fetch.mock.mockImplementation(async (url: string) => url === '/api/session' ? Response.json(sessionStatus) : Response.json({ error: 'x' }, { status: 429 }))
+  await assert.rejects(interpretDiagram({ ...options, useProxy: true }), { message: /budget limit/ })
+  fetch.mock.mockImplementation(async (url: string) => url === '/api/session' ? Response.json(sessionStatus) : Response.json({ error: 'x' }, { status: 403 }))
   await assert.rejects(interpretDiagram({ ...options, useProxy: true }), (error: Error) =>
-    !/API key/.test(error.message) && /connection/.test(error.message))
-  fetch.mock.mockImplementation(async () => Response.json({ candidates: [] }))
+    !/API key/.test(error.message) && /demo access/.test(error.message))
+  fetch.mock.mockImplementation(async (url: string) => url === '/api/session' ? Response.json(sessionStatus) : Response.json({ candidates: [] }))
   await assert.rejects(interpretDiagram({ ...options, useProxy: true }), /unreadable/)
 })
 

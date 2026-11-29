@@ -453,6 +453,27 @@ test('offline changes resume after credentials arrive, and fingerprints ignore a
   manager.dispose()
 })
 
+test('server-only restored source jobs recover one transient capture failure before any interpretation', async () => {
+  const ink = source('ink'), saved = attachment('model', [ink.id]), b = board(ink, saved), watch = watchFixture()
+  let captures = 0, calls = 0
+  const config = options(b.editor, { apiKey: '', proxyAvailable: true, interpret: async request => {
+    assert.equal(request.useProxy, true)
+    calls++
+    return { intent: 'simulate', message: 'Updated.', scene: request.previousScene }
+  } })
+  const manager = createAttachmentAssociationManager(b.editor, () => config, () => {}, {
+    watch: watch.watch, capture: async (_editor, selection) => {
+      if (++captures === 1) throw new Error('The drawing capture took too long. Try again when assets finish loading.')
+      return { ...selection, imageDataUrl: 'data:recovered' }
+    },
+  })
+  b.edit(ink.id, { path: 'changed' }); watch.change(0)
+  await settle()
+  assert.equal(captures, 2); assert.equal(calls, 1)
+  assert.equal(b.shapes.get(saved.id).meta.chalkSync.status, 'idle')
+  manager.dispose()
+})
+
 test('a manual parameter changed while its alpha preview is pending is never lost by sync completion', async () => {
   const ink = source('ink'),
     saved = attachment('model', [ink.id]),

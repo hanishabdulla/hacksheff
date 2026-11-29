@@ -1,4 +1,11 @@
-import { injectWidgetSecurityAndBridge } from './widgetSecurity'
+import { useEffect, useMemo, useRef } from 'react'
+import {
+  injectWidgetSecurityAndBridge,
+  isSafeWidgetImage,
+  widgetDescriptorForContent,
+  WIDGET_STATE_MESSAGE,
+} from './widgetSecurity'
+import { validateWidgetDescriptor } from './widgetSubset'
 import {
   BaseBoxShapeUtil,
   HTMLContainer,
@@ -6,6 +13,7 @@ import {
   T,
   TLShape,
   stopEventPropagation,
+  type Editor,
 } from 'tldraw'
 
 declare module 'tldraw' {
@@ -69,14 +77,13 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
 
   component(shape: WidgetShape) {
     const { w, h, title, html, imageUrl, status, errorText } = shape.props
-    const isDiagram = Boolean(imageUrl)
+    const isImage = Boolean(imageUrl && isSafeWidgetImage(imageUrl))
+    const isDiagram = isImage || widgetDescriptorForContent(html)?.kind === 'illustration'
     const isLocal = (shape.meta as Record<string, unknown>)?.source === 'local'
-    const srcDoc =
-      status === 'ready' && html && !isDiagram ? injectWidgetSecurityAndBridge(shape.id, html) : ''
     const badge = isDiagram
       ? 'Diagram · draw on top'
       : isLocal
-        ? 'Verified · offline'
+        ? 'Local reference · offline'
         : status === 'loading'
           ? 'Building…'
           : 'Live · touch'
@@ -254,7 +261,7 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
             </div>
           )}
 
-          {status === 'ready' && isDiagram && (
+          {status === 'ready' && isImage && (
             <img
               src={imageUrl}
               alt={title}
@@ -272,20 +279,12 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
             />
           )}
 
-          {status === 'ready' && !isDiagram && (
-            <iframe
+          {status === 'ready' && !isImage && (
+            <SafeWidgetFrame
+              shape={shape}
+              editor={this.editor}
+              html={html || (imageUrl ? 'unsupported-external-image' : '')}
               title={title}
-              sandbox="allow-scripts"
-              referrerPolicy="no-referrer"
-              data-chalk-widget={shape.id}
-              srcDoc={srcDoc}
-              style={{
-                width: '100%',
-                height: '100%',
-                border: 0,
-                display: 'block',
-                background: UI.paper,
-              }}
             />
           )}
         </div>
@@ -298,4 +297,80 @@ export class WidgetShapeUtil extends BaseBoxShapeUtil<WidgetShape> {
     path.roundRect(0, 0, shape.props.w, shape.props.h, 14)
     return path
   }
+}
+
+/** Saves validated control state without reloading the iframe on every slider movement. */
+function SafeWidgetFrame({
+  shape,
+  editor,
+  html,
+  title,
+}: {
+  shape: WidgetShape
+  editor: Editor
+  html: string
+  title: string
+}) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const source = useMemo(() => {
+    const state = shape.meta.widgetState as { source?: string; descriptor?: unknown } | undefined
+    let content = html
+    if (state?.source === html && widgetDescriptorForContent(html)) {
+      try {
+        const d = validateWidgetDescriptor(state.descriptor)
+        if (d.kind === widgetDescriptorForContent(html)?.kind) content = JSON.stringify(d)
+      } catch {
+        /* Invalid persisted UI state falls back to the original validated descriptor. */
+      }
+    }
+    return injectWidgetSecurityAndBridge(shape.id, content)
+  }, [html, shape.id])
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (
+        e.source !== frame.current?.contentWindow ||
+        !e.data ||
+        e.data.type !== WIDGET_STATE_MESSAGE
+      )
+        return
+      const original = widgetDescriptorForContent(html)
+      if (!original) return
+      try {
+        const descriptor = validateWidgetDescriptor(e.data.descriptor)
+        if (descriptor.kind !== original.kind) return
+        const current = editor.getShape(shape.id)
+        if (!current || current.type !== 'widget' || current.props.html !== html) return
+        editor.updateShape({
+          id: shape.id,
+          type: 'widget',
+          meta: {
+            ...current.meta,
+            widgetState: { source: html, descriptor: JSON.parse(JSON.stringify(descriptor)) },
+          },
+        })
+      } catch {
+        /* Unrecognized messages never reach notebook storage. */
+      }
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [editor, html, shape.id])
+  return (
+    <iframe
+      ref={frame}
+      title={title}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      data-chalk-widget={shape.id}
+      srcDoc={source}
+      style={{
+        width: '100%',
+        height: '100%',
+        border: 0,
+        display: 'block',
+        background: UI.paper,
+        pointerEvents: widgetDescriptorForContent(html)?.kind === 'illustration' ? 'none' : 'auto',
+      }}
+    />
+  )
 }

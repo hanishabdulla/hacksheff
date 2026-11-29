@@ -297,6 +297,7 @@ function loadServiceWorker(options: { failing?: string[]; existing?: Record<stri
   }
   const fetch = async (input: string | Request) => {
     const url = keyOf(input)
+    if (url.endsWith('/tldraw/asset-manifest.json')) return Response.json({ files: ['/tldraw/fonts/Shantell_Sans-Informal_Regular.woff2', '/tldraw/icons/icon/0_merged.svg', 'https://evil.example/x.js'] })
     if (url.endsWith('/asset-manifest.json'))
       return Response.json({ files: ['/assets/index-abc.js', '/assets/load-def.js', 'https://evil.example/x.js'] })
     return new Response('network')
@@ -320,7 +321,7 @@ test('public/sw.js applies the same policy as offlinePolicy.ts', () => {
   }
 })
 
-test('service worker install tolerates missing assets, precaches models and builds, and cleans old caches', async () => {
+test('service worker installs required shell/builds, avoids large optional downloads and cleans old caches', async () => {
   const sw = loadServiceWorker({
     failing: ['/models/LinkRods.step', '/mediapipe/wasm/vision_wasm_internal.wasm'],
     existing: { 'chalk-shell-old-build': ['https://chalk.test/'], 'other-app-cache': ['x'] },
@@ -328,28 +329,21 @@ test('service worker install tolerates missing assets, precaches models and buil
   let installing: Promise<unknown> | undefined
   sw.listeners.get('install')!({ waitUntil: (p: Promise<unknown>) => (installing = p) })
   await installing
-  assert.equal(sw.state().skipped, true)
+  assert.equal(sw.state().skipped, false, 'Do not force activation over an open notebook')
   const shell = [...sw.stores.get('chalk-shell-test-build')!.keys()].map((u) => new URL(u).pathname)
-  const statics = [...sw.stores.get('chalk-static-v1')!.keys()].map((u) => new URL(u).pathname)
+  const statics = [...sw.stores.get('chalk-static-test-build')!.keys()].map((u) => new URL(u).pathname)
   for (const path of ['/', '/index.html', '/manifest.webmanifest', '/assets/index-abc.js', '/assets/load-def.js'])
     assert.ok(shell.includes(path), path)
   assert.ok(!shell.some((path) => path.endsWith('x.js')))
-  for (const path of [
-    '/occt/worker.js',
-    '/mediapipe/hand_landmarker.task',
-    '/models/GearboxAssy.glb',
-    '/models/MechanicalAssembly.step',
-    '/models/2CylinderEngine.glb',
-    '/models/BallBearing.iges',
-  ])
-    assert.ok(statics.includes(path), path)
-  assert.ok(!statics.includes('/models/LinkRods.step'))
+  assert.ok(statics.includes('/fonts/Caveat.ttf'))
+  for (const path of ['/mediapipe/hand_landmarker.task', '/models/GearboxAssy.glb', '/occt/occt-import-js.wasm'])
+    assert.ok(!statics.includes(path), 'Large optional assets download only on use: ' + path)
 
   let activating: Promise<unknown> | undefined
   sw.listeners.get('activate')!({ waitUntil: (p: Promise<unknown>) => (activating = p) })
   await activating
   assert.equal(sw.state().claimed, true)
-  assert.deepEqual([...sw.stores.keys()].sort(), ['chalk-shell-test-build', 'chalk-static-v1', 'other-app-cache'])
+  assert.deepEqual([...sw.stores.keys()].sort(), ['chalk-shell-test-build', 'chalk-static-test-build', 'other-app-cache'])
 })
 
 test('service worker fetch handler leaves API, non-GET and cross-origin requests to the network', async () => {
@@ -367,4 +361,13 @@ test('service worker fetch handler leaves API, non-GET and cross-origin requests
   assert.equal(responded(new Request(`${ORIGIN}/models/GearboxAssy.glb`, { headers: { Range: 'bytes=0-9' } })), false)
   assert.equal(responded(new Request(`${ORIGIN}/models/GearboxAssy.glb`)), true)
   assert.equal(responded(new Request(`${ORIGIN}/assets/index-abc.js`)), true)
+})
+
+
+test('failed required offline shell install does not activate an incomplete worker', async () => {
+  const sw = loadServiceWorker({ failing: ['/assets/load-def.js'] })
+  let pending: Promise<unknown> | undefined
+  sw.listeners.get('install')!({ waitUntil: (p: Promise<unknown>) => { pending = p } })
+  await assert.rejects(pending!)
+  assert.equal(sw.state().skipped, false)
 })

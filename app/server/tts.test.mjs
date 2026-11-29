@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
 import { handleTts } from './tts.mjs'
+import { handleSession } from './session.mjs'
 
 test('TTS proxy validates input, keeps secrets upstream, returns alignment and sanitizes errors', async () => {
   const clientFetch = globalThis.fetch
@@ -25,23 +26,46 @@ test('TTS proxy validates input, keeps secrets upstream, returns alignment and s
       { status: upstreamStatus, headers: { 'Content-Type': 'application/json' } }
     )
   }
+  const env = {
+    CHALK_DEV: 'true',
+    CHALK_LIMIT_NAMESPACE: 'tts-' + Math.random().toString(36).slice(2),
+    ELEVENLABS_API_KEY: 'secret-test-key',
+    ELEVENLABS_VOICE_ID: 'voice-id',
+    ELEVENLABS_MODEL_ID: 'eleven_flash_v2_5',
+  }
   const server = createServer((req, res) =>
-    handleTts(req, res, {
-      ELEVENLABS_API_KEY: 'secret-test-key',
-      ELEVENLABS_VOICE_ID: 'voice-id',
-      ELEVENLABS_MODEL_ID: 'eleven_flash_v2_5',
-    })
+    req.url === '/api/session' ? handleSession(req, res, env) : handleTts(req, res, env)
   )
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${server.address().port}`
+  const login = await clientFetch(url + '/api/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  const session = await login.json()
+  const authHeaders = {
+    Cookie: login.headers.get('set-cookie').split(';')[0],
+    'X-Chalk-CSRF': session.csrfToken,
+  }
   const post = (text) =>
     clientFetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ text }),
     })
   try {
     assert.equal((await clientFetch(url)).status, 405)
+    assert.equal(
+      (
+        await clientFetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{"text":"Hello"}',
+        })
+      ).status,
+      401
+    )
     assert.equal((await post('')).status, 400)
     assert.equal((await post('a'.repeat(1601))).status, 400)
     assert.equal(

@@ -21,7 +21,11 @@ export interface ModelAssetRequest {
   destination: 'new' | TLShapeId
   spatialPreset?: SpatialWidgetPreset
   diagramParams?: { mode?: 'extrude' | 'revolve' | 'relief' }
-  assets: Array<{ name: string; mimeType: string; dataUrl: string }>
+  assets: Array<{
+    id?: string
+    name: string
+    mimeType: string
+    dataUrl: string }>
   status: 'ready' | 'pending_integration'
 }
 export interface AttachmentSceneUpdateOptions {
@@ -248,7 +252,8 @@ export async function addAttachment(
           kind: 'diagram2d',
           destination: 'new',
           assets: [
-            { name: 'Selected model', mimeType: 'image/png', dataUrl: sourceCropDataUrl },
+            { name: 'Selected model', mimeType: 'image/png', dataUrl: sourceCropDataUrl,
+            },
           ],
           status: 'ready',
         },
@@ -390,7 +395,9 @@ export async function addSpatialAttachment(
                 ...entry,
                 spatialPreset: preset,
                 ...(preset.convertMode
-                  ? { diagramParams: { ...(entry.diagramParams || {}), mode: preset.convertMode } }
+                  ? { diagramParams: { ...(entry.diagramParams || {}), mode: preset.convertMode,
+                      },
+                    }
                   : {}),
               }
             : entry
@@ -420,4 +427,69 @@ export async function addSpatialAttachment(
     { ignoreShapeLock: true }
   )
   return id
+}
+
+/** Scientific scenes have a different runtime and cannot expose CAD image components. */
+export function isCadAttachment(shape: unknown): shape is AttachmentShape {
+  const s = shape as AttachmentShape | undefined
+  return !!s && s.type === 'attachment' && s.props.mode === 'inspection' && !s.props.scene
+}
+
+/** Checked write boundary shared by UI and tool/API callers; success means every piece was built. */
+export async function appendCadAssetRequest(
+  editor: Editor,
+  id: TLShapeId,
+  request: ModelAssetRequest
+) {
+  if (!isCadAttachment(editor.getShape(id)))
+    throw new Error(
+      'Choose a CAD inspection attachment. Scientific simulations cannot accept CAD components.'
+    )
+  if (request.version !== 1 || request.kind !== 'diagram2d' || !request.assets?.length)
+    throw new Error('A CAD component needs a supported diagram image.')
+  const { synthesizeDiagramFromDataUrl } = await import('../pearce/load')
+  const { disposeObjectTree } = await import('../simulation/offscreen-renderer')
+  for (const asset of request.assets) {
+    if (!/^data:image\/(png|jpeg|webp);base64,/.test(asset.dataUrl))
+      throw new Error('Choose a PNG, JPEG or WebP diagram image.')
+    const synth = await synthesizeDiagramFromDataUrl(
+      asset.dataUrl,
+      asset.name,
+      request.diagramParams
+    )
+    disposeObjectTree(synth.group)
+  }
+  const shape = editor.getShape<AttachmentShape>(id)
+  if (!isCadAttachment(shape))
+    throw new Error('The destination CAD attachment is no longer available.')
+  let previous: ModelAssetRequest[]
+  try {
+    previous = JSON.parse(shape.props.assets || '[]')
+  } catch {
+    throw new Error('The saved CAD assets could not be read. No component was added.')
+  }
+  if (!Array.isArray(previous))
+    throw new Error('The saved CAD assets are invalid. No component was added.')
+  const saved = {
+    ...request,
+    destination: id,
+    assets: request.assets.map((a) => ({
+      ...a,
+      id: a.id || crypto.randomUUID(),
+    })),
+    status: 'ready' as const,
+  }
+  editor.run(
+    () =>
+      editor.updateShape({
+        id,
+        type: 'attachment',
+        props: {
+          assets: JSON.stringify([...previous, saved]),
+          status: 'ready',
+        },
+      }),
+    { ignoreShapeLock: true }
+  )
+  return { attachmentId: id, addedComponents: saved.assets.length }
 }

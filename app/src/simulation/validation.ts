@@ -358,6 +358,10 @@ export function validateScientificScene(input: unknown): ScientificScene {
         : id(a.measurementId, p + '.measurementId')
     if (measurementId && !measureIds.has(measurementId))
       fail(p + '.measurementId', 'unknown runtime measurement')
+    for (const token of String(a.text).matchAll(/\{(parameter|measurement):([^{}]+)\}/g)) {
+      const supported = token[1] === 'parameter' ? scene.parameters.some(value => value.id === token[2]) : measureIds.has(token[2])
+      if (!supported) fail(p + '.text', 'unknown runtime value reference')
+    }
     const annotation: SimulationAnnotation = {
       id: id(a.id, p + '.id'),
       title: text(a.title, p + '.title', 80),

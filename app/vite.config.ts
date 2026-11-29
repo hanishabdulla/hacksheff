@@ -2,11 +2,16 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig(({ mode }) => {
-  const env = { ...process.env, ...loadEnv(mode, process.cwd(), '') }
+  const env = { ...process.env, ...loadEnv(mode, process.cwd(), ''), CHALK_DEV: 'true' }
   const buildId = mode === 'development' ? 'dev' : Date.now().toString(36)
   const tts = {
     name: 'chalk-tts',
     configureServer(server: any) {
+      server.middlewares.use('/api/session', async (req: any, res: any) => {
+        // @ts-ignore Shared JavaScript server module.
+        const { handleSession } = await import('./server/session.mjs')
+        await handleSession(req, res, env)
+      })
       server.middlewares.use('/api/tts', async (req: any, res: any) => {
         // @ts-ignore Shared JavaScript server module.
         const { handleTts } = await import('./server/tts.mjs')

@@ -50,13 +50,13 @@ Annotations project actual object/connection/world anchors into screen space. Th
 
 ## Cloud and integration boundaries
 
-Once loaded/generated, local physics, rendering and supported parameter edits require no continuing Gemini connection. Fresh recognition and live source reinterpretation require Gemini; new speech requires the server-side ElevenLabs proxy; the native Pearce workspace uses locally bundled CAD assets and conversion after the app is loaded. There is no service worker or offline AI interpreter. Gemini retains the existing browser-side personal-key integration; ElevenLabs credentials stay server-only.
+Once loaded/generated, local physics, rendering and supported parameter edits require no continuing Gemini connection. Fresh recognition and live source reinterpretation require Gemini; new speech requires the server-side ElevenLabs proxy; the native Pearce workspace uses locally bundled CAD assets and conversion after the app is loaded. The production service worker caches the shell, hashed chunks, local font and trusted widget scripts. Optional CAD/WASM/hand-tracking assets cache when used. It does not cache API traffic or perform offline AI inference. Gemini and ElevenLabs both use signed-demo-session/CSRF protected server proxies; browser provider credentials are not part of the production flow.
 
 Pearce inspection, PNG/JPEG/WebP upload and typed asset requests remain separate from the scientific runtime. The native Pearce panel receives stored source crops, catalog references and uploaded assets, and writes preview/asset updates to the same attachment by ID. It loads lazily alongside the workshop; CAD component positioning does not alter validated scientific runtime topology.
 
 ## Demo and verification
 
-1. Start the app and open the sample notebook; configure Gemini in Settings. Use Explore to circle the complete pendulum, then tap the microphone or type a simulation request.
+1. Start the app and open the sample notebook; connect demo access in Settings if prompted. Use Explore to circle the complete pendulum, then tap the microphone or type a simulation request.
 2. Expand the transparent attachment. Drag the bob, use camera presets, pause/reset, open parameters/measurements and tap an annotation.
 3. Close it and draw a second connected rod/bob. Wait for sync, then reopen the revised model.
 4. On the engineering page, circle the gear pair and choose **Simulate**. Adjust driver RPM; add a third visibly meshing gear and observe the live update. Reload to check automatic association restoration.
@@ -75,3 +75,13 @@ node scripts/workshop-smoke.mjs
 Unit tests cover validation, parameter bindings, RK4 behavior, gear topology/ratios/reconciliation, springs, source associations and request ordering. Browser scripts use mocked Gemini/TTS responses; synthetic microphone capture and browser pointer/viewport checks do not establish real recognition or physical iPad/Safari testing. The workshop script saves desktop and emulated tablet screenshots under ignored `app/artifacts/browser/`. Run real Gemini checks separately with `GEMINI_KEY_FILE=/path/to/private/key npx tsx scripts/live-workshop-check.ts`; the optional `LIVE_FAMILIES=pendulum,gears` filter controls the two labelled PNG probes. It stores only diagram/result artifacts in the ignored artifacts folder. Real Gemini v1beta recognition produced validated v2 scenes for both families in this pass; this is not broad handwriting benchmarking. A real ElevenLabs annotation response also returned audio plus character alignment.
 
 The transport schema deliberately omits nested array count limits because Flash rejected their combined grammar as too many serving states. Local validation still enforces all bounded arrays, tuple sizes, field bindings and physical constraints. Structured interpretation has a bounded 45-second deadline and preserves the last valid model on failure. Initial-angle descriptor differences up to 0.1° caused by rounded coordinates are canonicalized to the actual geometry; meaningful angle contradictions and other quantity mismatches are rejected. The existing notebook report is [NOTEBOOK_REDESIGN.md](NOTEBOOK_REDESIGN.md).
+
+## Post-audit stabilisation
+
+The original audit is preserved at [FEATURE_AUDIT.md](../FEATURE_AUDIT.md); see [postfix evidence](../FEATURE_AUDIT_POSTFIX.md). Source capture now excludes generated attachments/widgets even when legacy metadata lacks an AI flag. Transport annotations require a physical anchor; strict local validation remains authoritative. Interpretation sends one corrective attempt with field-level validation feedback and the original crop, preserving last-good output on failure. Diagnostics retain only bounded stage timings/counts.
+
+The association manager supports server credentials and defers dirty jobs offline; reconnect/demo-session availability resumes them without reselection. Contextual question history is ephemeral, scoped to page and overlapping source IDs, capped at eight turns, cleared on page/session change and never included in background source updates. Tutor policy applies to speech and board marks; deterministic Clear AI marks only touches AI-authored shapes on the current page.
+
+Numeric explanation tokens reference validated `{parameter:ID}` or `{measurement:ID}` bindings; rendered text and speech read actual current values. Legacy numerical prose is conservatively replaced by current authored facts rather than speculative text substitution. No formulas are evaluated from model text.
+
+CAD is a separate domain with [versioned component state](../app/src/pearce/STABILISATION.md); scientific destinations reject CAD asset writes. Conceptual widgets use a [restricted declarative runtime](../app/src/shapes/STABILISATION.md), with no model-authored executable HTML/JS. The [shared AI service](../app/server/STABILISATION.md) defines deployment protection, current allowlisted model fallback and quota limits.

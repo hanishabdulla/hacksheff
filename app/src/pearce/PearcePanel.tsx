@@ -22,6 +22,7 @@ import {
   Maximize2,
 } from 'lucide-react'
 import { PearceStageViewer } from './viewer'
+import { cadAssetId, readCadState, type CadAssemblyState } from './persistence'
 import { HandTracker } from './handTracker'
 import { GestureEngine, actionLabel } from './gestureEngine'
 import { PearceHudRenderer } from './hud'
@@ -48,7 +49,8 @@ import {
   type InputStyle,
   type OrientationPreset,
 } from './diagram2d'
-import type { ActiveAction, InteractionMode, ModelFormat, PartSummary, RenderMode } from './types'
+import type { ActiveAction, InteractionMode, ModelFormat, PartSummary, RenderMode,
+} from './types'
 import {
   explainPartLocally,
   normalizeSpatialPreset,
@@ -65,7 +67,11 @@ export interface PearceSavedAsset {
   destination: string
   catalogId?: string
   spatialPreset?: SpatialWidgetPreset
-  assets: Array<{ name: string; mimeType: string; dataUrl: string }>
+  assets: Array<{
+    id?: string
+    name: string
+    mimeType: string
+    dataUrl: string }>
   diagramParams?: Partial<Diagram2DParams>
   status?: 'ready' | 'pending_integration'
 }
@@ -74,6 +80,7 @@ export interface PearcePanelProps {
   title: string
   initialPreview?: string
   initialAssetsJson?: string
+  initialCadState?: unknown
   onClose: () => void
   onAskChalkPart?: (context: PartQuestionContext, signal?: AbortSignal) => Promise<string> | string
   onUpdateAttachment?: (update: {
@@ -81,6 +88,7 @@ export interface PearcePanelProps {
     title?: string
     assets?: PearceSavedAsset[]
     status?: 'ready'
+    cadState?: CadAssemblyState | null
   }) => void
 }
 
@@ -110,6 +118,7 @@ export function PearcePanel({
   title,
   initialPreview,
   initialAssetsJson,
+  initialCadState,
   onClose,
   onAskChalkPart,
   onUpdateAttachment,
@@ -130,6 +139,8 @@ export function PearcePanel({
   const loadSeqRef = useRef(0)
   const savedAssetsRef = useRef<PearceSavedAsset[]>(parseSavedAssets(initialAssetsJson))
 
+  const initialStateRef = useRef(readCadState(initialCadState))
+
   const [renderMode, setRenderMode] = useState<RenderMode>('paper')
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('VIEW')
   const [trackingState, setTrackingState] = useState<'off' | 'loading' | 'live' | 'error'>('off')
@@ -144,6 +155,7 @@ export function PearcePanel({
   const [modelMeta, setModelMeta] = useState('')
   const [loadingText, setLoadingText] = useState('Preparing local 3D workspace…')
   const [stageError, setStageError] = useState('')
+  const [loadError, setLoadError] = useState('')
   const [contextLost, setContextLost] = useState(false)
   const [sectionNorm, setSectionNorm] = useState(0.48)
   const [selectedCatalogId, setSelectedCatalogId] = useState<string>('')
@@ -167,12 +179,16 @@ export function PearcePanel({
   // 2D -> 3D Synthesis Drawer
   const [diagramOpen, setDiagramOpen] = useState(false)
   const [diagramSource, setDiagramSource] = useState<DiagramSource | null>(null)
-  const [diagramParams, setDiagramParams] = useState<Diagram2DParams>({ ...DEFAULT_DIAGRAM_PARAMS })
+  const [diagramParams, setDiagramParams] = useState<Diagram2DParams>({ ...DEFAULT_DIAGRAM_PARAMS,
+  })
   const [diagramAnalysis, setDiagramAnalysis] = useState<DiagramAnalysis | null>(null)
   const [diagramError, setDiagramError] = useState('')
   const [savedFeedback, setSavedFeedback] = useState(false)
-  const [hoveredPartSummary, setHoveredPartSummary] = useState<{ name: string; dimensions: string } | null>(null)
-  const [tutorNote, setTutorNote] = useState<{ part: string; text: string; loading: boolean } | null>(null)
+  const [hoveredPartSummary, setHoveredPartSummary] = useState<{ name: string
+    dimensions: string } | null>(null)
+  const [tutorNote, setTutorNote] = useState<{ part: string
+    text: string
+    loading: boolean } | null>(null)
   const tutorReqSeqRef = useRef(0)
   const tutorAbortRef = useRef<AbortController | null>(null)
   const hoverKeepUntilRef = useRef(0)
@@ -188,7 +204,9 @@ export function PearcePanel({
     (res: LoadedModelResult, credit: string) => {
       const v = viewerRef.current
       if (!v) return
-      const count = v.setModel(res.root, res.mmPerUnit, res.hasRealUnits)
+      const count = v.setModel(res.root, res.mmPerUnit, res.hasRealUnits,
+        res.root.userData.chalkSourceId || `model:${res.name}`
+      )
       setSelectedPartId(null)
       setModelTitle(res.name)
       setModelFormat(res.format)
@@ -218,6 +236,7 @@ export function PearcePanel({
       tutorAbortRef.current?.abort()
       setTutorNote(null)
       setSelectedCatalogId(item.id)
+      setLoadError('')
       setLoadingText(
         item.format === 'STEP' || item.format === 'IGES'
           ? `Tessellating ${item.name} with local OpenCASCADE…`
@@ -226,6 +245,7 @@ export function PearcePanel({
       try {
         const res = await loadModelFromUrl(item.url, item.name)
         if (seq !== loadSeqRef.current) return false
+        res.root.userData.chalkSourceId = `catalog:${item.id}`
         applyLoadedModel(res, item.credit)
         if (persist) {
           savedAssetsRef.current = [
@@ -241,6 +261,7 @@ export function PearcePanel({
           ]
           onUpdateAttachment?.({
             title: item.name,
+            cadState: null,
             assets: savedAssetsRef.current,
             status: 'ready',
           })
@@ -250,7 +271,7 @@ export function PearcePanel({
       } catch (err) {
         if (seq !== loadSeqRef.current) return false
         setLoadingText('')
-        setStatusLine(err instanceof Error ? err.message : 'Could not load 3D model')
+        setLoadError(err instanceof Error ? err.message : 'Could not load 3D model')
         return false
       }
     },
@@ -392,7 +413,20 @@ export function PearcePanel({
     const initialPreset = normalizeSpatialPreset(
       savedEntries.find((e) => e.spatialPreset)?.spatialPreset
     )
+    let restoredState = false
     const applySpatialPreset = () => {
+      const saved = initialStateRef.current
+      if (saved && !restoredState) {
+        restoredState = true
+        viewer.restoreAssemblyState(saved)
+        setRenderMode(saved.renderMode)
+        setInteractionMode(saved.interactionMode)
+        setSectionNorm(viewer.getSectionNormalized())
+        if (saved.interactionMode === 'INSPECT') setPartsOpen(true)
+        setSelectedPartId(viewer.selectedPartId)
+        refreshParts()
+        return
+      }
       if (!initialPreset) return
       if (initialPreset.renderMode) {
         setRenderMode(initialPreset.renderMode)
@@ -413,9 +447,49 @@ export function PearcePanel({
     void (async () => {
       try {
         const catalogEntry = savedEntries.find((e) => e.catalogId)
-        const imageItems = savedEntries.flatMap((e) =>
-          (e.assets || []).filter((a) => a.dataUrl?.startsWith('data:image/'))
+        const allAssets = savedEntries.flatMap((e) =>
+          (e.assets || []).map((a) => ({
+            ...a,
+            diagramParams: e.diagramParams,
+            sourceKind: e.kind,
+          }))
         )
+        const imageItems = allAssets
+          .filter((a) => a.sourceKind !== 'cad' && a.dataUrl?.startsWith('data:image/'))
+          .map((a, index) => ({ ...a, id: cadAssetId(a, index) }))
+        const cadItems = allAssets.filter((a) => a.sourceKind === 'cad' && a.dataUrl)
+        if (cadItems.length) {
+          const files = await Promise.all(
+            cadItems.map(
+              async (a) =>
+                new File([await (await fetch(a.dataUrl)).blob()], a.name, {
+                  type: a.mimeType,
+                })
+            )
+          )
+          const res = await loadModelsFromFiles(files)
+          if (seq !== loadSeqRef.current) return
+          res.root.userData.chalkSourceId = `cad:${cadItems.map((a, i) => cadAssetId(a, i)).join('|')}`
+          applyLoadedModel(res, 'Saved local CAD file')
+          for (const img of imageItems) {
+            const synth = await synthesizeDiagramFromDataUrl(
+              img.dataUrl,
+              img.name,
+              img.diagramParams
+            )
+            if (seq !== loadSeqRef.current) return
+            viewer.addPartToAssembly(
+              synth.group,
+              img.name,
+              img.diagramParams?.assemblyScale ?? 0.52,
+              img.id
+            )
+          }
+          applySpatialPreset()
+          refreshParts()
+          setLoadingText('')
+          return
+        }
 
         if (catalogEntry?.catalogId) {
           const item =
@@ -424,16 +498,28 @@ export function PearcePanel({
           setLoadingText(`Loading ${item.name}…`)
           const res = await loadModelFromUrl(item.url, item.name)
           if (seq !== loadSeqRef.current) return
+          res.root.userData.chalkSourceId = `catalog:${item.id}`
           applyLoadedModel(res, item.credit)
 
           // Also merge any 2D diagram components added to this CAD attachment
           for (const img of imageItems) {
             try {
-              const synth = await synthesizeDiagramFromDataUrl(img.dataUrl, img.name)
+              const synth = await synthesizeDiagramFromDataUrl(
+                img.dataUrl,
+                img.name,
+                img.diagramParams
+              )
               if (seq !== loadSeqRef.current) return
-              viewer.addPartToAssembly(synth.group, img.name, 0.52)
-            } catch {
-              /* Skip unreadable component cleanly */
+              viewer.addPartToAssembly(
+                synth.group,
+                img.name,
+                img.diagramParams?.assemblyScale ?? 0.52,
+                img.id
+              )
+            } catch (cause) {
+              throw new Error(
+                `Could not restore component "${img.name}": ${cause instanceof Error ? cause.message : 'invalid image'}`
+              )
             }
           }
           refreshParts()
@@ -447,7 +533,12 @@ export function PearcePanel({
           const first = imageItems[0]
           const src = await decodeImageDataUrl(first.dataUrl, first.name)
           if (seq !== loadSeqRef.current) return
-          const baseAnalysis = analyzeDiagram(src.gray, src.width, src.height, DEFAULT_DIAGRAM_PARAMS)
+          const baseAnalysis = analyzeDiagram(
+            src.gray,
+            src.width,
+            src.height,
+            DEFAULT_DIAGRAM_PARAMS
+          )
           const params: Diagram2DParams = {
             ...DEFAULT_DIAGRAM_PARAMS,
             ...(savedEntries[0]?.diagramParams || {}),
@@ -459,7 +550,7 @@ export function PearcePanel({
           setDiagramSource(src)
           setDiagramParams(params)
           const baseGroup = build3DFromDiagram(baseAnalysis, params, src.name)
-          viewer.setModelFromObject(baseGroup, src.name)
+          viewer.setModelFromObject(baseGroup, src.name, first.id)
           setModelTitle(src.name)
           setModelFormat('2D→3D')
           setModelMeta(
@@ -470,11 +561,22 @@ export function PearcePanel({
           for (let i = 1; i < imageItems.length; i++) {
             const extra = imageItems[i]
             try {
-              const synth = await synthesizeDiagramFromDataUrl(extra.dataUrl, extra.name)
+              const synth = await synthesizeDiagramFromDataUrl(
+                extra.dataUrl,
+                extra.name,
+                extra.diagramParams
+              )
               if (seq !== loadSeqRef.current) return
-              viewer.addPartToAssembly(synth.group, extra.name, 0.52)
-            } catch {
-              /* Ignore non-vectorizable image */
+              viewer.addPartToAssembly(
+                synth.group,
+                extra.name,
+                extra.diagramParams?.assemblyScale ?? 0.52,
+                extra.id
+              )
+            } catch (cause) {
+              throw new Error(
+                `Could not restore component "${extra.name}": ${cause instanceof Error ? cause.message : 'invalid image'}`
+              )
             }
           }
           if (imageItems.length > 1) {
@@ -493,7 +595,12 @@ export function PearcePanel({
           try {
             const src = await decodeImageDataUrl(initialPreview, title || 'Notebook diagram')
             if (seq !== loadSeqRef.current) return
-            const analysis = analyzeDiagram(src.gray, src.width, src.height, DEFAULT_DIAGRAM_PARAMS)
+            const analysis = analyzeDiagram(
+              src.gray,
+              src.width,
+              src.height,
+              DEFAULT_DIAGRAM_PARAMS
+            )
             if (analysis.solidCount > 0) {
               const params: Diagram2DParams = {
                 ...DEFAULT_DIAGRAM_PARAMS,
@@ -502,7 +609,11 @@ export function PearcePanel({
               setDiagramSource(src)
               setDiagramParams(params)
               const group = build3DFromDiagram(analysis, params, src.name)
-              viewer.setModelFromObject(group, src.name)
+              viewer.setModelFromObject(
+                group,
+                src.name,
+                cadAssetId({ name: src.name, dataUrl: initialPreview }, 0)
+              )
               setModelTitle(title || 'Notebook diagram')
               setModelFormat('2D→3D')
               setModelMeta(
@@ -520,7 +631,20 @@ export function PearcePanel({
 
         // Never overwrite the attachment's own saved data with the fallback catalog model.
         const loadedFallback = await loadCatalogById(MODEL_CATALOG[0].id, initialPreset, false)
-        if (loadedFallback && !disposed) applySpatialPreset()
+        if (loadedFallback && !disposed) {
+          if (!savedAssetsRef.current.length)
+            savedAssetsRef.current = [
+              {
+                version: 1,
+                kind: 'catalog',
+                destination: 'new',
+                catalogId: MODEL_CATALOG[0].id,
+                assets: [],
+                status: 'ready',
+              },
+            ]
+          applySpatialPreset()
+        }
       } catch (err) {
         setLoadingText('')
         const msg =
@@ -528,6 +652,7 @@ export function PearcePanel({
             ? err.message
             : 'Could not convert this drawing to 3D. Open 2D→3D to adjust Threshold or choose a CAD model.'
         setDiagramError(msg)
+        setStageError(msg)
         setStatusLine(msg)
       }
     })()
@@ -594,33 +719,69 @@ export function PearcePanel({
     const list = Array.from(files)
     if (list.length === 0) return
 
-    const has3D = list.some((f) => /\.(step|stp|iges|igs|brep|brp|glb|gltf|stl|obj)$/i.test(f.name))
+    const has3D = list.some((f) =>
+      /\.(step|stp|iges|igs|brep|brp|glb|gltf|stl|obj)$/i.test(f.name)
+    )
     const imgFile = list.find(isImageFile)
     if (!has3D && imgFile) {
       try {
         const src = await decodeImageFile(imgFile)
         const analysis = analyzeDiagram(src.gray, src.width, src.height, DEFAULT_DIAGRAM_PARAMS)
         setDiagramSource(src)
-        setDiagramParams({ ...DEFAULT_DIAGRAM_PARAMS, mode: analysis.recommendedMode })
+        setDiagramParams({
+          ...DEFAULT_DIAGRAM_PARAMS,
+          mode: analysis.recommendedMode,
+        })
         setDiagramOpen(true)
       } catch (err) {
-        setStatusLine(err instanceof Error ? err.message : 'Could not decode image')
+        setLoadError(err instanceof Error ? err.message : 'Could not decode image')
       }
       return
     }
 
     const seq = ++loadSeqRef.current
     setSelectedCatalogId('')
+    setLoadError('')
     setLoadingText('Importing CAD model locally…')
     try {
       const res = await loadModelsFromFiles(list)
       if (seq !== loadSeqRef.current) return
+      const assets = await Promise.all(
+        list.map(async (file) => ({
+          id: crypto.randomUUID(),
+          name: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          dataUrl: await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(String(reader.result))
+            reader.onerror = () => reject(new Error('Could not save CAD file'))
+            reader.readAsDataURL(file)
+          }),
+        }))
+      )
+      if (seq !== loadSeqRef.current) return
+      res.root.userData.chalkSourceId = `cad:${assets.map((a) => a.id).join('|')}`
       applyLoadedModel(res, 'Local CAD file')
+      savedAssetsRef.current = [
+        {
+          version: 1,
+          kind: 'cad',
+          destination: 'new',
+          assets,
+          status: 'ready',
+        },
+      ]
+      onUpdateAttachment?.({
+        assets: savedAssetsRef.current,
+        title: res.name,
+        cadState: null,
+        status: 'ready',
+      })
       setLoadingText('')
     } catch (err) {
       if (seq !== loadSeqRef.current) return
       setLoadingText('')
-      setStatusLine(err instanceof Error ? err.message : 'Could not load CAD file')
+      setLoadError(err instanceof Error ? err.message : 'Could not load CAD file')
     }
   }
 
@@ -629,15 +790,50 @@ export function PearcePanel({
     if (!v || !diagramSource || !diagramAnalysis) return
     try {
       const group = build3DFromDiagram(diagramAnalysis, diagramParams, diagramSource.name)
+      const id = crypto.randomUUID()
+      // Persist the local input raster as well as the resulting transforms; never trace the rendered thumbnail on reload.
+      const canvas = document.createElement('canvas')
+      canvas.width = diagramSource.width
+      canvas.height = diagramSource.height
+      const ctx = canvas.getContext('2d')!
+      const pixels = ctx.createImageData(canvas.width, canvas.height)
+      for (let i = 0; i < diagramSource.gray.length; i++) {
+        pixels.data[i * 4] =
+          pixels.data[i * 4 + 1] =
+          pixels.data[i * 4 + 2] =
+            diagramSource.gray[i]
+        pixels.data[i * 4 + 3] = 255
+      }
+      ctx.putImageData(pixels, 0, 0)
+      const entry: PearceSavedAsset = {
+        version: 1,
+        kind: 'diagram2d',
+        destination: 'new',
+        diagramParams: { ...diagramParams },
+        assets: [
+          {
+            id,
+            name: diagramSource.name,
+            mimeType: 'image/png',
+            dataUrl: canvas.toDataURL('image/png'),
+          },
+        ],
+        status: 'ready',
+      }
       if (addToAssembly) {
-        const addedId = v.addPartToAssembly(group, diagramSource.name, diagramParams.assemblyScale)
+        const addedId = v.addPartToAssembly(
+          group,
+          diagramSource.name,
+          diagramParams.assemblyScale,
+          id
+        )
+        savedAssetsRef.current = [...savedAssetsRef.current, entry]
         setSelectedPartId(addedId)
         handleInteractionMode('INSPECT')
         setPartsOpen(true)
-        refreshParts()
-        sfxRef.current?.engage()
       } else {
-        const count = v.setModelFromObject(group, diagramSource.name)
+        const count = v.setModelFromObject(group, diagramSource.name, id)
+        savedAssetsRef.current = [entry]
         setSelectedPartId(null)
         setSelectedCatalogId('')
         setModelTitle(diagramSource.name)
@@ -645,27 +841,27 @@ export function PearcePanel({
         setModelMeta(
           `${count} ${count === 1 ? 'part' : 'parts'} · ${diagramParams.mode} · from 2D diagram`
         )
-        refreshParts()
-        sfxRef.current?.modeSwitch()
       }
+      refreshParts()
+      sfxRef.current?.engage()
       setDiagramOpen(false)
-      // Sync updated transparent 3D thumbnail & diagram parameters back to Chalk's notebook page
-      if (onUpdateAttachment) {
-        const updatedAssets = savedAssetsRef.current.map((entry, idx) =>
-          idx === 0 ? { ...entry, diagramParams: { ...diagramParams }, status: 'ready' as const } : entry
-        )
-        savedAssetsRef.current = updatedAssets
-        requestAnimationFrame(() => {
-          const snap = viewerRef.current?.captureTransparentSnapshot()
-          if (snap) {
-            onUpdateAttachment({
-              preview: snap,
-              assets: updatedAssets.length ? updatedAssets : undefined,
-              status: 'ready',
-            })
-          }
+      const updatedAssets = savedAssetsRef.current
+      onUpdateAttachment?.({
+        assets: updatedAssets,
+        cadState: v.captureAssemblyState(),
+        status: 'ready',
+        ...(addToAssembly ? {} : { title: diagramSource.name }),
+      })
+      requestAnimationFrame(() => {
+        if (viewerRef.current !== v) return
+        const preview = v.captureTransparentSnapshot()
+        onUpdateAttachment?.({
+          preview,
+          assets: updatedAssets,
+          cadState: v.captureAssemblyState(),
+          status: 'ready',
         })
-      }
+      })
     } catch (err) {
       setDiagramError(err instanceof Error ? err.message : 'Could not synthesize 3D solid')
     }
@@ -699,12 +895,19 @@ export function PearcePanel({
       ]
       onUpdateAttachment({
         preview: png,
+        cadState: v.captureAssemblyState(),
         title: modelTitle,
         assets: savedAssetsRef.current,
         status: 'ready',
       })
     } else {
-      onUpdateAttachment({ preview: png, title: modelTitle, status: 'ready' })
+      onUpdateAttachment({
+        preview: png,
+        title: modelTitle,
+        assets: savedAssetsRef.current,
+        cadState: v.captureAssemblyState(),
+        status: 'ready',
+      })
     }
     setSavedFeedback(true)
     setTimeout(() => setSavedFeedback(false), 1600)
@@ -913,8 +1116,8 @@ export function PearcePanel({
         <canvas ref={hudCanvasRef} className="pearce-hud-canvas" />
 
         <div className="pearce-stage-top">
-          <span className="pearce-stage-pill" role="status">
-            <span>{trackingNote || statusLine}</span>
+          <span className="pearce-stage-pill" role={loadError ? 'alert' : 'status'}>
+            <span>{loadError || trackingNote || statusLine}</span>
             {trackingState === 'live' && <code>· no video shown</code>}
           </span>
 

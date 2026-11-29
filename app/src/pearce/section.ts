@@ -51,6 +51,17 @@ export class SectionController {
     return this.currentOffset
   }
 
+  saveState() {
+    return { current: this.currentOffset, target: this.targetOffset }
+  }
+
+  restoreState(state: { current: number; target: number }): void {
+    this.currentOffset = state.current
+    this.targetOffset = state.target
+    this.plane.constant = state.current
+    this.frameGroup.position.y = state.current
+  }
+
   setActive(active: boolean): void {
     this.active = active
     this.frameGroup.visible = active

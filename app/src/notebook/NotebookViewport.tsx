@@ -1,3 +1,4 @@
+import { getAssetUrls } from '@tldraw/assets/selfHosted'
 import {
   useEffect,
   useLayoutEffect,
@@ -21,6 +22,8 @@ import {
 const SHAPES = [WidgetShapeUtil, AttachmentShapeUtil]
 const COMPONENTS = { Background: Paper }
 /** Native vertical scrolling owns document position; tldraw only edits the active sheet. */
+const localAssetUrls = getAssetUrls({ baseUrl: '/tldraw' })
+
 export function NotebookViewport({
   editor,
   onMount,
@@ -301,6 +304,7 @@ export function NotebookViewport({
         >
           <PagePreviewContext.Provider value={previews}>
             <Tldraw
+              assetUrls={localAssetUrls}
               hideUi
               persistenceKey="chalk-tutor-v1"
               shapeUtils={SHAPES}

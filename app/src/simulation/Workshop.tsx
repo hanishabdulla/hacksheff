@@ -1,3 +1,5 @@
+import { recordStage } from '../ai/diagnostics';
+import { annotationText } from './annotation-text';
 import {
   Component,
   useEffect,
@@ -147,6 +149,7 @@ export function Workshop({
     view: "reset",
     revision: 0,
   });
+  const viewerStarted = useRef(performance.now());
   const [ready, setReady] = useState(false),
     [contextLost, setContextLost] = useState(false),
     [error, setError] = useState("");
@@ -298,6 +301,7 @@ export function Workshop({
               toneMappingExposure: 1.06,
             }}
             onCreated={({ gl }) => {
+              recordStage({ stage: "viewer-loading", ms: performance.now() - viewerStarted.current, outcome: "ok", count: scene.objects.length });
               setReady(true);
               const dom = gl.domElement;
               const onLost = (event: Event) => {
@@ -415,7 +419,7 @@ export function Workshop({
                 >
                   <span className="annotation-ink">
                     <strong>{a.title}</strong>
-                    <span>{a.text}</span>
+                    <span data-annotation-text>{annotationText(a, scene, runtime.snapshot())}</span>
                     {a.measurementId && (
                       <em
                         ref={(node) => {
@@ -641,7 +645,7 @@ function annotationSpeech(
   snapshot: SimulationSnapshot,
 ) {
   const measurement = scene.measurements.find((m) => m.id === a.measurementId);
-  return `${a.title}. ${a.text}${measurement ? " " + measurement.label + ": " + formatMeasurement(snapshot.measurements[measurement.id], measurement.unit) + "." : ""}`;
+  return `${a.title}. ${annotationText(a, scene, snapshot)}${measurement ? " " + measurement.label + ": " + formatMeasurement(snapshot.measurements[measurement.id], measurement.unit) + "." : ""}`;
 }
 
 interface StageProps {
@@ -1144,6 +1148,9 @@ function WorkshopStage({
           height: labelHeights.get(a.id),
         });
         targets.set(a.id, { x: targetX, y: targetY });
+        const prose = labels.get(a.id)?.querySelector('[data-annotation-text]');
+        const text = annotationText(a, latest.current.scene, snapshot);
+        if (prose && prose.textContent !== text) prose.textContent = text;
         if (a.measurementId) {
           const m = latest.current.scene.measurements.find(
               (m) => m.id === a.measurementId,

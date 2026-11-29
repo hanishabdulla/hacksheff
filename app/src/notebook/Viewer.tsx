@@ -20,7 +20,8 @@ class ViewerErrorBoundary extends Component<
 > {
   state = { error: '' }
   static getDerivedStateFromError(error: Error) {
-    return { error: error?.message || 'Unable to initialize the 3D workspace on this device.' }
+    return { error: error?.message || 'Unable to initialize the 3D workspace on this device.',
+    }
   }
   render() {
     if (!this.state.error) return this.props.children
@@ -121,11 +122,20 @@ export function Viewer({
     let animation: Animation | undefined
     if (r && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       // Animate with a gentle uniform scale so WebKit WebGL layers never distort or clip.
-      const dx = Math.max(-120, Math.min(120, detail.bounds.x + detail.bounds.width / 2 - (r.x + r.width / 2)))
-      const dy = Math.max(-120, Math.min(120, detail.bounds.y + detail.bounds.height / 2 - (r.y + r.height / 2)))
+      const dx = Math.max(
+        -120,
+        Math.min(120, detail.bounds.x + detail.bounds.width / 2 - (r.x + r.width / 2))
+      )
+      const dy = Math.max(
+        -120,
+        Math.min(120, detail.bounds.y + detail.bounds.height / 2 - (r.y + r.height / 2))
+      )
       animation = node?.animate(
         [
-          { transform: `translate(${dx * 0.25}px,${dy * 0.25}px) scale(0.95)`, opacity: 0.25 },
+          {
+            transform: `translate(${dx * 0.25}px,${dy * 0.25}px) scale(0.95)`,
+            opacity: 0.25,
+          },
           { transform: 'none', opacity: 1 },
         ],
         { duration: 240, easing: 'cubic-bezier(.22,1,.36,1)' }
@@ -232,7 +242,8 @@ export function Viewer({
                   let before: ScientificScene | null = null
                   try {
                     const saved = editor.getShape<AttachmentShape>(detail.id)
-                    if (saved?.props.scene) before = normalizeScene(JSON.parse(saved.props.scene))
+                    if (saved?.props.scene)
+                      before = normalizeScene(JSON.parse(saved.props.scene))
                   } catch {
                     /* Invalid cache can be recovered by a valid edit. */
                   }
@@ -271,7 +282,8 @@ export function Viewer({
               fallback={
                 <div className="viewer-loading">
                   <LoaderCircle className="spin" />
-                  Opening Pearce 3D workspace…<button onClick={close}>Close</button>
+                  Opening Pearce 3D workspace…
+                  <button onClick={close}>Close</button>
                 </div>
               }
             >
@@ -280,6 +292,7 @@ export function Viewer({
                 title={shape?.props.title || 'Inspect in 3D'}
                 initialPreview={shape?.props.preview}
                 initialAssetsJson={shape?.props.assets}
+                initialCadState={shape?.meta.chalkCadState}
                 onClose={close}
                 onAskChalkPart={onAskChalkPart}
                 onUpdateAttachment={(update) => {
@@ -288,6 +301,14 @@ export function Viewer({
                       editor.updateShape({
                         id: detail.id,
                         type: 'attachment',
+                        ...(update.cadState !== undefined
+                          ? {
+                              meta: {
+                                ...editor.getShape(detail.id)?.meta,
+                                chalkCadState: JSON.parse(JSON.stringify(update.cadState)),
+                              },
+                            }
+                          : {}),
                         props: {
                           ...(update.preview ? { preview: update.preview } : {}),
                           ...(update.title ? { title: update.title } : {}),

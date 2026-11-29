@@ -84,13 +84,16 @@ export function reconcileScientificIds(
     ids.set(c.id, id)
     return { ...c, id, from, to }
   })
+  const parameterIds = new Map<string, string>()
   const parameters = next.parameters.map((p) => {
     const targetId = p.targetId ? ids.get(p.targetId) || p.targetId : undefined
     const old = previous.parameters.find(
       (a) =>
         a.property === p.property && (a.targetId || '') === (targetId || ''),
     )
-    return { ...p, id: old?.id || p.id, ...(targetId ? { targetId } : {}) }
+    const id = old?.id || p.id
+    parameterIds.set(p.id, id)
+    return { ...p, id, ...(targetId ? { targetId } : {}) }
   })
   const measurementIds = new Map<string, string>()
   const measurements = next.measurements.map((m) => {
@@ -111,6 +114,10 @@ export function reconcileScientificIds(
     return {
       ...a,
       id: old?.id || a.id,
+      text: a.text.replace(/\{(parameter|measurement):([^{}]+)\}/g, (token, kind: string, id: string) => {
+        const mapped = (kind === 'parameter' ? parameterIds : measurementIds).get(id)
+        return mapped ? `{${kind}:${mapped}}` : token
+      }),
       ...(targetId ? { targetId } : {}),
       ...(a.measurementId
         ? {

@@ -1,7 +1,10 @@
 import * as THREE from 'three'
+import type { SavedCadPart } from './persistence'
 
 export interface AssemblyPart {
   id: number
+  stableId: string
+  parentId?: string
   name: string
   object: THREE.Object3D
   meshes: THREE.Mesh[]
@@ -123,7 +126,11 @@ export class AssemblyExploder {
       const dist = worldDir.length()
       if (dist < 1e-4) {
         const theta = idx * 2.39996323
-        worldDir.set(Math.cos(theta) * 0.4, (idx % 2 === 0 ? 1 : -1) * 0.35, Math.sin(theta) * 0.4)
+        worldDir.set(
+          Math.cos(theta) * 0.4,
+          (idx % 2 === 0 ? 1 : -1) * 0.35,
+          Math.sin(theta) * 0.4
+        )
       } else {
         const weight = 0.45 + (dist / rootRadius) * 0.95
         worldDir.normalize().multiplyScalar(weight * rootRadius * 0.85)
@@ -134,7 +141,11 @@ export class AssemblyExploder {
         invParent.copy(node.parent.matrixWorld).invert()
         localDir.copy(worldDir).transformDirection(invParent)
         const parentScale = new THREE.Vector3()
-        node.parent.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), parentScale)
+        node.parent.matrixWorld.decompose(
+          new THREE.Vector3(),
+          new THREE.Quaternion(),
+          parentScale
+        )
         const avgScale = Math.max(
           (Math.abs(parentScale.x) + Math.abs(parentScale.y) + Math.abs(parentScale.z)) / 3,
           1e-4
@@ -144,8 +155,17 @@ export class AssemblyExploder {
         localDir.copy(worldDir)
       }
 
+      const path: number[] = []
+      let ancestor = node
+      while (ancestor !== root && ancestor.parent) {
+        path.unshift(ancestor.parent.children.indexOf(ancestor))
+        ancestor = ancestor.parent
+      }
+      const source = String(root.userData.chalkSourceId || 'legacy-base')
       const part: AssemblyPart = {
         id: idx,
+        stableId: `${source}/part/${path.join('.') || 'root'}`,
+        parentId: `${source}/node/${path.slice(0, -1).join('.') || 'root'}`,
         name: cleanPartName(node.name || meshes[0].name, idx),
         object: node,
         meshes,
@@ -161,6 +181,45 @@ export class AssemblyExploder {
     })
 
     return this.parts
+  }
+
+  saveParts(): SavedCadPart[] {
+    return this.parts.map((p) => ({
+      id: p.stableId,
+      parentId: p.parentId,
+      visible: p.object.visible,
+      position: p.basePosition.toArray(),
+      rotation: p.object.quaternion.toArray(),
+      scale: p.object.scale.toArray(),
+      explodeOffset: p.explodeOffset.toArray(),
+      pullOffset: p.pullOffset.toArray(),
+      pullTarget: p.pullTarget.toArray(),
+    }))
+  }
+
+  restoreParts(saved: SavedCadPart[]): void {
+    const byId = new Map(saved.map((p) => [p.id, p]))
+    for (const part of this.parts) {
+      const p = byId.get(part.stableId)
+      if (!p || p.removed) continue
+      part.basePosition.fromArray(p.position)
+      part.object.quaternion.fromArray(p.rotation).normalize()
+      part.object.scale.fromArray(p.scale)
+      part.object.visible = p.visible
+      part.explodeOffset.fromArray(p.explodeOffset)
+      part.pullOffset.fromArray(p.pullOffset)
+      part.pullTarget.fromArray(p.pullTarget)
+      part.object.position
+        .copy(part.basePosition)
+        .addScaledVector(part.explodeOffset, this.currentFactor)
+        .add(part.pullOffset)
+    }
+  }
+
+  restoreFactors(current: number, target: number): void {
+    this.currentFactor = current
+    this.targetFactor = target
+    this.velocity = 0
   }
 
   setTarget(factor: number): void {
@@ -209,6 +268,8 @@ export class AssemblyExploder {
 
     const part: AssemblyPart = {
       id: nextId,
+      stableId: String(node.userData.chalkSourceId || `component-${nextId}`),
+      parentId: 'assembly',
       name: cleanPartName(name, nextId),
       object: node,
       meshes,
@@ -237,7 +298,10 @@ export class AssemblyExploder {
     const force = (this.targetFactor - this.currentFactor) * stiffness - this.velocity * damping
     this.velocity += force * dt
     this.currentFactor += this.velocity * dt
-    if (Math.abs(this.targetFactor - this.currentFactor) < 0.0005 && Math.abs(this.velocity) < 0.0005) {
+    if (
+      Math.abs(this.targetFactor - this.currentFactor) < 0.0005 &&
+      Math.abs(this.velocity) < 0.0005
+    ) {
       this.currentFactor = this.targetFactor
       this.velocity = 0
     }

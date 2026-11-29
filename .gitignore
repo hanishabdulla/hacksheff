@@ -8,3 +8,11 @@ app/artifacts/
 app/public/mediapipe/wasm/
 app/public/occt/occt-import-js.js
 app/public/occt/occt-import-js.wasm
+
+# Version-matched generated notebook assets copied from the pinned package by postinstall.
+app/public/tldraw/
+
+# Fixed widget source/hash modules are generated before dev, build and postinstall.
+app/src/shapes/widgetPrograms.generated.ts
+app/server/widget-hashes.generated.mjs
+app/public/widgets/csp-hashes.json

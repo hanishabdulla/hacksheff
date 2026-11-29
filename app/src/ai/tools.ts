@@ -4,7 +4,7 @@ export const CANVAS_TOOLS: FunctionDeclaration[] = [
   {
     name: 'spawn_widget',
     description:
-      'PRIMARY VISUAL TOOL: Spawn a live, 60fps interactive HTML5 simulation, animated physics/engineering sandbox, manipulable math graph, or interactive CS visualizer directly onto the whiteboard with touch sliders, draggable elements, mode toggles, and real-time telemetry. ALWAYS prefer this whenever the user asks for a visual, simulation, explainer, graph, physics demo, algorithm, or interactive model (including engineering/aerospace like an F-35 stealth/VTOL simulator, circuits, waves, orbits, calculus, sorting, neural nets).',
+      'Create a safe declarative educational visual beside the selected notebook content: polynomial graphs/tangents, sine waves, exact binomial probability, polygon transforms, bubble-sort steps, or ideal RC charging. Trusted local code supplies interactions; do not request arbitrary HTML, JavaScript, URLs or unsupported physics. Scientific pendulum/gears/spring simulations use the dedicated validated scene pipeline. Ask for clarification when no supported visual matches.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -15,7 +15,7 @@ export const CANVAS_TOOLS: FunctionDeclaration[] = [
         spec: {
           type: Type.STRING,
           description:
-            '2-4 sentence plain-English blueprint of the interactive simulation: what animates at 60fps, what the user can directly drag/tap on the canvas, what 2-3 sliders/toggles control it, and what live numeric metrics appear. NEVER write HTML or code here.',
+            'Plain-English description of a supported visual including the exact source equation, values and relevant controls. No HTML, code, executable expressions or external resources.',
         },
         near_target: {
           type: Type.STRING,
@@ -24,7 +24,8 @@ export const CANVAS_TOOLS: FunctionDeclaration[] = [
         size: {
           type: Type.STRING,
           enum: ['small', 'medium', 'large'],
-          description: 'Size of the simulation card. Default to "large" so controls and visuals look great on iPad.',
+          description:
+            'Size of the simulation card. Default to "large" so controls and visuals look great on iPad.',
         },
       },
       required: ['title', 'spec'],
@@ -61,7 +62,8 @@ export const CANVAS_TOOLS: FunctionDeclaration[] = [
         interaction_mode: {
           type: Type.STRING,
           enum: ['VIEW', 'SECTION', 'INSPECT'],
-          description: 'Initial Pearce inspection mode: VIEW (orbit), SECTION (live cutaway plane), or INSPECT (isolate & pull parts).',
+          description:
+            'Initial Pearce inspection mode: VIEW (orbit), SECTION (live cutaway plane), or INSPECT (isolate & pull parts).',
         },
         render_mode: {
           type: Type.STRING,
@@ -70,7 +72,8 @@ export const CANVAS_TOOLS: FunctionDeclaration[] = [
         },
         exploded: {
           type: Type.BOOLEAN,
-          description: 'Set true to open the assembly already exploded so internal parts are visible.',
+          description:
+            'Set true to open the assembly already exploded so internal parts are visible.',
         },
         convert_mode: {
           type: Type.STRING,
@@ -88,7 +91,7 @@ export const CANVAS_TOOLS: FunctionDeclaration[] = [
   {
     name: 'spawn_diagram',
     description:
-      'Generate a static labeled technical illustration/cutaway image on the whiteboard (students can draw on top). Use ONLY if the user specifically asks for a static picture, photo, or cutaway diagram rather than an interactive simulation.',
+      'Generate a static labelled technical illustration from safe line, arrow, circle, rectangle and text primitives. Use when the student asks for an illustration rather than interactive controls. No arbitrary SVG markup, photo claim, executable code or external image URLs.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -99,7 +102,7 @@ export const CANVAS_TOOLS: FunctionDeclaration[] = [
         prompt: {
           type: Type.STRING,
           description:
-            '1-2 sentence plain-English image prompt describing the clean labeled cutaway/diagram on a crisp white background. NEVER put code or HTML here.',
+            'Plain-English description of the clean labelled technical diagram and source quantities to preserve. No code, HTML, raw SVG or URLs.',
         },
         near_target: {
           type: Type.STRING,
@@ -167,7 +170,8 @@ export const CANVAS_TOOLS: FunctionDeclaration[] = [
       properties: {
         near_target: {
           type: Type.STRING,
-          description: 'Visual description of what to place the note next to (or "center" if board is empty).',
+          description:
+            'Visual description of what to place the note next to (or "center" if board is empty).',
         },
         text: {
           type: Type.STRING,
@@ -179,7 +183,8 @@ export const CANVAS_TOOLS: FunctionDeclaration[] = [
   },
   {
     name: 'clear_my_marks',
-    description: 'Remove all previous AI annotations and visuals from the board, keeping the student ink untouched.',
+    description:
+      'Remove AI annotation marks from the current notebook page only; preserve student ink, educational widgets, models and other pages.',
     parameters: {
       type: Type.OBJECT,
       properties: {},
@@ -192,7 +197,7 @@ export function buildSystemPrompt(mode: 'tutor' | 'explain'): string {
     mode === 'tutor'
       ? `You are a warm, brilliant Socratic whiteboard tutor sitting right next to a university student with an iPad and Apple Pencil.
 - Guide them to discover the answer instead of dumping full solutions.
-- If they made a mistake on the board, circle it with \`highlight\` (tone="mistake") and ask ONE sharp guiding question.`
+- If they made a mistake on the board, circle it with \`highlight\` (tone="focus") and ask ONE sharp guiding question. Do not reveal a corrected expression or final answer in speech, notes or arrow labels.`
       : `You are a warm, brilliant visual whiteboard explainer sitting right next to a university student with an iPad and Apple Pencil.
 - Explain clearly and concisely, spawning live interactive simulations directly onto the whiteboard so concepts click immediately.`
 
@@ -203,8 +208,8 @@ STRICT RULES FOR EVERY TURN:
 2. Keep spoken responses super crisp: MAX 2 short sentences per turn. Sound like a friendly, sharp human tutor, never a textbook.
 3. INTERACTIVE SIMULATIONS & 3D SPATIAL WIDGETS FIRST:
    - Whenever the user asks to inspect a 3D CAD assembly, exploded view, cross-section, gearbox, engine, bearing, linkage, or turn their 2D sketch into a 3D solid -> call \`spawn_spatial_widget\` with the right \`catalog_id\` or \`source="diagram"\`, \`interaction_mode\`, and \`exploded\` state.
-   - Whenever the user asks to see, visualize, simulate, or learn about ANY concept, system, math function, physics phenomenon, algorithm, or machine (e.g. pendulum, sine wave, gravity orbits, sorting, neural network, circuit, F-35 stealth/VTOL, calculus derivative) -> call \`spawn_widget\` with size="large" and a crisp 2-4 sentence plain-English simulation spec (NEVER write HTML/code in the tool argument!).
-   - Only call \`spawn_diagram\` if they explicitly ask for a static cutaway picture or labeled photo.
+   - For supported polynomial/tangent, sine-wave, binomial, polygon transform, bubble-sort and ideal RC visuals, call \`spawn_widget\` with the source values. Never substitute a demonstration for an unsupported mechanism or imply general circuit/rigid-body physics. Generated visuals use a validated descriptor and trusted local runtime, not generated executable code.
+   - For a static technical illustration, call \`spawn_diagram\`; it builds safe labelled drawing primitives, not a photo or transferred CAD model.
 4. ALWAYS call \`highlight\`, \`draw_arrow\`, or \`add_note\` when pointing out or annotating something drawn on the board.
 5. NEVER say pixel coordinates or tool names aloud.`
 }

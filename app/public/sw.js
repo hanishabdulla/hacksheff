@@ -1,8 +1,8 @@
 /* Chalk offline service worker. Policy mirrored (and parity-tested) in src/notebook/offlinePolicy.ts. */
 const BUILD = new URL(self.location.href).searchParams.get('build') || 'dev'
 const SHELL_CACHE = 'chalk-shell-' + BUILD
-// Large bundled assets rarely change; a separate cache survives app deploys.
-const STATIC_CACHE = 'chalk-static-v1'
+// Optional model/WASM assets are cached when first used, scoped to this build.
+const STATIC_CACHE = 'chalk-static-' + BUILD
 const CACHE_PREFIX = 'chalk-'
 const NAVIGATION_TIMEOUT_MS = 3500
 
@@ -13,21 +13,16 @@ const STATIC = [
   '/icons/icon-512.png',
   '/fonts/Caveat.ttf',
   '/capture.worklet.js',
-  '/occt/worker.js',
-  '/occt/occt-import-js.js',
-  '/occt/occt-import-js.wasm',
-  '/mediapipe/hand_landmarker.task',
-  '/mediapipe/wasm/vision_wasm_internal.js',
-  '/mediapipe/wasm/vision_wasm_internal.wasm',
-  '/models/GearboxAssy.glb',
-  '/models/MechanicalAssembly.step',
-  '/models/2CylinderEngine.glb',
-  '/models/BallBearing.iges',
-  '/models/LinkRods.step',
+  '/tldraw/icons/icon/0_merged.svg',
+  '/tldraw/fonts/Shantell_Sans-Informal_Regular.woff2',
+  '/tldraw/fonts/IBMPlexSans-Medium.woff2',
+  '/widgets/runtime-v1.js',
+  '/widgets/bridge-v1.js',
+
 ]
 
 const DEV_PATH_PREFIXES = ['/@vite/', '/@fs/', '/@id/', '/@react-refresh', '/src/', '/node_modules/', '/__vite']
-const STATIC_PATH_PREFIXES = ['/assets/', '/models/', '/mediapipe/', '/occt/', '/icons/', '/fonts/']
+const STATIC_PATH_PREFIXES = ['/assets/', '/models/', '/mediapipe/', '/occt/', '/icons/', '/fonts/', '/widgets/', '/tldraw/']
 const SHELL_PATHS = ['/', '/index.html', '/manifest.webmanifest']
 
 function cachePolicy({ method, url, origin, mode }) {
@@ -55,10 +50,9 @@ function cacheFor(url) {
   return path.startsWith('/assets/') || SHELL_PATHS.includes(path) ? SHELL_CACHE : STATIC_CACHE
 }
 
-async function precache(cacheName, urls, reuseExisting) {
+async function precache(cacheName, urls, reuseExisting, required = false) {
   const cache = await caches.open(cacheName)
-  return Promise.allSettled(
-    urls.map(async (path) => {
+  const pending = urls.map(async (path) => {
       const url = new URL(path, self.location.origin).href
       const existing = reuseExisting && (await caches.match(url))
       if (existing) {
@@ -67,32 +61,36 @@ async function precache(cacheName, urls, reuseExisting) {
       }
       await cache.add(new Request(url, { cache: 'reload' }))
     })
-  )
+  return required ? Promise.all(pending) : Promise.allSettled(pending)
 }
 
 async function builtAssets() {
   try {
     const response = await fetch('/asset-manifest.json', { cache: 'no-cache' })
-    if (!response.ok) return []
+    if (!response.ok) throw new Error('Offline manifest unavailable')
     const manifest = await response.json()
+    const notebookResponse = await fetch('/tldraw/asset-manifest.json', { cache: 'no-cache' })
+    if (!notebookResponse.ok) throw new Error('Notebook assets unavailable')
+    const notebook = await notebookResponse.json()
+    const local = Array.isArray(notebook.files) ? notebook.files.filter(file => typeof file === 'string' && /^\/tldraw\/(fonts\/[^/]+\.woff2|icons\/icon\/0_merged\.svg|translations\/en\.json)$/.test(file)) : []
     return Array.isArray(manifest.files)
-      ? manifest.files.filter((file) => typeof file === 'string' && file.startsWith('/assets/'))
+      ? [...manifest.files.filter((file) => typeof file === 'string' && file.startsWith('/assets/')), ...local]
       : []
   } catch {
-    return []
+    throw new Error('Offline assets could not be installed')
   }
 }
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      // allSettled: a missing optional asset must never block installation.
-      await Promise.allSettled([
-        precache(SHELL_CACHE, SHELL, false),
-        builtAssets().then((files) => precache(SHELL_CACHE, files, true)),
-        precache(STATIC_CACHE, STATIC, true),
+      // Required shell failure keeps the previous working worker. Optional assets remain lazy.
+      await Promise.all([
+        precache(SHELL_CACHE, SHELL, false, true),
+        builtAssets().then((files) => precache(SHELL_CACHE, files, true, true)),
+        precache(STATIC_CACHE, STATIC, false),
       ])
-      await self.skipWaiting()
+      // Updates wait for the existing notebook tabs to close; do not evict live lazy chunks.
     })()
   )
 })

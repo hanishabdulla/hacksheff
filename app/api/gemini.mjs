@@ -1,2 +1,3 @@
 // Vercel Node function; deploy app/ as the project root with the Vite preset.
-export { handleGemini as default } from '../server/gemini.mjs'
+import { handleGemini } from '../server/gemini.mjs'
+export default (req, res) => handleGemini(req, res, { ...process.env, CHALK_SERVERLESS: 'true' })

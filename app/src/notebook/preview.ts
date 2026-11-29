@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { recordStage } from '../ai/diagnostics'
 import type { SceneInput } from '../simulation/contracts'
 import { normalizeScene } from '../simulation/validation'
 import { createModelGraph, disposeModelGraph, modelBounds } from '../simulation/model-geometry'
@@ -10,6 +11,7 @@ import {
 
 /** Shared offscreen renderer using the exact authored geometry as the expanded workshop. */
 export async function renderPreview(input: SceneInput): Promise<string> {
+  const started = performance.now()
   const scene = normalizeScene(input)
   const renderer = getSharedPreviewRenderer()
   renderer.setClearColor(0x000000, 0)
@@ -42,6 +44,7 @@ export async function renderPreview(input: SceneInput): Promise<string> {
   try {
     renderer.clear()
     renderer.render(stage, camera)
+    recordStage({ stage: 'preview-render', ms: performance.now() - started, outcome: 'ok', count: scene.objects.length })
     return renderer.domElement.toDataURL('image/png')
   } finally {
     disposeModelGraph(model)

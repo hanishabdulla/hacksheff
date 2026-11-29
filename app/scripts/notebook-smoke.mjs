@@ -25,6 +25,7 @@ await context.addInitScript(() => {
   localStorage.setItem('chalk-auto-listen', 'true')
 })
 const page = await context.newPage()
+await page.route('**/api/session', route => route.fulfill({ json: { authenticated: true, configured: true, requiresCode: false, csrfToken: 'test-csrf', gemini: true, tts: true } }))
 page.setDefaultTimeout(15000)
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
@@ -36,7 +37,8 @@ let nextScene,
   intent = 'explain'
 const message =
   'Gravity pulls the pendulum toward equilibrium. Its energy changes between potential and kinetic.'
-await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+await page.route('**/api/gemini', async (route) => {
+  if (route.request().method() === 'GET') return route.fulfill({json:{configured:true}})
   const body = route.request().postDataJSON()
   calls.push(body)
   await route.fulfill({
@@ -94,10 +96,10 @@ async function uploadImageFixture() {
   await page.locator('input[type=file]').setInputFiles({
     name: 'transparent.png',
     mimeType: 'image/png',
-    buffer: Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1cAAAAASUVORK5CYII=',
-      'base64'
-    ),
+    buffer: Buffer.from(await page.evaluate(() => {
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=200
+      const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,200,200);ctx.fillStyle='black';ctx.beginPath();ctx.arc(100,100,65,0,Math.PI*2);ctx.fill();ctx.fillStyle='white';ctx.beginPath();ctx.arc(100,100,20,0,Math.PI*2);ctx.fill();return canvas.toDataURL('image/png').split(',')[1]
+    }), 'base64')
   })
   await page.getByRole('dialog', { name: 'Insert image', exact: true }).waitFor()
 }
@@ -336,7 +338,7 @@ try {
   await page.getByRole('button', { name: /Open .*pendulum/i }).click()
   await page.locator('.world-panel canvas').waitFor()
   await page.waitForFunction(async () => {
-    const { _roots } = await import('/node_modules/.vite/deps/@react-three_fiber.js')
+    const { _roots } = await import('/scripts/browser-three-tools.ts')
     const state = _roots.get(document.querySelector('.world-panel canvas'))?.store.getState()
     return (
       state?.scene
@@ -405,18 +407,11 @@ try {
   await page.locator('.notebook-attachment').hover()
   await page.getByRole('button', { name: 'Pin attachment', exact: true }).click()
   await uploadImageFixture()
-  await page
-    .getByRole('combobox', { name: 'Destination attachment' })
-    .selectOption({ index: 1 })
-  await page.getByRole('button', { name: 'Add image', exact: true }).click()
-  await page
-    .locator('.attachment-caption')
-    .filter({ hasText: /3D (model|assembly) · Pearce/ })
-    .waitFor()
-  await page.getByRole('button', { name: 'Unpin attachment', exact: true }).waitFor()
-  console.log(
-    '[browser] Normal insertion and native CAD asset requests to a pinned existing model verified'
-  )
+  // A validated scientific attachment must not be a CAD destination.
+  assert.equal(await page.getByRole('combobox', {name:'Destination attachment'}).locator('option').count(), 1)
+  await page.getByRole('button', {name:'Close image upload',exact:true}).click()
+  await page.getByRole('button', {name:'Unpin attachment',exact:true}).waitFor()
+  console.log('[browser] Scientific upload destinations excluded; native CAD persistence/addition covered separately')
   await page.setViewportSize({ width: 820, height: 1180 })
   await page.getByRole('button', { name: 'Fit page', exact: true }).click()
   await page.waitForTimeout(600)

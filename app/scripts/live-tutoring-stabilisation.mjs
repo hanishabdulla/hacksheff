@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import { launch,boot,editor,lasso,ask,outlines,shapes,save,dir } from './stabilisation-browser-helpers.mjs'
+const {browser,page,context,errors}=await launch()
+const responses=[],requests=[],speech=[]
+page.on('request',r=>{if(r.url().endsWith('/api/gemini')&&r.method()==='POST'){const b=r.postDataJSON();requests.push({system:b.systemInstruction?.parts?.map(p=>p.text).join(''),context:b.contents?.[0]?.parts?.find(p=>p.text)?.text});}})
+page.on('response',async r=>{try{if(r.url().endsWith('/api/gemini')&&r.request().method()==='POST'){const j=await r.json();responses.push({status:r.status(),parts:j.candidates?.[0]?.content?.parts?.map(p=>({text:p.text,functionCall:p.functionCall}))});save('tutor-responses',responses)}if(r.url().endsWith('/api/tts')){const j=await r.json();speech.push({status:r.status(),bytes:j.audio_base64?Buffer.from(j.audio_base64,'base64').length:0,aligned:j.alignment?.characters?.length});save('speech',speech)}}catch{}})
+const screenshot=async name=>{try{await page.screenshot({path:`${dir}/${name}`,timeout:8000})}catch(error){save('screenshot-warning',{name,message:error.message.slice(0,180)})}}
+const waitDone=async()=>{await page.waitForTimeout(120);await page.waitForFunction(()=>{const mic=document.querySelector('.context-mic');return mic&&!mic.disabled},{},{timeout:110000})}
+try{
+ await boot(page);await editor(page)
+ assert.equal(await page.evaluate(()=>localStorage.getItem('chalk_gemini_api_key')),null)
+ await page.getByRole('button',{name:'Settings',exact:true}).click()
+ await page.getByRole('combobox',{name:/Tutor style/}).selectOption('tutor')
+ await page.getByRole('button',{name:'Close settings',exact:true}).click()
+ await outlines(page,'f(x) = x^3 + 4x^2',130,300,35);await outlines(page,"f'(x) = 3x^2 + 4x",130,400,35)
+ const studentCount=(await shapes(page)).length
+ await lasso(page,{x:100,y:245,w:650,h:220})
+ await ask(page,'Help me find the derivative mistake. Give one guiding question without the corrected answer. Circle the wrong term and draw an arrow if helpful.')
+ await waitDone();await page.waitForTimeout(500)
+ const marks=(await shapes(page)).filter(s=>s.meta.ai)
+ assert(marks.some(s=>['geo','arrow'].includes(s.type)),'No grounded annotation reached the notebook')
+ const words=responses.flatMap(r=>r.parts||[]).map(p=>p.text||'').join(' ')
+ assert.doesNotMatch(words,/\b8\s*\*?\s*x\b/i,'Tutor revealed corrected answer')
+ assert(speech.some(s=>s.status===200&&s.bytes>100&&s.aligned>0),'No real aligned speech')
+ save('hint-verified',{marks:marks.map(s=>({type:s.type,x:s.x,y:s.y})),speech});await screenshot('tutor-hint.png')
+ await ask(page,'What did your previous guiding question mean? Keep it as a hint, please.');await waitDone()
+ const followup=requests.map(r=>{try{return JSON.parse(r.context)}catch{return null}}).find(c=>c?.studentRequest?.startsWith('What did'))
+ assert(followup?.recentConversation?.length>=2,'Follow-up omitted recent scoped conversation')
+ await page.getByRole('button',{name:'Dismiss Explore prompt',exact:true}).click()
+ await page.getByRole('button',{name:'Settings',exact:true}).click()
+ await page.getByRole('button',{name:'Clear AI marks on this page',exact:true}).click()
+ assert.equal((await shapes(page)).filter(s=>s.meta.ai).length,0);assert.equal((await shapes(page)).length,studentCount)
+ await page.getByRole('button',{name:'Close settings',exact:true}).click()
+ // Unseen conceptual request outside all scientific3D families.
+ await page.getByRole('button',{name:'Add page',exact:true}).first().click();await editor(page)
+ await outlines(page,'R = 3300 ohm',130,280,32);await outlines(page,'C = 220 uF',130,350,32)
+ await lasso(page,{x:100,y:235,w:650,h:190})
+ await ask(page,'Build an interactive RC charging explorer using the selected resistance and capacitance, with a 6 volt source.');await waitDone()
+ await page.waitForFunction(()=>window.auditEditor.getCurrentPageShapes().some(s=>s.type==='widget'&&s.props.status==='ready'&&s.props.html.startsWith('{')),{},{timeout:110000})
+ const widget=(await shapes(page)).find(s=>s.type==='widget'&&s.props.status==='ready'),d=JSON.parse(widget.props.html)
+ assert.equal(d.kind,'rc-circuit');assert.equal(d.resistance,3300);assert(Math.abs(d.capacitance-220e-6)<1e-8);assert.equal(d.voltage,6)
+ const frame=page.frameLocator(`iframe[data-chalk-widget="${widget.id}"]`)
+ await frame.getByRole('slider').first().focus();await frame.getByRole('slider').first().press('ArrowRight')
+ save('rc-verified',{widget:d,speech,followupTurns:followup.recentConversation.length,clearPreservedInk:true});await screenshot('real-safe-rc.png')
+ await page.getByRole('button',{name:'Dismiss Explore prompt',exact:true}).click()
+ await lasso(page,{x:100,y:235,w:650,h:190})
+ await ask(page,'Draw a labelled technical illustration of this resistor and capacitor as an RC charging circuit.');await waitDone()
+ await page.waitForFunction(()=>window.auditEditor.getCurrentPageShapes().some(s=>s.type==='widget'&&s.props.status==='ready'&&s.props.html.includes('"kind":"illustration"')),{},{timeout:110000})
+ await screenshot('real-technical-illustration.png')
+ save('timings',await page.evaluate(async()=> (await import('/src/ai/diagnostics.ts')).diagnosticSnapshot()));save('tutoring-summary',{marks:marks.map(s=>({type:s.type,x:s.x,y:s.y})),studentCount,clearPreservedInk:true,followupTurns:followup.recentConversation.length,widget:d,speech,errors,providerMocks:false})
+ assert.deepEqual(errors,[])
+}catch(error){save('tutoring-interrupted',{message:error.message,responses,requests,speech,errors});await screenshot('tutoring-interrupted.png');throw error}finally{await browser.close()}

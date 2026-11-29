@@ -4,19 +4,22 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "postinstall": "node scripts/copy-pearce-assets.mjs",
+    "postinstall": "node scripts/copy-pearce-assets.mjs && node scripts/build-widget-programs.mjs",
     "dev": "vite --host",
     "build": "tsc -b && vite build",
     "preview": "node server/index.mjs",
     "start": "node server/index.mjs",
-    "test": "NODE_ENV=test tsx --test src/worlds/*.test.ts src/notebook/*.test.ts src/pearce/*.test.ts src/simulation/*.test.ts server/*.test.mjs",
-    "test:browser": "node scripts/notebook-scroll-smoke.mjs && node scripts/notebook-smoke.mjs && node scripts/workshop-smoke.mjs"
+    "test": "NODE_ENV=test tsx --test src/ai/*.test.ts src/worlds/*.test.ts src/notebook/*.test.ts src/pearce/*.test.ts src/simulation/*.test.ts server/*.test.mjs",
+    "test:browser": "node scripts/notebook-scroll-smoke.mjs && node scripts/notebook-smoke.mjs && node scripts/workshop-smoke.mjs",
+    "prebuild": "node scripts/build-widget-programs.mjs",
+    "predev": "node scripts/build-widget-programs.mjs"
   },
   "dependencies": {
     "@google/genai": "latest",
     "@mediapipe/tasks-vision": "^0.10.22-rc.20250304",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "@tldraw/assets": "5.6.2",
     "lucide-react": "latest",
     "occt-import-js": "^0.0.23",
     "react": "^19.0.0",

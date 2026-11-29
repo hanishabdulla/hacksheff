@@ -30,10 +30,10 @@ import {
   Boxes,
   Sparkles,
 } from 'lucide-react'
-import { GoogleGenAI } from '@google/genai'
+import { AI_MODELS, createAIClient, ensureDemoSession, getDemoSession, type DemoSession, subscribeDemoSession } from './ai/service'
 import { AudioEngine } from './ai/audioEngine'
 import { withAbort } from './ai/cancellation'
-import { insertDerivativeDemo, occupiedRects, retryWidgetIfNeeded } from './ai/canvasActions'
+import { insertDerivativeDemo, occupiedRects, retryWidgetIfNeeded, clearAiMarks } from './ai/canvasActions'
 import { readWidgetMessage, WIDGET_ERROR_MESSAGE } from './shapes/widgetSecurity'
 import { PAPER, placeAttachment } from './notebook/placement'
 import { useWorlds } from './worlds/useWorlds'
@@ -74,8 +74,7 @@ import { useOfflineStatus } from './notebook/serviceWorker'
 import { OFFLINE_STATUS_LABEL, type OfflineStatus } from './notebook/offlinePolicy'
 import './notebook/notebook.css'
 
-const KEY = 'chalk_gemini_api_key'
-const MODEL = 'gemini-flash-latest'
+const MODEL = AI_MODELS.flash
 type VoiceState = 'idle' | 'processing' | 'speaking' | 'text' | 'error'
 export default function App() {
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -86,9 +85,10 @@ export default function App() {
   const [library, setLibrary] = useState(false)
   const [search, setSearch] = useState(false)
   const [query, setQuery] = useState('')
-  const [apiKey, setApiKey] = useState(
-    () => import.meta.env.VITE_GEMINI_API_KEY || localStorage.getItem(KEY) || ''
-  )
+  const apiKey = '' // Provider credentials are server-only.
+  const [demoSession, setDemoSession] = useState<DemoSession | null>(null)
+  const [accessCode, setAccessCode] = useState('')
+  const [accessError, setAccessError] = useState('')
   const [silenceMs, setSilenceMs] = useState(
     () => Number(localStorage.getItem('chalk-silence-ms')) || 1800
   )
@@ -167,13 +167,12 @@ export default function App() {
         return ''
       }
       callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
-      const key = apiKey.trim()
       let reply = ''
       try {
-        if (key) {
+        if (proxyAvailable && navigator.onLine !== false) {
           const timer = setTimeout(() => controller.abort(), 12_000)
           try {
-            const ai = new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1beta' } })
+            const ai = createAIClient()
             const res = await withAbort(
               ai.models.generateContent({
                 model: MODEL,
@@ -205,7 +204,7 @@ export default function App() {
         callerSignal?.removeEventListener('abort', onCallerAbort)
       }
     },
-    [apiKey, tutorStyle]
+    [proxyAvailable, tutorStyle]
   )
   const worlds = useWorlds({
     editor,
@@ -232,7 +231,8 @@ export default function App() {
   useAttachmentSync({
     editor,
     apiKey,
-    model: 'gemini-flash-latest',
+    model: MODEL,
+    proxyAvailable,
     tutorStyle,
     interpret: (request) => interpretDiagram(request),
     applyScene: (request) =>
@@ -322,16 +322,15 @@ export default function App() {
       voice.current?.dismiss()
     }
   }, [])
-  const apiKeyRef = useRef(apiKey)
-  apiKeyRef.current = apiKey
+  const proxyAvailableRef = useRef(proxyAvailable)
+  proxyAvailableRef.current = proxyAvailable
   // Widget iframes report runtime errors; Gemini repairs once, then a verified local widget takes over.
   useEffect(() => {
     if (!editor) return
     const onWidgetMessage = (event: MessageEvent) => {
       const message = readWidgetMessage(event, WIDGET_ERROR_MESSAGE)
       if (!message) return
-      const key = apiKeyRef.current.trim()
-      const ai = key ? new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1beta' } }) : null
+      const ai = proxyAvailableRef.current ? createAIClient() : null
       void retryWidgetIfNeeded(
         editor,
         ai,
@@ -351,15 +350,29 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [notice])
   useEffect(() => {
-    // Optional server-side Gemini; silently unavailable offline or on static hosting.
-    const controller = new AbortController()
-    fetch('/api/gemini', { signal: controller.signal, cache: 'no-store' })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((status) => {
-        if (status?.configured === true) setProxyAvailable(true)
-      })
-      .catch(() => {})
-    return () => controller.abort()
+    // Purge the old browser credential; the production UI never reads or writes provider keys.
+    localStorage.removeItem('chalk_gemini_api_key')
+    let alive = true
+    const refresh = async () => {
+      if (navigator.onLine === false) return
+      try {
+        let status = await getDemoSession()
+        if (!status.authenticated && !status.requiresCode && status.configured) status = await ensureDemoSession()
+        if (alive) {
+          setDemoSession(status)
+          setProxyAvailable(status.authenticated && status.gemini)
+        }
+      } catch { if (alive) setProxyAvailable(false) }
+    }
+    const unsubscribe = subscribeDemoSession(status => {
+      if (!alive) return
+      setDemoSession(status)
+      setProxyAvailable(Boolean(status?.authenticated && status.gemini))
+      if (status && !status.authenticated && status.configured && !status.requiresCode) void ensureDemoSession().catch(() => {})
+    })
+    void refresh()
+    window.addEventListener('online', refresh)
+    return () => { alive = false; unsubscribe(); window.removeEventListener('online', refresh) }
   }, [])
   useEffect(() => {
     const refresh = () => setVault(listVaultEntries())
@@ -552,7 +565,7 @@ export default function App() {
                   worlds.recordCancel()
                   // Off-the-grid local fallback: clicking "3D" works without a Gemini key or network
                   if (
-                    (!apiKey.trim() || offline === 'offline') &&
+                    (!proxyAvailable || offline === 'offline') &&
                     /3D inspection|Pearce/i.test(prompt) &&
                     worlds.selection
                   ) {
@@ -751,31 +764,28 @@ export default function App() {
                 <X size={20} />
               </button>
             </header>
-            <label>
-              Gemini API key
-              <input
-                type="password"
-                autoComplete="off"
-                value={apiKey}
-                placeholder={
-                  proxyAvailable ? 'Optional — server Gemini is active' : 'Connect your contextual tutor'
-                }
-                onChange={(e) => {
-                  setApiKey(e.target.value)
-                  localStorage.setItem(KEY, e.target.value)
-                }}
-              />
-            </label>
-            <p className="field-note">
-              Stored on this device. Gemini reads only the notes you select. A restricted
-              personal key is recommended for this hackathon build.
+            <p className="field-note proxy-note">
+              {proxyAvailable ? <><Check size={13} /> Server tutor connected. Provider keys stay on the server.</>
+                : demoSession?.requiresCode ? 'Enter the demo access code to connect the tutor.'
+                : 'Cloud tutoring needs server configuration. Local notes, saved models and CAD remain available.'}
             </p>
-            {proxyAvailable && (
-              <p className="field-note proxy-note">
-                <Check size={13} /> Server-side Gemini is active, so a browser key is optional. The
-                server keeps its key private; a key entered here is used directly from this device.
-              </p>
+            {demoSession?.requiresCode && !demoSession.authenticated && (
+              <form onSubmit={async event => {
+                event.preventDefault()
+                setAccessError('')
+                try {
+                  const status = await ensureDemoSession(accessCode)
+                  setDemoSession(status)
+                  setProxyAvailable(status.authenticated && status.gemini)
+                  setAccessCode('')
+                } catch { setAccessError('Could not connect. Check the demo code and try again.') }
+              }}>
+                <label>Demo access code<input type="password" autoComplete="off" value={accessCode} onChange={event => setAccessCode(event.target.value)} /></label>
+                <button className="primary-button" type="submit">Connect tutor</button>
+                {accessError && <p role="alert">{accessError}</p>}
+              </form>
             )}
+            {editor && <button onClick={() => setNotice(`Cleared ${clearAiMarks(editor)} AI marks from this page.`)}>Clear AI marks on this page</button>}
             <p className="field-note">
               Tap the microphone beside your selection when you want to speak. Selecting notes
               never starts recording.

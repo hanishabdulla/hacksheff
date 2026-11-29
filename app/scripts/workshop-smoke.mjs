@@ -18,14 +18,16 @@ await context.addInitScript(() =>
   localStorage.setItem('chalk_gemini_api_key', 'mock-browser-key'),
 )
 const page = await context.newPage()
+await page.route('**/api/session', route => route.fulfill({ json: { authenticated: true, configured: true, requiresCode: false, csrfToken: 'test-csrf', gemini: true, tts: true } }))
 page.setDefaultTimeout(20000)
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 let nextScene,
   calls = 0
 await page.route(
-  'https://generativelanguage.googleapis.com/**',
+  '**/api/gemini',
   async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({json:{configured:true}})
     calls++
     await route.fulfill({
       json: {
@@ -54,12 +56,12 @@ await page.route(
 async function inspect() {
   return page.evaluate(async () => {
     const { _roots } =
-      await import('/node_modules/.vite/deps/@react-three_fiber.js')
+      await import('/scripts/browser-three-tools.ts')
     const state = _roots
       .get(document.querySelector('.world-panel canvas'))
       .store.getState()
     const model = state.scene.getObjectByName('authored-scientific-model')
-    const THREE = await import('/node_modules/.vite/deps/three.js')
+    const THREE = await import('/scripts/browser-three-tools.ts')
     const b = new THREE.Box3().setFromObject(model)
     let projectedExtent = 0
     for (const x of [b.min.x, b.max.x])
@@ -259,7 +261,7 @@ try {
   // Project the driver into the viewport and manipulate it; camera stays independent.
   const point = await page.evaluate(async () => {
     const { _roots } =
-      await import('/node_modules/.vite/deps/@react-three_fiber.js')
+      await import('/scripts/browser-three-tools.ts')
     const s = _roots
       .get(document.querySelector('.world-panel canvas'))
       .store.getState()
@@ -333,10 +335,14 @@ try {
   nextScene.title = 'Meshing gears'
   const oldCalls = calls
   await page.getByRole('button', { name: 'Pen', exact: true }).click()
+  await context.setOffline(true)
   await sourceStroke()
+  await page.locator('[aria-label="Model update paused"]').waitFor()
+  assert.equal(calls, oldCalls, 'Offline source changes must defer cloud requests')
+  await context.setOffline(false)
   for (let i = 0; i < 80 && calls === oldCalls; i++)
     await page.waitForTimeout(250)
-  assert.ok(calls > oldCalls, 'Source edits must sync without Explore')
+  assert.ok(calls > oldCalls, 'Dirty source edits must resume online without Explore')
   await open()
   for (let i = 0; i < 40 && (await inspect()).gears.length !== 3; i++)
     await page.waitForTimeout(250)

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { GoogleGenAI } from '@google/genai'
+import { createAIClient } from '../ai/service'
+import { recordStage } from '../ai/diagnostics'
+import { TutorConversation } from './conversation'
 import type { Editor } from 'tldraw'
 import {
   annotateLocalMistake,
   annotateSelection,
   selectionText,
   spawnWidgetBesideSelection,
+  spawnDiagramBesideSelection,
 } from '../ai/canvasActions'
 import { isVisualRequest, matchLocalSimulation, mentionsPendulum } from '../notebook/localSimulations'
 import type { AudioEngine } from '../ai/audioEngine'
@@ -63,7 +66,7 @@ function runOffline(
       spec: local.summary,
       local,
     })
-    return `Opened a verified offline ${local.title.toLowerCase()} beside your notes. ${local.summary}`
+    return `Opened a local reference ${local.title.toLowerCase()} beside your notes. ${local.summary} Reference defaults may differ from your handwritten values.`
   }
   if (/3D inspection|Pearce/i.test(prompt)) return null
   return annotateLocalMistake(editor, selection.shapeIds, tutorStyle)
@@ -84,6 +87,7 @@ export function useWorlds(options: Options) {
     () => !!localStorage.getItem(CACHE_KEY),
   )
   const opts = useRef(options)
+  const conversation = useRef(new TutorConversation())
   opts.current = options
   const selected = useRef<DiagramSelection | null>(null)
   const visible = useRef(false)
@@ -162,7 +166,7 @@ export function useWorlds(options: Options) {
         setMessage(
           isOffline
             ? 'You are offline, so Gemini can’t read this drawing right now. Reference worlds, 3D models and items saved offline in the library still work.'
-            : 'Add your Gemini key in Settings to ask about these notes.'
+            : 'Connect demo access in Settings to ask about these notes.'
         )
         return
       }
@@ -180,7 +184,11 @@ export function useWorlds(options: Options) {
           : 'Looking at your selected drawing…',
       )
       try {
-        const captured = await captureSelection(current.editor, selection)
+        const captureStarted = performance.now()
+        // Explore already exported this exact crop. Reuse it until the source observer
+        // invalidates the image, avoiding a second expensive SVG/font export on every question.
+        const captured = selection.imageDataUrl ? selection : await captureSelection(current.editor, selection)
+        recordStage({ stage: 'capture', ms: performance.now() - captureStarted, outcome: 'ok', count: captured.shapeIds.length })
         if (!gate.current.isCurrent(request.revision)) return
         const matches = current.editor
           .getCurrentPageShapes()
@@ -227,6 +235,7 @@ export function useWorlds(options: Options) {
           tutorStyle: current.tutorStyle,
           signal: request.signal,
           useProxy: !!current.proxyAvailable,
+          conversation: conversation.current.read(),
         })
         if (
           !gate.current.isCurrent(request.revision) ||
@@ -234,11 +243,12 @@ export function useWorlds(options: Options) {
         )
           return
         selected.current = captured
+        conversation.current.remember(prompt, result.message)
         if (visible.current) setSelection(captured)
         setMessage(result.message)
         current.onMessage(result.message)
-        const browserAi = current.apiKey.trim()
-          ? new GoogleGenAI({ apiKey: current.apiKey, httpOptions: { apiVersion: 'v1beta' } })
+        const browserAi = current.proxyAvailable
+          ? createAIClient()
           : null
         if (result.intent === 'annotate' || result.intent === 'advise') {
           setSyncState('Marking your notes')
@@ -254,6 +264,7 @@ export function useWorlds(options: Options) {
                 prompt,
                 message: result.message,
                 intent: result.intent,
+                tutorStyle: current.tutorStyle,
                 signal: request.signal,
               })
               if (marked === 0) {
@@ -268,6 +279,16 @@ export function useWorlds(options: Options) {
           if (!gate.current.isCurrent(request.revision)) return
         }
         const notesText = selectionText(current.editor, captured.shapeIds)
+        if (result.intent === 'illustrate') {
+          spawnDiagramBesideSelection(current.editor, {
+            ai: browserAi, model: current.model, selection: captured,
+            title: 'Technical illustration',
+            spec: `Student request: ${prompt}. Selected notes: ${notesText}. Interpretation: ${result.message}`,
+            signal: request.signal,
+          })
+          setSyncState('Synced')
+          return
+        }
         // The student's own words name the widget; Gemini's reply (needed for handwritten ink,
         // which has no text) only picks a fallback when it clearly names the topic.
         const ownLocal = matchLocalSimulation(prompt, notesText)
@@ -374,6 +395,7 @@ export function useWorlds(options: Options) {
       {
         debounceMs: 1100,
         onInvalidate: () => {
+          if (selected.current) selected.current = { ...selected.current, imageDataUrl: '' }
           if (inFlight.current) replay.current = last.current
           inFlight.current = false
           gate.current.cancel()
@@ -469,6 +491,7 @@ export function useWorlds(options: Options) {
       inFlight.current = false
       replay.current = null
       selected.current = value
+      conversation.current.select(opts.current.editor?.getCurrentPageId() || '', value.shapeIds)
       visible.current = true
       setSelection(value)
       setSelectionSession((n) => n + 1)
@@ -480,6 +503,7 @@ export function useWorlds(options: Options) {
   )
   const dismiss = useCallback(
     (_clearSource = false) => {
+      if (_clearSource) conversation.current.clear()
       gate.current.cancel()
       recordCancel()
       opts.current.onInterrupt?.()

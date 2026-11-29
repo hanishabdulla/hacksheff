@@ -1,3 +1,4 @@
+import { recordStage } from '../ai/diagnostics'
 import * as THREE from 'three'
 import type { ScientificObject, ScientificScene, SimulationSnapshot, Vector3 } from './contracts'
 
@@ -173,6 +174,7 @@ function opacity(group: THREE.Group, value: number) {
 }
 
 export function createModelGraph(scene: ScientificScene): ModelGraph {
+  const started = performance.now()
   const model = {
     root: new THREE.Group(),
     objects: new Map<string, THREE.Group>(),
@@ -191,6 +193,7 @@ export function createModelGraph(scene: ScientificScene): ModelGraph {
     },
     0
   )
+  recordStage({ stage: 'geometry', ms: performance.now() - started, outcome: 'ok', count: scene.objects.length })
   return model
 }
 /** Retained object groups keep identity. Only changed geometry is rebuilt; deleted bodies fade out. */

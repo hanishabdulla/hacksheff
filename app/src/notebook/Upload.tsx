@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import { AssetRecordType, createShapeId, type Editor } from 'tldraw'
 import { Box, FileImage, Layers, X } from 'lucide-react'
-import { addAttachment, attachmentsOnPage, type ModelAssetRequest } from './attachments'
+import { addAttachment, attachmentsOnPage,
+  isCadAttachment,
+  appendCadAssetRequest,
+  type ModelAssetRequest,
+} from './attachments'
 
 export interface UploadedImage {
   name: string
@@ -26,7 +30,8 @@ export async function readImage(file: File): Promise<UploadedImage> {
   await image.decode()
   if (image.width * image.height > 40_000_000)
     throw new Error('This image is too large. Resize it to fewer than 40 megapixels.')
-  return { name: file.name, mimeType: file.type, dataUrl, width: image.width, height: image.height }
+  return { name: file.name, mimeType: file.type, dataUrl, width: image.width, height: image.height,
+  }
 }
 
 export function Upload({
@@ -43,7 +48,7 @@ export function Upload({
   const [destination, setDestination] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const attachments = attachmentsOnPage(editor)
+  const attachments = attachmentsOnPage(editor).filter(isCadAttachment)
 
   const insert = () => {
     const id = AssetRecordType.createId(),
@@ -81,6 +86,8 @@ export function Upload({
     setError('')
     try {
       const cleanName = image.name.replace(/\.[^.]+$/, '') || 'Diagram 3D'
+      if (existing && !attachments.some((a) => a.id === destination))
+        throw new Error('Select a CAD inspection attachment.')
       let preview3d = image.dataUrl
       let synthNote = ''
 
@@ -100,8 +107,12 @@ export function Upload({
           synth.recommendedMode === 'revolve'
             ? 'Revolved 360° in 3D'
             : `Extruded 3D solid (${synth.holes} holes)`
-      } catch {
-        // Keep clean source image preview if the upload is a tiny/empty image
+      } catch (cause) {
+        throw new Error(
+          cause instanceof Error
+            ? cause.message
+            : 'This image could not be converted into a 3D component.'
+        )
       }
 
       const request: ModelAssetRequest = {
@@ -117,21 +128,17 @@ export function Upload({
         : await addAttachment(editor, null, null, preview3d)
       if (!id) throw new Error('Select a destination model.')
 
-      const target = editor.getShape(id)
-      const previous = target?.type === 'attachment' ? JSON.parse(target.props.assets) : []
-      editor.run(
-        () =>
-          editor.updateShape({
-            id,
-            type: 'attachment',
-            props: {
-              ...(existing ? {} : { title: cleanName }),
-              assets: JSON.stringify([...previous, request]),
-              status: 'ready',
-            },
-          }),
-        { ignoreShapeLock: true }
-      )
+      await appendCadAssetRequest(editor, id, request)
+      if (!existing)
+        editor.run(
+          () =>
+            editor.updateShape({
+              id,
+              type: 'attachment',
+              props: { title: cleanName },
+            }),
+          { ignoreShapeLock: true }
+        )
       onMessage(
         existing
           ? `Added "${cleanName}" as a 3D piece — open the model in Pearce to position it with your hands.`
@@ -194,8 +201,8 @@ export function Upload({
           </button>
         </div>
         <p className="field-note">
-          Everything runs locally on this device. 2D CAD diagrams convert directly into 3D solids
-          and merge into existing assemblies inside Pearce.
+          Everything runs locally on this device. 2D CAD diagrams convert directly into 3D
+          solids and merge into existing assemblies inside Pearce.
         </p>
         {error && (
           <p role="alert" className="form-error">

@@ -3,6 +3,7 @@ import type { Editor, TLPageId, TLShapeId } from 'tldraw'
 import type { DiagramSelection } from '../worlds/contracts'
 import type { TutorStyle } from '../ai/geminiSession'
 import { withAbort } from '../ai/cancellation'
+import { recordStage } from '../ai/diagnostics'
 import { captureSelection } from '../worlds/selection'
 import { createDiagramSynchronizer, LatestRequestGate } from '../worlds/synchronization'
 import type { AttachmentShape } from '../notebook/AttachmentShape'
@@ -28,6 +29,7 @@ export interface AttachmentInterpretRequest {
   previousScene: ScientificScene
   currentScene: ScientificScene
   signal: AbortSignal
+  useProxy?: boolean
 }
 export interface AttachmentSceneApplication {
   attachmentId: TLShapeId
@@ -40,6 +42,7 @@ export interface AttachmentSceneApplication {
 export interface AttachmentSyncOptions {
   editor: Editor | null
   apiKey: string
+  proxyAvailable?: boolean
   model: string
   tutorStyle: TutorStyle
   interpret: (
@@ -95,7 +98,10 @@ export function createAttachmentAssociationManager(
     disposed = false,
     refreshing = false,
     lastPublished = ''
-  let configuration = options().apiKey + '\0' + options().model
+  const online = () => typeof navigator === 'undefined' || navigator.onLine !== false
+  const canInterpret = () => online() && Boolean(options().apiKey.trim() || options().proxyAvailable)
+  const configurationKey = () => JSON.stringify([options().apiKey, options().model, options().proxyAvailable, online()])
+  let configuration = configurationKey()
   const publish = () => {
     const syncingIds = new Set<TLShapeId>(),
       errors: Record<string, string> = {}
@@ -151,7 +157,9 @@ export function createAttachmentAssociationManager(
       return
     }
     const current = options()
-    if (!current.apiKey.trim()) {
+    if (!canInterpret()) {
+      entry.gate.cancel()
+      entry.running = false
       status(entry, 'paused')
       return
     }
@@ -163,7 +171,20 @@ export function createAttachmentAssociationManager(
       if (!isLive(entry, request.revision)) return
       status(entry, 'syncing')
       try {
-        const captured = await withAbort(capture(editor, selection), request.signal)
+        const started = performance.now()
+        let captured: DiagramSelection
+        try {
+          captured = await withAbort(capture(editor, selection), request.signal)
+        } catch (error) {
+          if (!isLive(entry, request.revision) || request.signal.aborted ||
+            !(error instanceof Error) || !/took too long|asset.*load|font.*load/i.test(error.message)) throw error
+          recordStage({ stage: 'capture', ms: performance.now() - started, outcome: 'error', attempt: 1 })
+          // Asset/font export can be transient immediately after notebook rehydration.
+          // Retry once within the same revision, before any paid request; stale work still aborts.
+          captured = await withAbort(capture(editor, selection), request.signal)
+          recordStage({ stage: 'capture', ms: performance.now() - started, outcome: 'recovered', attempt: 2 })
+        }
+        recordStage({ stage: 'capture', ms: performance.now() - started, outcome: 'ok', count: captured.shapeIds.length })
         if (!isLive(entry, request.revision)) return
         // The source baseline is separate from UI-adjusted values, so changed handwriting can win.
         const baseline = entry.association.link.sourceScene
@@ -176,6 +197,7 @@ export function createAttachmentAssociationManager(
             previousScene: baseline,
             currentScene: entry.association.scene,
             signal: request.signal,
+            useProxy: Boolean(current.proxyAvailable),
             prompt:
               'Update this saved simulation to match the edited source drawing. Preserve IDs for unchanged objects, use only visible physical components, and keep unchanged source quantities. Return simulate with the revised structured scene, or clarify when connectivity is uncertain. Never replace a supported gear train with a pendulum.',
           }),
@@ -202,6 +224,7 @@ export function createAttachmentAssociationManager(
         )
         if (!isLive(entry, request.revision)) return
         status(entry, 'preview')
+        const previewStarted = performance.now()
         await withAbort(
           current.applyScene({
             attachmentId: entry.association.attachmentId,
@@ -214,6 +237,8 @@ export function createAttachmentAssociationManager(
           request.signal
         )
         if (!isLive(entry, request.revision)) return
+        recordStage({ stage: 'preview', ms: performance.now() - previewStarted, outcome: 'ok', count: merged.objects.length })
+        recordStage({ stage: 'synchronisation', ms: performance.now() - started, outcome: 'ok' })
         const savedTarget = editor.getShape<AttachmentShape>(entry.association.attachmentId)
         const savedAssociation = savedTarget && readAttachmentAssociation(editor, savedTarget)
         const actualScene = savedAssociation?.scene || merged
@@ -282,7 +307,7 @@ export function createAttachmentAssociationManager(
     if (disposed || refreshing) return
     refreshing = true
     try {
-      const nextConfiguration = options().apiKey + '\0' + options().model
+      const nextConfiguration = configurationKey()
       if (nextConfiguration !== configuration) {
         configuration = nextConfiguration
         for (const entry of entries.values()) {
@@ -290,6 +315,7 @@ export function createAttachmentAssociationManager(
             entry.gate.cancel()
             entry.running = false
             entry.pending = true
+            if (!online()) status(entry, 'paused')
           }
         }
       }
@@ -319,7 +345,7 @@ export function createAttachmentAssociationManager(
         }
         if (existing) {
           existing.association = { ...association, selection: existing.selection }
-          if (existing.pending && !existing.running && options().apiKey.trim())
+          if (existing.pending && !existing.running && canInterpret())
             schedule(existing, existing.selection)
           continue
         }
@@ -367,6 +393,11 @@ export function createAttachmentAssociationManager(
     }
   }
   const unsubscribe = editor.store.listen(refresh)
+  // Resume dirty source associations after connectivity returns, without reselecting the drawing.
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', refresh)
+    window.addEventListener('offline', refresh)
+  }
   // Cancel stale work synchronously when a source switches pages or a target is deleted.
   const disposePageHook = editor.sideEffects?.registerAfterChangeHandler(
     'instance',
@@ -387,6 +418,10 @@ export function createAttachmentAssociationManager(
     dispose() {
       disposed = true
       unsubscribe()
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', refresh)
+        window.removeEventListener('offline', refresh)
+      }
       disposePageHook?.()
       disposeDeleteHook?.()
       for (const entry of [...entries.values()]) remove(entry)
@@ -413,6 +448,6 @@ export function useAttachmentSync(options: AttachmentSyncOptions): AttachmentSyn
       instance.dispose()
     }
   }, [options.editor])
-  useEffect(() => manager.current?.refresh(), [options.apiKey, options.model, options.tutorStyle])
+  useEffect(() => manager.current?.refresh(), [options.apiKey, options.proxyAvailable, options.model, options.tutorStyle])
   return state
 }
