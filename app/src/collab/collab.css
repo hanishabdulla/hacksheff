@@ -1,13 +1,14 @@
 /* markr collaboration: popover + live cursors. Harmonized with notebook.css tokens. */
 
 .markr-collab-popover {
-  --collab-ink: var(--ink, #30343b);
-  --collab-header: var(--header, #465675);
-  --collab-muted: #8490a1;
-  --collab-soft: #5c7495;
-  --collab-line: #e5e8ed;
-  --collab-surface: #fcfcfd;
-  --collab-field: #f4f5f7;
+  --collab-ink: var(--md-on-surface, #191c20);
+  /* Accent (was the old dark header colour, which is now a light surface). */
+  --collab-header: var(--md-primary, #415f91);
+  --collab-muted: var(--md-on-surface-variant, #44474e);
+  --collab-soft: var(--md-on-surface-variant, #44474e);
+  --collab-line: var(--md-outline-variant, #c4c6d0);
+  --collab-surface: var(--md-surface-container-low, #f3f3fa);
+  --collab-field: var(--md-surface-container-high, #e7e8ee);
   --collab-live: #059669;
   --collab-lan: #2563eb;
   --collab-warn: #b7791f;
@@ -24,9 +25,9 @@
   flex-direction: column;
   background: var(--collab-surface);
   color: var(--collab-ink);
-  border: 1px solid #d6dce5;
-  border-radius: 9px;
-  box-shadow: 0 10px 34px #1e2a3b2e;
+  border: 0;
+  border-radius: var(--md-shape-xl, 28px);
+  box-shadow: var(--md-elev-3);
   font-size: 13px;
   line-height: 1.45;
   overflow: hidden;
@@ -65,30 +66,30 @@
 }
 .markr-collab-popover button:focus-visible,
 .markr-collab-input:focus-visible {
-  outline: 2px solid #8799b5;
-  outline-offset: 1px;
+  outline: 2px solid var(--md-primary, #415f91);
+  outline-offset: 2px;
 }
 
 .markr-collab-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 12px 8px 16px;
+  padding: 16px 12px 8px 20px;
 }
 .markr-collab-header strong {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
-  letter-spacing: 1.4px;
+  letter-spacing: 0.08em;
   color: var(--collab-muted);
   font-weight: 500;
 }
 .markr-collab-icon-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
   color: var(--collab-muted);
 }
 .markr-collab-icon-btn:hover {
@@ -101,29 +102,33 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
-  margin: 0 12px;
-  padding: 3px;
+  margin: 0 16px;
+  padding: 4px;
   background: var(--collab-field);
-  border-radius: 8px;
+  border-radius: 999px;
 }
 .markr-collab-tabs button {
-  height: 32px;
-  border-radius: 6px;
-  font-size: 12px;
+  height: 36px;
+  border-radius: 999px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--collab-soft);
   white-space: nowrap;
+  transition: background 200ms var(--md-ease-emphasized, ease), color 200ms var(--md-ease-emphasized, ease);
+}
+.markr-collab-tabs button:not(.is-active):hover {
+  color: var(--collab-ink);
 }
 .markr-collab-tabs button.is-active {
-  background: #fff;
-  color: var(--collab-header);
-  box-shadow: 0 1px 2px #1e2a3b1f;
+  background: var(--md-secondary-container, #dae2f9);
+  color: var(--md-on-secondary-container, #3e4759);
+  box-shadow: none;
 }
 
 .markr-collab-body {
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 14px 16px 12px;
+  padding: 16px 20px 16px;
   -webkit-overflow-scrolling: touch;
 }
 .markr-collab-section {
@@ -136,7 +141,7 @@
 }
 .markr-collab-lede {
   color: var(--collab-soft);
-  font-size: 12px;
+  font-size: 13px;
 }
 .markr-collab-subhead {
   margin: 4px 0 -4px;
@@ -159,10 +164,10 @@
 
 /* Buttons */
 .markr-collab-btn {
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: 6px;
-  font-size: 12px;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -170,25 +175,33 @@
   width: 100%;
 }
 .markr-collab-popover .markr-collab-btn-primary {
-  background: var(--collab-header);
-  color: #f4f6fb;
-  min-height: 38px;
+  background: var(--md-primary, #415f91);
+  color: var(--md-on-primary, #fff);
+  min-height: 40px;
 }
 .markr-collab-popover .markr-collab-btn-primary:not(:disabled):hover {
-  background: #3b4a67;
+  background: var(--c-accent-hover, #35507d);
+  box-shadow: var(--md-elev-1);
 }
 .markr-collab-popover .markr-collab-btn-secondary {
-  background: #e8ecf2;
-  color: var(--collab-header);
-  min-height: 36px;
+  background: var(--md-secondary-container, #dae2f9);
+  color: var(--md-on-secondary-container, #3e4759);
+  min-height: 40px;
 }
 .markr-collab-popover .markr-collab-btn-secondary:not(:disabled):hover {
-  background: #dde3ec;
+  box-shadow: var(--md-elev-1);
+}
+/* M3 disabled filled buttons: on-surface at 12% container / 38% label, never invisible. */
+.markr-collab-popover .markr-collab-btn-primary:disabled,
+.markr-collab-popover .markr-collab-btn-secondary:disabled {
+  opacity: 1;
+  background: rgba(25, 28, 32, 0.12);
+  color: rgba(25, 28, 32, 0.38);
 }
 .markr-collab-popover .markr-collab-btn-ghost {
-  color: var(--collab-soft);
-  border: 1px solid var(--collab-line);
-  background: #fff;
+  color: var(--md-primary, #415f91);
+  border: 1px solid var(--md-outline, #74777f);
+  background: transparent;
 }
 .markr-collab-popover .markr-collab-btn-ghost:not(:disabled):hover {
   background: var(--collab-field);
@@ -196,23 +209,23 @@
 }
 .markr-collab-popover .markr-collab-btn-danger {
   color: var(--collab-error);
-  border: 1px solid #ecd9d9;
-  background: #fff;
+  border: 1px solid var(--md-outline-variant, #c4c6d0);
+  background: transparent;
   align-self: flex-start;
 }
 .markr-collab-popover .markr-collab-btn-danger:hover {
-  background: #fbf3f3;
+  background: var(--md-error-container, #ffdad6);
 }
 
 /* Inputs */
 .markr-collab-input {
   width: 100%;
   box-sizing: border-box;
-  min-height: 36px;
-  padding: 8px 10px;
-  border: 1px solid #d6dce5;
-  border-radius: 6px;
-  background: #fff;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--md-outline, #74777f);
+  border-radius: var(--md-shape-sm, 8px);
+  background: var(--md-surface-container-lowest, #fff);
   color: var(--collab-ink);
   font: inherit;
   font-size: 16px; /* prevents iOS zoom-on-focus */
@@ -234,6 +247,14 @@
   word-break: break-all;
   min-height: 60px;
   margin: 6px 0 8px;
+}
+.markr-collab-input:focus-visible {
+  outline: 0;
+  border-color: var(--md-primary, #415f91);
+  box-shadow: inset 0 0 0 1px var(--md-primary, #415f91);
+}
+.markr-collab-input::placeholder {
+  color: var(--md-outline, #74777f);
 }
 .markr-collab-input:disabled {
   background: var(--collab-field);
@@ -295,7 +316,7 @@
   height: 168px;
   border-radius: 8px;
   border: 1px solid var(--collab-line);
-  background: #fff;
+  background: #fff; /* QR needs a true white quiet zone */
   image-rendering: pixelated;
 }
 .markr-collab-qr-placeholder {
@@ -324,7 +345,7 @@
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
-  background: #eef1f5;
+  background: var(--collab-field);
   color: var(--collab-soft);
 }
 .markr-collab-pill.is-live {
@@ -376,7 +397,7 @@
   height: 9px;
   border-radius: 50%;
   flex-shrink: 0;
-  box-shadow: 0 0 0 2px #fff, 0 0 0 3px #1e2a3b14;
+  box-shadow: 0 0 0 2px var(--collab-surface), 0 0 0 3px #1e2a3b14;
 }
 
 /* P2P */
@@ -385,9 +406,9 @@
   align-items: center;
   gap: 6px;
   padding: 7px 10px;
-  border-radius: 7px;
-  background: #eef3fb;
-  color: var(--collab-header);
+  border-radius: var(--md-shape-md, 12px);
+  background: var(--md-primary-container, #d6e3ff);
+  color: var(--md-on-primary-container, #284777);
   font-size: 11px;
   font-weight: 500;
 }
@@ -397,21 +418,21 @@
 .markr-collab-segment {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  border: 1px solid var(--collab-line);
-  border-radius: 7px;
+  border: 1px solid var(--md-outline, #74777f);
+  border-radius: 999px;
   overflow: hidden;
 }
 .markr-collab-segment button {
-  height: 30px;
+  height: 36px;
   font-size: 12px;
   color: var(--collab-soft);
 }
 .markr-collab-segment button + button {
-  border-left: 1px solid var(--collab-line);
+  border-left: 1px solid var(--md-outline, #74777f);
 }
 .markr-collab-segment button.is-active {
-  background: var(--collab-field);
-  color: var(--collab-header);
+  background: var(--md-secondary-container, #dae2f9);
+  color: var(--md-on-secondary-container, #3e4759);
   font-weight: 600;
 }
 .markr-collab-steps {
@@ -441,8 +462,8 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--collab-field);
-  color: var(--collab-header);
+  background: var(--md-primary-container, #d6e3ff);
+  color: var(--md-on-primary-container, #284777);
   font-size: 11px;
   font-weight: 600;
   display: grid;
@@ -643,7 +664,7 @@
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   animation: markr-collab-in 0.16s ease;
-  color: #30343b;
+  color: var(--md-on-surface, #191c20);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -654,10 +675,10 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
-  background: #fcfcfd;
-  border-radius: 12px;
-  box-shadow: 0 18px 50px #0006;
+  padding: 16px;
+  background: var(--md-surface-container-high, #e7e8ee);
+  border-radius: var(--md-shape-xl, 28px);
+  box-shadow: var(--md-elev-3);
   overflow: auto;
 }
 
@@ -671,8 +692,8 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 14px;
-  color: var(--header, #465675);
+  font-size: 16px;
+  color: var(--md-on-surface, #191c20);
 }
 
 .markr-qr-scanner button,
@@ -689,13 +710,13 @@
   width: 34px;
   height: 34px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background: none;
   cursor: pointer;
-  color: #5c7495;
+  color: var(--md-on-surface-variant, #44474e);
 }
 .markr-qr-icon-btn:hover {
-  background: #f0f2f5;
+  background: rgba(25, 28, 32, 0.08);
 }
 
 .markr-qr-viewport {
@@ -810,7 +831,7 @@
 .markr-qr-hint {
   margin: 0;
   min-height: 2.9em;
-  color: #5c7495;
+  color: var(--md-on-surface-variant, #44474e);
   text-align: center;
 }
 
@@ -825,25 +846,26 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 38px;
-  padding: 0 12px;
-  border: 1px solid #e5e8ed;
-  border-radius: 8px;
-  background: #fff;
-  color: #5c7495;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--md-outline, #74777f);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--md-primary, #415f91);
+  font-weight: 500;
   cursor: pointer;
 }
 .markr-qr-btn:hover {
-  background: #f4f5f7;
+  background: rgba(65, 95, 145, 0.08);
 }
 .markr-qr-btn.is-primary {
   flex: 1 1 100%;
-  border-color: var(--header, #465675);
-  background: var(--header, #465675);
-  color: #fff;
+  border-color: transparent;
+  background: var(--md-primary, #415f91);
+  color: var(--md-on-primary, #fff);
 }
 .markr-qr-btn.is-primary:hover {
-  background: #3b4965;
+  background: var(--c-accent-hover, #35507d);
 }
 .markr-qr-select {
   flex: 1 1 160px;
@@ -853,10 +875,10 @@
   width: 100%;
   min-height: 38px;
   padding: 0 10px;
-  border: 1px solid #e5e8ed;
-  border-radius: 8px;
-  background: #fff;
-  color: #30343b;
+  border: 1px solid var(--md-outline, #74777f);
+  border-radius: var(--md-shape-sm, 8px);
+  background: var(--md-surface-container-lowest, #fff);
+  color: var(--md-on-surface, #191c20);
   text-overflow: ellipsis;
 }
 
