@@ -40,7 +40,7 @@ function sampleSdp(id: string, type: 'offer' | 'answer' = 'offer'): string {
     'c=IN IP4 0.0.0.0',
     `a=candidate:1 1 udp 2122260223 ${id}.local 54321 typ host generation 0 network-id 1`,
     'a=candidate:2 1 tcp 1518280447 192.168.1.20 9 typ host tcptype active generation 0 network-id 1',
-    `a=ice-ufrag:${id.slice(0, 4)}`,
+    `a=ice-ufrag:${id}`,
     'a=ice-pwd:abcdefghijklmnopqrstuvwx',
     'a=ice-options:trickle',
     'a=fingerprint:sha-256 AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
@@ -544,4 +544,37 @@ test('applyRemoteDelta applies adds/updates/removes but never deletes pages', ()
   // Malformed delta is ignored.
   applyRemoteDelta(editor, { added: 'nope', updated: null, removed: 5 } as unknown as StoreDelta)
   assert.equal(records.size, 4)
+})
+
+test('applying the same reply twice (double scan / Connect pressed while connecting) is harmless', async () => {
+  const { host, guest } = makePair(snapshotOf([]), snapshotOf([]))
+  const hostStates: P2PState[] = []
+  host.onConnectionStateChange((s) => hostStates.push(s))
+  const offer = await host.createOffer(snapshotOf([]))
+  const answer = await guest.acceptOffer(offer, snapshotOf([]))
+  await host.acceptAnswer(answer)
+  assert.equal(host.state, 'connecting', 'host shows a connecting state instead of re-offering Connect')
+  await host.acceptAnswer(answer) // second apply must be a no-op, not an error
+  await until(() => host.state === 'connected' && guest.state === 'connected', 'both connected')
+  assert.ok(!hostStates.includes('error'))
+  assert.ok(hostStates.includes('connecting'))
+  await host.acceptAnswer(answer) // even after connecting
+  assert.equal(host.state, 'connected')
+  host.disconnect()
+  guest.disconnect()
+})
+
+test('a reply generated for an older invite is rejected clearly and keeps the new invite alive', async () => {
+  const { host, guest } = makePair(snapshotOf([]), snapshotOf([]))
+  const firstOffer = await host.createOffer(snapshotOf([]))
+  const staleAnswer = await guest.acceptOffer(firstOffer, snapshotOf([]))
+  const secondOffer = await host.createOffer(snapshotOf([])) // host pressed "New invite"
+  assert.notEqual(firstOffer, secondOffer)
+  await assert.rejects(host.acceptAnswer(staleAnswer), /older invite/)
+  assert.equal(host.state, 'waiting-answer')
+  const freshAnswer = await guest.acceptOffer(secondOffer, snapshotOf([]))
+  await host.acceptAnswer(freshAnswer)
+  await until(() => host.state === 'connected' && guest.state === 'connected', 'connected with fresh reply')
+  host.disconnect()
+  guest.disconnect()
 })

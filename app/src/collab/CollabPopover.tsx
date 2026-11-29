@@ -195,7 +195,11 @@ function PeerList({ peers, selfPeer }: { peers: CollabPeer[]; selfPeer: CollabPo
 
 export function CollabPopover(props: CollabPopoverProps) {
   const { roomCode, mode, selfPeer, offGrid, p2pState, onClose } = props
-  const p2pActive = p2pState === 'waiting-answer' || p2pState === 'waiting-host' || p2pState === 'connected'
+  const p2pActive =
+    p2pState === 'waiting-answer' ||
+    p2pState === 'connecting' ||
+    p2pState === 'waiting-host' ||
+    p2pState === 'connected'
   const [tab, setTab] = useState<Tab>(() => (p2pActive || (offGrid && !roomCode) ? 'p2p' : 'room'))
   const rootRef = useRef<HTMLDivElement>(null)
   const [scanPurpose, setScanPurpose] = useState<ScanPurpose | null>(null)
@@ -208,8 +212,20 @@ export function CollabPopover(props: CollabPopoverProps) {
   const handleScan = async (text: string): Promise<true | string> => {
     const item = await classifyScannedText(text)
     if (!item) return "That QR code isn't a markr invite. Scan the code shown in another device's Collaborate panel."
-    if (item.kind === 'p2p-answer' && p2pState !== 'waiting-answer') {
-      return 'That is a reply code. Scan it on the host device, after the host creates an invite.'
+    // Keep the flow you started: a host scanning for a reply must not silently turn into a guest.
+    if (scanPurpose === 'p2p-reply' && item.kind !== 'p2p-answer') {
+      return item.kind === 'p2p-offer'
+        ? "That's an invite code. Scan the reply code shown on the other device."
+        : "That's a room code. Scan the reply code shown on the other device."
+    }
+    if (scanPurpose === 'p2p-invite' && item.kind === 'p2p-answer') {
+      return "That's a reply code. Scan the invite code shown on the host device."
+    }
+    if (item.kind === 'p2p-answer') {
+      if (p2pState === 'connecting' || p2pState === 'connected') return true
+      if (p2pState !== 'waiting-answer') {
+        return 'That is a reply code. Scan it on the host device, after the host creates an invite.'
+      }
     }
     setTab(item.kind === 'room' ? 'room' : 'p2p')
     setScanned({ id: ++scanIdRef.current, item })
@@ -506,7 +522,7 @@ function P2PTab({
 
   useEffect(() => {
     if (p2pState === 'waiting-host') setRole('join')
-    else if (p2pState === 'waiting-answer') setRole('host')
+    else if (p2pState === 'waiting-answer' || p2pState === 'connecting') setRole('host')
   }, [p2pState])
 
   useEffect(() => {
@@ -543,7 +559,13 @@ function P2PTab({
   }
 
   const error = localError || (p2pState === 'error' ? p2pError || 'The direct connection failed.' : '')
-  const hostCode = role === 'host' && (p2pState === 'waiting-answer' || p2pState === 'connected') ? p2pLocalCode : ''
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  // Errors render below the steps; bring them into view so a failed scan is never silent.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [error])
+  const hostCode = role === 'host' && p2pState === 'waiting-answer' ? p2pLocalCode : ''
+  const hostConnecting = role === 'host' && p2pState === 'connecting'
   const guestCode = role === 'join' && p2pState === 'waiting-host' ? p2pLocalCode : ''
 
   return (
@@ -586,13 +608,21 @@ function P2PTab({
               aria-checked={role === 'join'}
               className={role === 'join' ? 'is-active' : ''}
               onClick={() => setRole('join')}
-              disabled={p2pState === 'waiting-answer'}
+              disabled={p2pState === 'waiting-answer' || p2pState === 'connecting'}
             >
               Join
             </button>
           </div>
 
-          {role === 'host' ? (
+          {hostConnecting ? (
+            <div className="markr-collab-connected is-pending" role="status">
+              <RefreshCw size={16} className="markr-collab-spin" />
+              <div>
+                <strong>Reply accepted · Connecting…</strong>
+                <small>Linking directly to the other device. This usually takes a few seconds.</small>
+              </div>
+            </div>
+          ) : role === 'host' ? (
             <div className="markr-collab-steps">
               <div className="markr-collab-step">
                 <span className="markr-collab-step-num">1</span>
@@ -728,7 +758,7 @@ function P2PTab({
           {p2pState === 'closed' && !error && (
             <p className="markr-collab-note">The direct connection ended. Create a new invite to reconnect.</p>
           )}
-          {(p2pState === 'waiting-answer' || p2pState === 'waiting-host') && (
+          {(p2pState === 'waiting-answer' || p2pState === 'connecting' || p2pState === 'waiting-host') && (
             <button type="button" className="markr-collab-btn markr-collab-btn-ghost" onClick={onDisconnectP2P}>
               <X size={14} /> Cancel
             </button>
@@ -737,7 +767,7 @@ function P2PTab({
       )}
 
       {error && (
-        <p className="markr-collab-error" role="alert">
+        <p ref={errorRef} className="markr-collab-error" role="alert">
           {error}
         </p>
       )}

@@ -15,7 +15,26 @@ import type {
   StoreDelta,
 } from './protocol'
 
-export type P2PState = 'idle' | 'waiting-answer' | 'waiting-host' | 'connected' | 'closed' | 'error'
+export type P2PState =
+  | 'idle'
+  | 'waiting-answer'
+  | 'connecting'
+  | 'waiting-host'
+  | 'connected'
+  | 'closed'
+  | 'error'
+
+/** How long the host waits for the direct link to open after accepting a reply. */
+export const P2P_CONNECT_TIMEOUT_MS = 20_000
+
+/** Decoded P2P code. `replyTo` (replies only) identifies the invite the reply was generated for. */
+export type DecodedSignal = RTCSessionDescriptionInit & { replyTo?: string }
+
+/** Stable per-invite identifier: the offer's ICE username fragment. */
+export function inviteIdFromSdp(sdp: string | undefined | null): string {
+  const match = /^a=ice-ufrag:(\S+)/m.exec(sdp || '')
+  return match ? match[1] : ''
+}
 
 export const SIGNAL_PREFIX_COMPRESSED = 'MARKR-P2P-1:'
 export const SIGNAL_PREFIX_PLAIN = 'MARKR-P2P-0:'
@@ -95,12 +114,16 @@ function canCompress(): boolean {
  */
 export async function encodeSignal(
   sdp: RTCSessionDescriptionInit,
-  options: { compress?: boolean } = {}
+  options: { compress?: boolean; replyTo?: string } = {}
 ): Promise<string> {
   if (!sdp || (sdp.type !== 'offer' && sdp.type !== 'answer') || typeof sdp.sdp !== 'string') {
     throw new P2PSignalError('Cannot encode an empty connection description.')
   }
-  const json = JSON.stringify({ t: sdp.type === 'offer' ? 'o' : 'a', s: compactSdp(sdp.sdp) })
+  const json = JSON.stringify({
+    t: sdp.type === 'offer' ? 'o' : 'a',
+    s: compactSdp(sdp.sdp),
+    ...(sdp.type === 'answer' && options.replyTo ? { r: options.replyTo } : {}),
+  })
   const raw = new TextEncoder().encode(json)
   if (options.compress !== false && canCompress()) {
     try {
@@ -114,7 +137,7 @@ export async function encodeSignal(
 }
 
 /** Decodes a `MARKR-P2P-…` code. Tolerates surrounding text and line breaks from copy/paste. */
-export async function decodeSignal(code: string): Promise<RTCSessionDescriptionInit> {
+export async function decodeSignal(code: string): Promise<DecodedSignal> {
   if (typeof code !== 'string' || !code.trim()) {
     throw new P2PSignalError('Paste a markr P2P code first.')
   }
@@ -161,14 +184,18 @@ export async function decodeSignal(code: string): Promise<RTCSessionDescriptionI
   } catch {
     throw new P2PSignalError('This P2P code is damaged. Copy the whole code and try again.')
   }
-  const record = parsed as { t?: unknown; s?: unknown }
+  const record = parsed as { t?: unknown; s?: unknown; r?: unknown }
   if (!record || typeof record !== 'object' || (record.t !== 'o' && record.t !== 'a')) {
     throw new P2PSignalError('This P2P code is not a connection invite or reply.')
   }
   if (typeof record.s !== 'string' || !record.s.startsWith('v=0') || !record.s.includes('m=application')) {
     throw new P2PSignalError('This P2P code does not contain a valid connection description.')
   }
-  return { type: record.t === 'o' ? 'offer' : 'answer', sdp: record.s }
+  return {
+    type: record.t === 'o' ? 'offer' : 'answer',
+    sdp: record.s,
+    ...(record.t === 'a' && typeof record.r === 'string' && record.r ? { replyTo: record.r } : {}),
+  }
 }
 
 /** Resolves once ICE gathering finishes (or after `timeoutMs`), so candidates are inlined in the SDP. */
@@ -361,6 +388,7 @@ export class WebRtcP2PTransport implements CollabTransport {
   private _state: P2PState = 'idle'
   private _detail = ''
   private _localCode = ''
+  private connectTimer: ReturnType<typeof setTimeout> | null = null
   private pc: RTCPeerConnection | null = null
   private channel: RTCDataChannel | null = null
   private role: 'host' | 'guest' | null = null
@@ -435,7 +463,7 @@ export class WebRtcP2PTransport implements CollabTransport {
     if (!pc || this.role !== 'host') {
       throw this.fail(null, 'Create a P2P invite before pasting a reply code.')
     }
-    let answer: RTCSessionDescriptionInit
+    let answer: DecodedSignal
     try {
       answer = await decodeSignal(answerCode)
     } catch (error) {
@@ -445,17 +473,61 @@ export class WebRtcP2PTransport implements CollabTransport {
     if (answer.type !== 'answer') {
       throw this.softError(new P2PSignalError('That is an invite code. Paste the reply code from the other device.'))
     }
+    // Reply generated for an older invite (e.g. "New invite" was pressed after the guest scanned):
+    // browsers accept it silently and then never connect, so catch it here with a clear message.
+    const inviteId = inviteIdFromSdp(pc.localDescription?.sdp)
+    if (answer.replyTo && inviteId && answer.replyTo !== inviteId) {
+      throw this.softError(
+        new P2PSignalError(
+          'This reply is for an older invite. On the other device, scan the invite shown here now to get a fresh reply.'
+        )
+      )
+    }
+    // A reply is already applied (scanned twice, or Connect pressed while connecting).
+    if (pc.remoteDescription?.type === 'answer') {
+      // Same reply again (browsers re-serialize SDP, so compare its ICE identity, not raw text).
+      if (inviteIdFromSdp(pc.remoteDescription.sdp) === inviteIdFromSdp(answer.sdp)) return
+      throw this.softError(
+        new P2PSignalError('Already connecting to a device with this invite. Create a new invite to pair another device.')
+      )
+    }
+    if (pc.signalingState && pc.signalingState !== 'have-local-offer') {
+      throw this.fail(null, 'This invite is no longer active. Create a new invite and try again.')
+    }
     try {
-      await pc.setRemoteDescription(answer)
+      await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp })
     } catch (error) {
-      throw this.fail(error, 'This reply code does not match the current invite. Create a new invite and try again.')
+      throw this.fail(error, 'This reply code could not be used. Create a new invite and try again.')
+    }
+    if (this.pc === pc && !this.isOpen) {
+      this.setState('connecting')
+      this.startConnectTimer(pc)
+    }
+  }
+
+  private startConnectTimer(pc: RTCPeerConnection) {
+    this.clearConnectTimer()
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null
+      if (this.pc !== pc || this.isOpen) return
+      this.fail(
+        null,
+        "Couldn't reach the other device directly. Put both devices on the same Wi-Fi or phone hotspot (some venue Wi-Fi blocks device-to-device links), then create a new invite."
+      )
+    }, P2P_CONNECT_TIMEOUT_MS)
+  }
+
+  private clearConnectTimer() {
+    if (this.connectTimer) {
+      clearTimeout(this.connectTimer)
+      this.connectTimer = null
     }
   }
 
   /* ----- Guest ----- */
 
   async acceptOffer(offerCode: string, initialSnapshot: DocumentSnapshot): Promise<string> {
-    let offer: RTCSessionDescriptionInit
+    let offer: DecodedSignal
     try {
       offer = await decodeSignal(offerCode)
     } catch (error) {
@@ -474,11 +546,11 @@ export class WebRtcP2PTransport implements CollabTransport {
         if (event.channel.label !== P2P_CHANNEL_LABEL) return
         this.attachChannel(event.channel)
       }
-      await pc.setRemoteDescription(offer)
+      await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp })
       const answer = await pc.createAnswer()
       await pc.setLocalDescription(answer)
       await waitForIceGathering(pc, this.iceTimeoutMs)
-      const code = await encodeSignal(pc.localDescription ?? answer)
+      const code = await encodeSignal(pc.localDescription ?? answer, { replyTo: inviteIdFromSdp(offer.sdp) })
       this._localCode = code
       if (!this.isOpen) this.setState('waiting-host')
       return code
@@ -611,6 +683,7 @@ export class WebRtcP2PTransport implements CollabTransport {
   }
 
   private handleOpen() {
+    this.clearConnectTimer()
     this.setMode('p2p')
     this.setState('connected')
     this.send({
@@ -697,6 +770,7 @@ export class WebRtcP2PTransport implements CollabTransport {
   }
 
   private resetConnection() {
+    this.clearConnectTimer()
     const channel = this.channel
     const pc = this.pc
     this.channel = null

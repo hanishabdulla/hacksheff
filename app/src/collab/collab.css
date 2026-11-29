@@ -497,6 +497,16 @@
   font-size: 11px;
   color: #047857;
 }
+.markr-collab-connected.is-pending {
+  background: #eaf0fb;
+  color: #1e3a8a;
+}
+.markr-collab-connected.is-pending small {
+  color: #1d4ed8;
+}
+.markr-collab-connected.is-pending > svg {
+  flex-shrink: 0;
+}
 .markr-collab-live-dot {
   width: 10px;
   height: 10px;

@@ -171,7 +171,8 @@ export function useCollabSession({
     try {
       const code = await p2p.createOffer(captureDocumentSnapshot(editor))
       setP2PLocalCode(code)
-      setP2PState('waiting-answer')
+      // Read the transport's state: it may already have moved on (never force it backwards).
+      setP2PState(p2p.state)
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not create P2P offer.'
       setP2PError(msg)
@@ -215,7 +216,7 @@ export function useCollabSession({
       try {
         const answer = await p2p.acceptOffer(offerCode, captureDocumentSnapshot(editor))
         setP2PLocalCode(answer)
-        setP2PState('waiting-host')
+        setP2PState(p2p.state)
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Invalid invite code.'
         setP2PError(msg)
