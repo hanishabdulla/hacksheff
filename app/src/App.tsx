@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  Box,
   createShapeId,
   DefaultColorStyle,
   PageRecordType,
@@ -17,6 +16,7 @@ import {
   ChevronRight,
   FilePlus2,
   LayoutGrid,
+  LogOut,
   Search,
   Settings,
   Volume2,
@@ -34,13 +34,37 @@ import {
   Upload as UploadIcon,
   Plane,
 } from 'lucide-react'
-import { AI_MODELS, createAIClient, ensureDemoSession, getDemoSession, type DemoSession, subscribeDemoSession } from './ai/service'
+import {
+  AI_MODELS,
+  createAIClient,
+  ensureDemoSession,
+  getDemoSession,
+  type DemoSession,
+  subscribeDemoSession,
+} from './ai/service'
+import { useAppAuth } from './auth/AuthProvider'
+import { HomeShell, type LabIntent } from './home/HomeShell'
+import {
+  createNote,
+  LIBRARY_CHANGE_EVENT,
+  LIBRARY_KEY,
+  loadLibrary,
+  touchNote,
+  updateNote,
+  type LibraryState,
+  type NotebookNote,
+} from './notebook/libraryStore'
 import { getPageShapes } from './notebook/layers/sessions'
 import { AskChalk } from './notebook/layers/AskChalk'
 import { claimVoice } from './ai/voiceFocus'
 import { AudioEngine } from './ai/audioEngine'
 import { withAbort } from './ai/cancellation'
-import { insertDerivativeDemo, occupiedRects, retryWidgetIfNeeded, clearAiMarks } from './ai/canvasActions'
+import {
+  insertDerivativeDemo,
+  occupiedRects,
+  retryWidgetIfNeeded,
+  clearAiMarks,
+} from './ai/canvasActions'
 import { readWidgetMessage, WIDGET_ERROR_MESSAGE } from './shapes/widgetSecurity'
 import { PAPER, placeAttachment } from './notebook/placement'
 import { useWorlds } from './worlds/useWorlds'
@@ -95,30 +119,50 @@ import {
   exportPortableNotebook,
   importPortableNotebook,
   parsePortableNotebook,
+  type PortableNotebookBundle,
 } from './notebook/portableNotebook'
 import './notebook/notebook.css'
 import { ClassLab, LabStatus } from './telemetry/ClassLab'
-import { labSharingEnabled, recordEvent, setLabSharing, startLabSync, subscribeLab } from './telemetry/outbox'
+import {
+  labSharingEnabled,
+  recordEvent,
+  setLabSharing,
+  startLabSync,
+  subscribeLab,
+} from './telemetry/outbox'
 
 const MODEL = AI_MODELS.flash
 type VoiceState = 'idle' | 'processing' | 'speaking' | 'text' | 'error'
+
+type PendingWorkspaceAction =
+  | { kind: 'lab'; intent: LabIntent }
+  | { kind: 'vault'; entry: VaultEntry }
+  | { kind: 'import'; bundle: PortableNotebookBundle }
+
+const LAB_NOTE_META: Record<LabIntent, { title: string; folderId: string | null }> = {
+  sample: { title: 'Science notebook samples', folderId: 'folder-physics' },
+  'cad-piston': { title: 'CAD Piston Assembly', folderId: 'folder-engineering' },
+  'pearce-2cyl': { title: '2-Cylinder Engine · Pearce', folderId: 'folder-engineering' },
+  dijkstra: { title: "Dijkstra's Algorithm", folderId: 'folder-computer-science' },
+  derivative: { title: 'Calculus Derivative', folderId: null },
+  pendulum: { title: 'Reference Pendulum', folderId: 'folder-physics' },
+  'step-assembly': { title: 'Mechanical Assembly (STEP)', folderId: 'folder-engineering' },
+  gearbox: { title: 'Gearbox Assembly', folderId: 'folder-engineering' },
+}
+
 export default function App() {
-  const [editor, setEditor] = useState<Editor | null>(null)
-  const editorRef = useRef(editor)
-  editorRef.current = editor
-  const previews = usePagePreviews(editor)
-  const [tool, setTool] = useState<NotebookTool>('draw')
-  const [askOpen, setAskOpen] = useState(false)
-  const [sidebar, setSidebar] = useState(false)
+  const auth = useAppAuth()
+  const [libraryState, setLibraryState] = useState<LibraryState>(() => loadLibrary())
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
+  const [pendingAction, setPendingAction] = useState<PendingWorkspaceAction | null>(null)
   const [settings, setSettings] = useState(false)
   const [classLab, setClassLab] = useState(false)
+  const [notice, setNotice] = useState('')
   const sharing = useSyncExternalStore(subscribeLab, labSharingEnabled)
   useEffect(startLabSync, [])
-  const [library, setLibrary] = useState(false)
-  const [search, setSearch] = useState(false)
-  const [query, setQuery] = useState('')
-  const apiKey = '' // Provider credentials are server-only.
+
   const [demoSession, setDemoSession] = useState<DemoSession | null>(null)
+  const [proxyAvailable, setProxyAvailable] = useState(false)
   const [accessCode, setAccessCode] = useState('')
   const [accessError, setAccessError] = useState('')
   const [silenceMs, setSilenceMs] = useState(
@@ -128,8 +172,466 @@ export default function App() {
     () => Number(localStorage.getItem('chalk-voice-threshold')) || 0.015
   )
   const [tutorStyle, setTutorStyle] = useState<'explain' | 'tutor'>('explain')
-  const [notice, setNotice] = useState('')
-  const [welcome, setWelcome] = useState(false)
+  const [vault, setVault] = useState<VaultEntry[]>(() => listVaultEntries())
+  const [cachedAudio, setCachedAudio] = useState<CachedAudioEntry[]>([])
+  const [offGrid, setOffGrid] = useOffGrid()
+  const offline = useOfflineStatus()
+  const activeEditorRef = useRef<Editor | null>(null)
+  const pearceDeepLinkHandled = useRef(false)
+
+  useEffect(() => {
+    const refresh = () => setLibraryState(loadLibrary())
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === LIBRARY_KEY) refresh()
+    }
+    window.addEventListener(LIBRARY_CHANGE_EVENT, refresh)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(LIBRARY_CHANGE_EVENT, refresh)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (pearceDeepLinkHandled.current) return
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('pearce') === '1') {
+      pearceDeepLinkHandled.current = true
+      const current = loadLibrary()
+      const target =
+        current.notes[0] ?? createNote({ title: '2-Cylinder Engine · Pearce', folderId: 'folder-engineering' })
+      touchNote(target.id)
+      setLibraryState(loadLibrary())
+      setPendingAction({ kind: 'lab', intent: 'pearce-2cyl' })
+      setActiveNoteId(target.id)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 9000)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  useEffect(() => {
+    localStorage.removeItem('chalk_gemini_api_key')
+    let alive = true
+    const refresh = async () => {
+      if (isNetworkBlocked()) return
+      try {
+        let status = await getDemoSession()
+        if (!status.authenticated && !status.requiresCode && !status.auth0 && status.configured) {
+          status = await ensureDemoSession()
+        } else if (!status.authenticated && status.auth0 && auth.isAuthenticated) {
+          await auth.syncBackendSession()
+          status = await getDemoSession()
+        }
+        if (alive) {
+          setDemoSession(status)
+          setProxyAvailable(status.authenticated && status.gemini)
+        }
+      } catch {
+        if (alive) setProxyAvailable(false)
+      }
+    }
+    const unsubscribe = subscribeDemoSession((status) => {
+      if (!alive) return
+      setDemoSession(status)
+      setProxyAvailable(Boolean(status?.authenticated && status.gemini))
+      if (status && !status.authenticated && status.configured && !status.requiresCode && !status.auth0) {
+        void ensureDemoSession().catch(() => {})
+      }
+    })
+    void refresh()
+    window.addEventListener('online', refresh)
+    return () => {
+      alive = false
+      unsubscribe()
+      window.removeEventListener('online', refresh)
+    }
+  }, [auth])
+
+  useEffect(() => {
+    const refresh = () => setVault(listVaultEntries())
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === 'chalk-offline-vault-v1') refresh()
+    }
+    window.addEventListener(VAULT_CHANGE_EVENT, refresh)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(VAULT_CHANGE_EVENT, refresh)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+
+  useEffect(() => {
+    const refreshAudio = () => {
+      void listCachedAudioExplanations().then(setCachedAudio)
+    }
+    refreshAudio()
+    window.addEventListener(AUDIO_CACHE_CHANGE_EVENT, refreshAudio)
+    return () => window.removeEventListener(AUDIO_CACHE_CHANGE_EVENT, refreshAudio)
+  }, [])
+
+  const toggleOffGridMode = (next: boolean) => {
+    setOffGrid(next)
+    setNotice(
+      next
+        ? 'Off-Grid mode enabled — cloud calls are blocked. Local recognition, 3D models, simulations, export/import, and cached audio remain active.'
+        : 'Off-Grid mode disabled — cloud tutoring can reconnect when online.'
+    )
+  }
+
+  const openNote = useCallback((noteId: string) => {
+    touchNote(noteId)
+    setLibraryState(loadLibrary())
+    setActiveNoteId(noteId)
+  }, [])
+
+  const handleCreateNote = useCallback((folderId: string | null) => {
+    const created = createNote({ folderId })
+    touchNote(created.id)
+    setLibraryState(loadLibrary())
+    setActiveNoteId(created.id)
+  }, [])
+
+  const handleRunLabIntent = useCallback((intent: LabIntent) => {
+    const meta = LAB_NOTE_META[intent]
+    const current = loadLibrary()
+    const validFolder =
+      meta.folderId && current.folders.some((f) => f.id === meta.folderId) ? meta.folderId : null
+    const created = createNote({ title: meta.title, folderId: validFolder })
+    touchNote(created.id)
+    setLibraryState(loadLibrary())
+    setPendingAction({ kind: 'lab', intent })
+    setActiveNoteId(created.id)
+  }, [])
+
+  const handleOpenVaultEntry = useCallback((entry: VaultEntry) => {
+    const current = loadLibrary()
+    const target =
+      (current.lastOpenedNoteId && current.notes.find((n) => n.id === current.lastOpenedNoteId)) ||
+      current.notes[0] ||
+      createNote({ title: entry.title })
+    touchNote(target.id)
+    setLibraryState(loadLibrary())
+    setPendingAction({ kind: 'vault', entry })
+    setActiveNoteId(target.id)
+  }, [])
+
+  const handleImportFromHome = useCallback(async (selectedFile: File) => {
+    const raw = await selectedFile.text()
+    const bundle = parsePortableNotebook(raw)
+    const created = createNote({ title: bundle.title || 'Imported notebook' })
+    touchNote(created.id)
+    setLibraryState(loadLibrary())
+    setPendingAction({ kind: 'import', bundle })
+    setActiveNoteId(created.id)
+  }, [])
+
+  const activeNote = activeNoteId
+    ? libraryState.notes.find((n) => n.id === activeNoteId) ?? null
+    : null
+
+  return (
+    <>
+      {activeNote ? (
+        <NotebookWorkspace
+          key={activeNote.id}
+          note={activeNote}
+          pendingAction={pendingAction}
+          onConsumeAction={() => setPendingAction(null)}
+          onBackToHome={() => {
+            activeEditorRef.current = null
+            setLibraryState(loadLibrary())
+            setActiveNoteId(null)
+          }}
+          onRenameNote={(title) => {
+            updateNote(activeNote.id, { title })
+            setLibraryState(loadLibrary())
+          }}
+          onEditorChange={(ed) => {
+            activeEditorRef.current = ed
+          }}
+          onOpenSettings={() => setSettings(true)}
+          onOpenClassLab={() => setClassLab(true)}
+          vault={vault}
+          setVault={setVault}
+          cachedAudio={cachedAudio}
+          setCachedAudio={setCachedAudio}
+          offGrid={offGrid}
+          onToggleOffGrid={() => toggleOffGridMode(!offGrid)}
+          offline={offline}
+          proxyAvailable={proxyAvailable}
+          tutorStyle={tutorStyle}
+          silenceMs={silenceMs}
+          threshold={threshold}
+          notice={notice}
+          setNotice={setNotice}
+        />
+      ) : (
+        <HomeShell
+          library={libraryState}
+          onLibraryChange={setLibraryState}
+          onOpenNote={openNote}
+          onCreateNote={handleCreateNote}
+          onImportNotebookFile={handleImportFromHome}
+          onRunLabIntent={handleRunLabIntent}
+          onOpenClassLab={() => setClassLab(true)}
+          onOpenSettings={() => setSettings(true)}
+          vault={vault}
+          onOpenVaultEntry={handleOpenVaultEntry}
+          onRemoveVaultEntry={(id) => {
+            removeVaultEntry(id)
+            setVault(listVaultEntries())
+          }}
+          offlineStatus={offline}
+          offGrid={offGrid}
+          onToggleOffGrid={() => toggleOffGridMode(!offGrid)}
+          authUser={auth.user}
+          authStatusLabel={auth.statusLabel}
+          canSignOut={auth.enabled && auth.isAuthenticated}
+          onSignOut={auth.logout}
+          notice={notice}
+          onDismissNotice={() => setNotice('')}
+        />
+      )}
+
+      {classLab && <ClassLab onClose={() => setClassLab(false)} />}
+
+      {settings && (
+        <div className="dialog-backdrop">
+          <section
+            className="notebook-dialog settings-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Notebook settings"
+          >
+            <header>
+              <h2>markr settings</h2>
+              <button aria-label="Close settings" onClick={() => setSettings(false)}>
+                <X size={20} />
+              </button>
+            </header>
+            {auth.enabled && auth.user && (
+              <div className="settings-account-card">
+                <div className="settings-account-info">
+                  <strong>{auth.user.name || auth.user.email || 'Signed in'}</strong>
+                  {auth.user.email && <small>{auth.user.email}</small>}
+                </div>
+                <button
+                  type="button"
+                  className="settings-signout-btn"
+                  onClick={() => {
+                    setSettings(false)
+                    auth.logout()
+                  }}
+                >
+                  <LogOut size={14} /> Sign out
+                </button>
+              </div>
+            )}
+            <div className="settings-offgrid-card">
+              <label className="settings-toggle">
+                <span>
+                  <strong>Off-Grid mode</strong>
+                  <small>
+                    Block all cloud API calls and use local recognition, 3D models, simulations,
+                    and cached audio only.
+                  </small>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={offGrid}
+                  onChange={(e) => toggleOffGridMode(e.target.checked)}
+                />
+              </label>
+            </div>
+            <label className="lab-sharing">
+              <input
+                type="checkbox"
+                checked={sharing}
+                onChange={(e) => setLabSharing(e.target.checked)}
+              />
+              Share anonymous lab data with my class
+            </label>
+            <p className="field-note">
+              Shares pendulum measurements and activity categories under a random device ID.
+              Notebook content and question text stay out of Class Lab.
+            </p>
+            <p className="field-note proxy-note">
+              {offGrid ? (
+                <>
+                  <Plane size={13} /> Off-Grid mode is active. All cloud requests are blocked.
+                </>
+              ) : proxyAvailable ? (
+                <>
+                  <Check size={13} /> Server tutor connected. Provider keys stay on the server.
+                </>
+              ) : demoSession?.requiresCode ? (
+                'Enter the demo access code to connect the tutor.'
+              ) : (
+                'Cloud tutoring needs server configuration. Local notes, saved models and CAD remain available.'
+              )}
+            </p>
+            {demoSession?.requiresCode && !demoSession.authenticated && (
+              <form
+                onSubmit={async (event) => {
+                  event.preventDefault()
+                  setAccessError('')
+                  try {
+                    const status = await ensureDemoSession(accessCode)
+                    setDemoSession(status)
+                    setProxyAvailable(status.authenticated && status.gemini)
+                    setAccessCode('')
+                  } catch {
+                    setAccessError('Could not connect. Check the demo code and try again.')
+                  }
+                }}
+              >
+                <label>
+                  Demo access code
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={accessCode}
+                    onChange={(event) => setAccessCode(event.target.value)}
+                  />
+                </label>
+                <button className="primary-button" type="submit">
+                  Connect tutor
+                </button>
+                {accessError && <p role="alert">{accessError}</p>}
+              </form>
+            )}
+            {activeEditorRef.current && (
+              <button
+                onClick={() =>
+                  setNotice(
+                    `Cleared ${clearAiMarks(activeEditorRef.current!)} AI marks from this page.`
+                  )
+                }
+              >
+                Clear AI marks on this page
+              </button>
+            )}
+            <p className="field-note">
+              Tap the microphone beside your selection when you want to speak. Selecting notes
+              never starts recording.
+            </p>
+            <label>
+              Pause before sending
+              <select
+                value={silenceMs}
+                onChange={(e) => {
+                  setSilenceMs(Number(e.target.value))
+                  localStorage.setItem('chalk-silence-ms', e.target.value)
+                }}
+              >
+                <option value={1400}>1.4 seconds</option>
+                <option value={1800}>1.8 seconds</option>
+                <option value={2500}>2.5 seconds</option>
+              </select>
+            </label>
+            <label>
+              Microphone sensitivity
+              <select
+                value={threshold}
+                onChange={(e) => {
+                  setThreshold(Number(e.target.value))
+                  localStorage.setItem('chalk-voice-threshold', e.target.value)
+                }}
+              >
+                <option value={0.008}>Quiet voice</option>
+                <option value={0.015}>Normal</option>
+                <option value={0.03}>Noisy room</option>
+              </select>
+            </label>
+            <label>
+              Tutor style
+              <select
+                value={tutorStyle}
+                onChange={(e) => setTutorStyle(e.target.value as typeof tutorStyle)}
+              >
+                <option value="explain">Explain clearly</option>
+                <option value="tutor">Guide me with hints</option>
+              </select>
+            </label>
+            <p className="field-note">
+              Voice by Gemini Live, shared across the notebook and 3D workspaces. Explore
+              recordings end after 30 seconds, or 10 seconds without speech. iPad microphone access
+              requires HTTPS.
+            </p>
+            <button className="primary-button" onClick={() => setSettings(false)}>
+              Done
+            </button>
+          </section>
+        </div>
+      )}
+    </>
+  )
+}
+
+interface NotebookWorkspaceProps {
+  note: NotebookNote
+  pendingAction: PendingWorkspaceAction | null
+  onConsumeAction: () => void
+  onBackToHome: () => void
+  onRenameNote: (title: string) => void
+  onEditorChange: (editor: Editor | null) => void
+  onOpenSettings: () => void
+  onOpenClassLab: () => void
+  vault: VaultEntry[]
+  setVault: (entries: VaultEntry[]) => void
+  cachedAudio: CachedAudioEntry[]
+  setCachedAudio: (entries: CachedAudioEntry[]) => void
+  offGrid: boolean
+  onToggleOffGrid: () => void
+  offline: OfflineStatus
+  proxyAvailable: boolean
+  tutorStyle: 'explain' | 'tutor'
+  silenceMs: number
+  threshold: number
+  notice: string
+  setNotice: (msg: string) => void
+}
+
+function NotebookWorkspace({
+  note,
+  pendingAction,
+  onConsumeAction,
+  onBackToHome,
+  onRenameNote,
+  onEditorChange,
+  onOpenSettings,
+  onOpenClassLab,
+  vault,
+  setVault,
+  cachedAudio,
+  setCachedAudio,
+  offGrid,
+  onToggleOffGrid,
+  offline,
+  proxyAvailable,
+  tutorStyle,
+  silenceMs,
+  threshold,
+  notice,
+  setNotice,
+}: NotebookWorkspaceProps) {
+  const [editor, setEditor] = useState<Editor | null>(null)
+  const editorRef = useRef(editor)
+  editorRef.current = editor
+  const previews = usePagePreviews(editor)
+  const [tool, setTool] = useState<NotebookTool>('draw')
+  const [askOpen, setAskOpen] = useState(false)
+  const [sidebar, setSidebar] = useState(false)
+  const [library, setLibrary] = useState(false)
+  const [search, setSearch] = useState(false)
+  const [query, setQuery] = useState('')
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState(note.title)
+  const apiKey = '' // Provider credentials are server-only.
   const [expanded, setExpanded] = useState<AttachmentOpenDetail | null>(null)
   const [image, setImage] = useState<UploadedImage | null>(null)
   const [caption, setCaption] = useState<{
@@ -141,11 +643,6 @@ export default function App() {
     state: 'idle',
   })
   const [muted, setMuted] = useState(false)
-  const [proxyAvailable, setProxyAvailable] = useState(false)
-  const [vault, setVault] = useState<VaultEntry[]>(() => listVaultEntries())
-  const [cachedAudio, setCachedAudio] = useState<CachedAudioEntry[]>([])
-  const [offGrid, setOffGrid] = useOffGrid()
-  const offline = useOfflineStatus()
   const file = useRef<HTMLInputElement>(null)
   const notebookImportFile = useRef<HTMLInputElement>(null)
   const voice = useRef<TutorVoice | null>(null)
@@ -168,6 +665,38 @@ export default function App() {
   proxyAvailableRef.current = proxyAvailable
   const offlineRef = useRef(offline)
   offlineRef.current = offline
+  const actionConsumedRef = useRef(false)
+
+  useEffect(() => {
+    setTitleDraft(note.title)
+  }, [note.title])
+
+  useEffect(() => {
+    onEditorChange(editor)
+    return () => onEditorChange(null)
+  }, [editor, onEditorChange])
+
+  // Keep note pageCount + first-page thumbnail synced into libraryStore for Home cards.
+  const pageCount = useValue('active note page count', () => editor?.getPages().length ?? 0, [
+    editor,
+  ])
+  const firstPageId = useValue('active note first page', () => editor?.getPages()[0]?.id ?? null, [
+    editor,
+  ])
+  const firstThumb = firstPageId ? previews[firstPageId] : undefined
+
+  useEffect(() => {
+    if (!editor || pageCount <= 0) return
+    const patch: { pageCount?: number; thumbnail?: string } = {}
+    if (pageCount !== note.pageCount) patch.pageCount = pageCount
+    if (firstThumb && firstThumb !== note.thumbnail) patch.thumbnail = firstThumb
+    if (Object.keys(patch).length === 0) return
+    const timer = setTimeout(() => {
+      updateNote(note.id, patch)
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [editor, note.id, note.pageCount, note.thumbnail, pageCount, firstThumb])
+
   const attach = useCallback(
     (
       scene: ScientificScene | null,
@@ -209,8 +738,9 @@ export default function App() {
           }
         })
     },
-    [editor]
+    [editor, setNotice]
   )
+
   const askChalkAboutPart = useCallback(
     async (ctx: PartQuestionContext, callerSignal?: AbortSignal): Promise<string> => {
       partQuestionAbort.current?.abort()
@@ -264,6 +794,7 @@ export default function App() {
     },
     [proxyAvailable, tutorStyle]
   )
+
   const worlds = useWorlds({
     editor,
     apiKey,
@@ -275,8 +806,6 @@ export default function App() {
     onMessage: (text) => void voice.current?.speak(text),
     onScene: (scene, selection) => {
       attach(scene, selection)
-      // Every local or interpreted world is kept on this device for offline replay
-      // (debounced: slider drags in the 3D panel update the scene many times a second).
       clearTimeout(vaultTimer.current)
       vaultTimer.current = setTimeout(() => saveVaultEntry({ kind: 'world', scene }), 400)
     },
@@ -286,6 +815,7 @@ export default function App() {
       voice.current?.dismiss()
     },
   })
+
   useAttachmentSync({
     editor,
     apiKey,
@@ -301,16 +831,26 @@ export default function App() {
         isCurrent: request.isCurrent,
       }),
   })
+
   const worldsRef = useRef(worlds)
   worldsRef.current = worlds
+
   const mount = useCallback((ed: Editor) => {
-    const interruptedMarks = ed.getPages().flatMap(page => getPageShapes(ed, page.id)).filter(s => s.type === 'chalk-mark' && s.meta.ai === true && (s.props as { progress: number }).progress < 1).map(s => s.id)
-    if (interruptedMarks.length) ed.run(() => ed.deleteShapes(interruptedMarks), { ignoreShapeLock: true, history: 'ignore' })
+    const interruptedMarks = ed
+      .getPages()
+      .flatMap((page) => getPageShapes(ed, page.id))
+      .filter(
+        (s) =>
+          s.type === 'chalk-mark' &&
+          s.meta.ai === true &&
+          (s.props as { progress: number }).progress < 1
+      )
+      .map((s) => s.id)
+    if (interruptedMarks.length)
+      ed.run(() => ed.deleteShapes(interruptedMarks), { ignoreShapeLock: true, history: 'ignore' })
     setEditor(ed)
     ed.setCurrentTool('draw')
     ed.setStyleForNextShapes(DefaultColorStyle, 'black')
-    // A separate sample is opt-in. Existing chalk-tutor-v1 contents remain untouched.
-    if (ed.getPages().length === 1 && ed.getCurrentPageShapes().length === 0) setWelcome(true)
     requestAnimationFrame(() => fitPage(ed))
     const pencil = (e: PointerEvent) => {
       if (e.pointerType === 'pen' && !ed.getInstanceState().isPenMode)
@@ -319,6 +859,7 @@ export default function App() {
     ed.getContainer().addEventListener('pointerdown', pencil, { passive: true })
     return () => ed.getContainer().removeEventListener('pointerdown', pencil)
   }, [])
+
   const chooseTool = (next: NotebookTool) => {
     setTool(next)
     worlds.setExploring(next === 'explore')
@@ -329,10 +870,12 @@ export default function App() {
       worlds.dismiss()
     }
   }
+
   const select = (selection: DiagramSelection) => {
     voice.current?.unlock()
     worlds.select(selection)
   }
+
   useEffect(() => {
     if (!worlds.recording) return
     const engine = getAudio()
@@ -354,6 +897,7 @@ export default function App() {
       engine.onMicRms = null
     }
   }, [worlds.recording, getAudio, silenceMs, threshold])
+
   useEffect(() => {
     const open = (event: Event) => {
       worldsRef.current.recordCancel()
@@ -389,7 +933,7 @@ export default function App() {
       voice.current?.dispose()
     }
   }, [])
-  // Widget iframes report runtime errors; Gemini repairs once, then a verified local widget takes over.
+
   useEffect(() => {
     if (!editor) return
     const onWidgetMessage = (event: MessageEvent) => {
@@ -409,65 +953,9 @@ export default function App() {
     window.addEventListener('message', onWidgetMessage)
     return () => window.removeEventListener('message', onWidgetMessage)
   }, [editor])
-  useEffect(() => {
-    if (!notice) return
-    const timer = setTimeout(() => setNotice(''), 9000)
-    return () => clearTimeout(timer)
-  }, [notice])
-  useEffect(() => {
-    // Purge the old browser credential; the production UI never reads or writes provider keys.
-    localStorage.removeItem('chalk_gemini_api_key')
-    let alive = true
-    const refresh = async () => {
-      if (isNetworkBlocked()) return
-      try {
-        let status = await getDemoSession()
-        if (!status.authenticated && !status.requiresCode && status.configured) status = await ensureDemoSession()
-        if (alive) {
-          setDemoSession(status)
-          setProxyAvailable(status.authenticated && status.gemini)
-        }
-      } catch { if (alive) setProxyAvailable(false) }
-    }
-    const unsubscribe = subscribeDemoSession(status => {
-      if (!alive) return
-      setDemoSession(status)
-      setProxyAvailable(Boolean(status?.authenticated && status.gemini))
-      if (status && !status.authenticated && status.configured && !status.requiresCode) void ensureDemoSession().catch(() => {})
-    })
-    void refresh()
-    window.addEventListener('online', refresh)
-    return () => { alive = false; unsubscribe(); window.removeEventListener('online', refresh) }
-  }, [])
-  useEffect(() => {
-    const refresh = () => setVault(listVaultEntries())
-    const storage = (event: StorageEvent) => {
-      if (event.key === null || event.key === 'chalk-offline-vault-v1') refresh()
-    }
-    window.addEventListener(VAULT_CHANGE_EVENT, refresh)
-    window.addEventListener('storage', storage)
-    return () => {
-      window.removeEventListener(VAULT_CHANGE_EVENT, refresh)
-      window.removeEventListener('storage', storage)
-    }
-  }, [])
-  useEffect(() => {
-    let alive = true
-    const refreshAudio = () => {
-      void listCachedAudioExplanations().then((list) => {
-        if (alive) setCachedAudio(list)
-      })
-    }
-    refreshAudio()
-    window.addEventListener(AUDIO_CACHE_CHANGE_EVENT, refreshAudio)
-    return () => {
-      alive = false
-      window.removeEventListener(AUDIO_CACHE_CHANGE_EVENT, refreshAudio)
-    }
-  }, [])
+
   useEffect(() => {
     if (!editor) return
-    // Keep finished interactive widgets for offline reopening.
     const keep = (shape: { type: string; props: unknown }) => {
       if (shape.type !== 'widget') return
       const props = shape.props as { status: string; html: string; title: string }
@@ -485,19 +973,22 @@ export default function App() {
       offChange()
     }
   }, [editor])
-  const addCad = (catalogId: string, title: string) => {
-    if (!editor) return
-    void addCadCatalogAttachment(editor, catalogId, title)
-      .then((id) => {
-        if (id) saveVaultEntry({ kind: 'cad', catalogId, title })
-      })
-      .catch((e) => setNotice(e instanceof Error ? e.message : 'Could not add the 3D model.'))
-  }
-  const pearceQueryOpened = useRef(false)
+
+  const addCad = useCallback(
+    (catalogId: string, title: string) => {
+      if (!editor) return
+      void addCadCatalogAttachment(editor, catalogId, title)
+        .then((id) => {
+          if (id) saveVaultEntry({ kind: 'cad', catalogId, title })
+        })
+        .catch((e) => setNotice(e instanceof Error ? e.message : 'Could not add the 3D model.'))
+    },
+    [editor, setNotice]
+  )
+
   const launch2CylinderCopilot = useCallback(() => {
     if (!editor) return
     setLibrary(false)
-    setWelcome(false)
     void addCadCatalogAttachment(editor, '2cylinder-engine', '2-Cylinder Engine')
       .then((id) => {
         if (id) {
@@ -512,37 +1003,48 @@ export default function App() {
         }
       })
       .catch((e) => setNotice(e instanceof Error ? e.message : 'Could not open 2-Cylinder Engine.'))
-  }, [editor])
-  useEffect(() => {
-    if (!editor || pearceQueryOpened.current) return
-    const params = new URLSearchParams(window.location.search)
-    if (params.get('pearce') === '1') {
-      pearceQueryOpened.current = true
-      launch2CylinderCopilot()
-    }
-  }, [editor, launch2CylinderCopilot])
-  const insertSaved = (entry: VaultEntry) => {
-    setLibrary(false)
-    if (!editor) return
-    if (entry.kind === 'world') {
-      worlds.openSaved(entry.scene)
-    } else if (entry.kind === 'cad') {
-      addCad(entry.catalogId, entry.title)
-    } else {
-      const viewport = editor.getViewportPageBounds()
-      const w = Math.min(560, Math.max(320, viewport.w - 80)),
-        h = Math.round(w * 0.75)
-      const x = Math.max(PAPER.x + 40, Math.min(PAPER.x + PAPER.w - 40 - w, viewport.center.x - w / 2))
-      const y = Math.max(PAPER.y + 40, Math.min(PAPER.y + PAPER.h - 40 - h, viewport.center.y - h / 2))
-      editor.createShape({
-        id: createShapeId(),
-        type: 'widget',
-        x,
-        y,
-        props: { w, h, title: entry.title, html: entry.html, imageUrl: '', status: 'ready', errorText: '' },
-      })
-    }
-  }
+  }, [editor, setNotice])
+
+  const insertSaved = useCallback(
+    (entry: VaultEntry) => {
+      setLibrary(false)
+      if (!editor) return
+      if (entry.kind === 'world') {
+        worldsRef.current.openSaved(entry.scene)
+      } else if (entry.kind === 'cad') {
+        addCad(entry.catalogId, entry.title)
+      } else {
+        const viewport = editor.getViewportPageBounds()
+        const w = Math.min(560, Math.max(320, viewport.w - 80)),
+          h = Math.round(w * 0.75)
+        const x = Math.max(
+          PAPER.x + 40,
+          Math.min(PAPER.x + PAPER.w - 40 - w, viewport.center.x - w / 2)
+        )
+        const y = Math.max(
+          PAPER.y + 40,
+          Math.min(PAPER.y + PAPER.h - 40 - h, viewport.center.y - h / 2)
+        )
+        editor.createShape({
+          id: createShapeId(),
+          type: 'widget',
+          x,
+          y,
+          props: {
+            w,
+            h,
+            title: entry.title,
+            html: entry.html,
+            imageUrl: '',
+            status: 'ready',
+            errorText: '',
+          },
+        })
+      }
+    },
+    [editor, addCad]
+  )
+
   const addPage = () => {
     if (!editor) return
     worlds.dismiss()
@@ -552,6 +1054,7 @@ export default function App() {
     editor.setCurrentPage(id)
     fitPage(editor)
   }
+
   const switchPage = (id: TLPageId) => {
     worlds.dismiss()
     generation.current++
@@ -559,15 +1062,15 @@ export default function App() {
     editor?.setCurrentPage(id)
     if (editor) fitPage(editor)
   }
-  const derivativeDemo = () => {
+
+  const derivativeDemo = useCallback(() => {
     setLibrary(false)
     if (!editor) return
-    worlds.dismiss()
+    worldsRef.current.dismiss()
     generation.current++
     const size = { w: 520, h: 200 }
     let spot = placeAttachment({ x: 48, y: 140, w: 0, h: 0 }, occupiedRects(editor), size)
     if (!spot) {
-      // A full sheet gets a fresh page rather than writing over the student's notes.
       const id = PageRecordType.createId()
       editor.createPage({ id, name: 'Calculus demo' })
       editor.setCurrentPage(id)
@@ -575,96 +1078,194 @@ export default function App() {
     }
     insertDerivativeDemo(editor, spot)
     fitPage(editor)
-    setWelcome(false)
-    setNotice('Derivative working added. Choose Explore, circle it, then tap Explain, or ask to visualise it.')
-  }
-  const cadPistonDemo = () => {
+    setNotice(
+      'Derivative working added. Choose Explore, circle it, then tap Explain, or ask to visualise it.'
+    )
+  }, [editor, setNotice])
+
+  const cadPistonDemo = useCallback(() => {
     setLibrary(false)
     if (!editor) return
-    worlds.dismiss()
+    worldsRef.current.dismiss()
     generation.current++
     setExpanded(null)
     addCadPistonDemoPage(editor)
-    setWelcome(false)
     setSidebar(true)
     setNotice('CAD Piston Assembly added. Choose Explore, circle the 2D drawing, and tap 3D!')
-  }
-  const dijkstraNote = () => {
+  }, [editor, setNotice])
+
+  const dijkstraNote = useCallback(() => {
     setLibrary(false)
     if (!editor) return
-    worlds.dismiss()
+    worldsRef.current.dismiss()
     generation.current++
     setExpanded(null)
     addDijkstraNotePage(editor)
-    setWelcome(false)
     setSidebar(true)
-  }
-  const sample = () => {
+  }, [editor])
+
+  const sample = useCallback(() => {
     if (!editor) return
-    worlds.dismiss()
+    worldsRef.current.dismiss()
     createSampleNotebook(editor)
-    setWelcome(false)
     setSidebar(true)
     setLibrary(false)
-  }
-  const handleExportNotebook = async () => {
-    if (!editor) return
-    setLibrary(false)
-    try {
-      const bundle = await exportPortableNotebook(editor, { title: 'My science notebook' })
-      const filename = downloadPortableNotebook(bundle)
-      const parts = [
-        `${editor.getPages().length} page${editor.getPages().length === 1 ? '' : 's'}`,
-        ...(bundle.simulations.length ? [`${bundle.simulations.length} simulation${bundle.simulations.length === 1 ? '' : 's'}`] : []),
-        ...(bundle.modelAssets.length ? [`${bundle.modelAssets.length} 3D model${bundle.modelAssets.length === 1 ? '' : 's'}`] : []),
-        ...(bundle.audioCache.length ? [`${bundle.audioCache.length} audio clip${bundle.audioCache.length === 1 ? '' : 's'}`] : []),
-      ]
-      setNotice(`Exported ${filename} (${parts.join(', ')}). Transfer and import offline on any device.`)
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Could not export notebook.')
-    }
-  }
-  const handleImportNotebookFile = async (selectedFile: File) => {
-    if (!editor) return
-    try {
-      const raw = await selectedFile.text()
-      const bundle = parsePortableNotebook(raw)
-      worlds.dismiss()
+  }, [editor])
+
+  const applyImportedBundle = useCallback(
+    async (bundle: PortableNotebookBundle) => {
+      if (!editor) return
+      worldsRef.current.dismiss()
       generation.current++
       setExpanded(null)
       const summary = await importPortableNotebook(editor, bundle)
       setVault(listVaultEntries())
       setCachedAudio(await listCachedAudioExplanations())
-      setWelcome(false)
       setSidebar(true)
       setLibrary(false)
+      updateNote(note.id, { pageCount: summary.pages, updatedAt: Date.now() })
       const parts = [
         `${summary.pages} page${summary.pages === 1 ? '' : 's'}`,
-        ...(summary.simulations ? [`${summary.simulations} simulation${summary.simulations === 1 ? '' : 's'}`] : []),
-        ...(summary.modelAssets ? [`${summary.modelAssets} 3D model${summary.modelAssets === 1 ? '' : 's'}`] : []),
-        ...(summary.audioClips ? [`${summary.audioClips} cached audio clip${summary.audioClips === 1 ? '' : 's'}`] : []),
+        ...(summary.simulations
+          ? [`${summary.simulations} simulation${summary.simulations === 1 ? '' : 's'}`]
+          : []),
+        ...(summary.modelAssets
+          ? [`${summary.modelAssets} 3D model${summary.modelAssets === 1 ? '' : 's'}`]
+          : []),
+        ...(summary.audioClips
+          ? [`${summary.audioClips} cached audio clip${summary.audioClips === 1 ? '' : 's'}`]
+          : []),
       ]
       setNotice(`Imported "${summary.title}" (${parts.join(', ')}) — ready offline.`)
+    },
+    [editor, note.id, setCachedAudio, setNotice, setVault]
+  )
+
+  // Execute a one-shot action launched from HomeShell once the editor mounts.
+  useEffect(() => {
+    if (!editor || !pendingAction || actionConsumedRef.current) return
+    actionConsumedRef.current = true
+    const action = pendingAction
+    onConsumeAction()
+    if (action.kind === 'vault') {
+      insertSaved(action.entry)
+    } else if (action.kind === 'import') {
+      void applyImportedBundle(action.bundle).catch((err) =>
+        setNotice(err instanceof Error ? err.message : 'Could not import notebook file.')
+      )
+    } else if (action.kind === 'lab') {
+      switch (action.intent) {
+        case 'sample':
+          sample()
+          break
+        case 'cad-piston':
+          cadPistonDemo()
+          break
+        case 'pearce-2cyl':
+          launch2CylinderCopilot()
+          break
+        case 'dijkstra':
+          dijkstraNote()
+          break
+        case 'derivative':
+          derivativeDemo()
+          break
+        case 'pendulum':
+          worldsRef.current.reference(false)
+          break
+        case 'step-assembly':
+          addCad('mechanical-assembly-step', 'Mechanical assembly · STEP')
+          break
+        case 'gearbox':
+          addCad('gearbox-assy', 'Gearbox assembly · 3D')
+          break
+      }
+    }
+  }, [
+    editor,
+    pendingAction,
+    onConsumeAction,
+    insertSaved,
+    applyImportedBundle,
+    sample,
+    cadPistonDemo,
+    launch2CylinderCopilot,
+    dijkstraNote,
+    derivativeDemo,
+    addCad,
+    setNotice,
+  ])
+
+  const handleExportNotebook = async () => {
+    if (!editor) return
+    setLibrary(false)
+    try {
+      const bundle = await exportPortableNotebook(editor, { title: note.title })
+      const filename = downloadPortableNotebook(bundle, note.title)
+      const parts = [
+        `${editor.getPages().length} page${editor.getPages().length === 1 ? '' : 's'}`,
+        ...(bundle.simulations.length
+          ? [`${bundle.simulations.length} simulation${bundle.simulations.length === 1 ? '' : 's'}`]
+          : []),
+        ...(bundle.modelAssets.length
+          ? [`${bundle.modelAssets.length} 3D model${bundle.modelAssets.length === 1 ? '' : 's'}`]
+          : []),
+        ...(bundle.audioCache.length
+          ? [`${bundle.audioCache.length} audio clip${bundle.audioCache.length === 1 ? '' : 's'}`]
+          : []),
+      ]
+      setNotice(
+        `Exported ${filename} (${parts.join(', ')}). Transfer and import offline on any device.`
+      )
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Could not export notebook.')
+    }
+  }
+
+  const handleImportNotebookFile = async (selectedFile: File) => {
+    if (!editor) return
+    try {
+      const raw = await selectedFile.text()
+      const bundle = parsePortableNotebook(raw)
+      await applyImportedBundle(bundle)
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Could not import notebook file.')
     }
   }
-  const toggleOffGridMode = (next: boolean) => {
-    setOffGrid(next)
-    setNotice(
-      next
-        ? 'Off-Grid mode enabled — cloud calls are blocked. Local recognition, 3D models, simulations, export/import, and cached audio remain active.'
-        : 'Off-Grid mode disabled — cloud tutoring can reconnect when online.'
-    )
+
+  const handleBack = () => {
+    worlds.dismiss()
+    voice.current?.dismiss()
+    if (editor) {
+      const pages = editor.getPages()
+      const thumb = pages[0]?.id ? previews[pages[0].id] : undefined
+      updateNote(note.id, {
+        pageCount: Math.max(1, pages.length),
+        updatedAt: Date.now(),
+        ...(thumb ? { thumbnail: thumb } : {}),
+      })
+    }
+    onBackToHome()
   }
+
+  const commitTitle = () => {
+    setEditingTitle(false)
+    const trimmed = titleDraft.trim()
+    if (trimmed && trimmed !== note.title) {
+      onRenameNote(trimmed)
+    } else {
+      setTitleDraft(note.title)
+    }
+  }
+
   return (
     <main className={`notebook-app${expanded ? ' has-expanded-viewer' : ''}`}>
       <nav className="notebook-nav" aria-label="Notebook navigation">
         <div className="nav-start">
           <button
-            aria-label="Notebook library"
-            title="Notebook library"
-            onClick={() => setLibrary((v) => !v)}
+            aria-label="Back to notes library"
+            title="Back to Home"
+            onClick={handleBack}
           >
             <ChevronLeft size={21} />
             <span className="brand">
@@ -690,8 +1291,43 @@ export default function App() {
         </div>
         <div className="notebook-title">
           <BookOpen size={16} />
-          <span>My science notebook</span>
-          <ChevronDown size={13} />
+          {editingTitle ? (
+            <input
+              className="notebook-title-input"
+              value={titleDraft}
+              autoFocus
+              maxLength={80}
+              aria-label="Rename notebook"
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={commitTitle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitTitle()
+                if (e.key === 'Escape') {
+                  setTitleDraft(note.title)
+                  setEditingTitle(false)
+                }
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              className="notebook-title-btn"
+              title="Click to rename note"
+              onClick={() => setEditingTitle(true)}
+            >
+              <span>{note.title}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="notebook-menu-btn"
+            aria-label="Notebook tools and demos"
+            aria-expanded={library}
+            title="Notebook tools, demos & export"
+            onClick={() => setLibrary((v) => !v)}
+          >
+            <ChevronDown size={14} />
+          </button>
         </div>
         <div className="nav-end">
           <button aria-label="Add page" title="Add page" onClick={addPage}>
@@ -704,7 +1340,7 @@ export default function App() {
           >
             <Expand size={18} />
           </button>
-          <button aria-label="Settings" title="Settings" onClick={() => setSettings(true)}>
+          <button aria-label="Settings" title="Settings" onClick={onOpenSettings}>
             <Settings size={20} />
           </button>
         </div>
@@ -715,9 +1351,23 @@ export default function App() {
         onTool={chooseTool}
         onImage={() => file.current?.click()}
         askOpen={askOpen}
-        onAsk={() => { worlds.dismiss(); voice.current?.dismiss(); setAskOpen(v => !v) }}
+        onAsk={() => {
+          worlds.dismiss()
+          voice.current?.dismiss()
+          setAskOpen((v) => !v)
+        }}
       />
-      {askOpen && editor && !expanded && <AskChalk editor={editor} tutorStyle={tutorStyle} onClose={() => setAskOpen(false)} beforeStart={() => { worldsRef.current.recordCancel(); voice.current?.dismiss() }} />}
+      {askOpen && editor && !expanded && (
+        <AskChalk
+          editor={editor}
+          tutorStyle={tutorStyle}
+          onClose={() => setAskOpen(false)}
+          beforeStart={() => {
+            worldsRef.current.recordCancel()
+            voice.current?.dismiss()
+          }}
+        />
+      )}
       <div className="notebook-body">
         {sidebar && editor && (
           <Pages
@@ -729,7 +1379,12 @@ export default function App() {
           />
         )}
         <div className="notebook-canvas">
-          <NotebookViewport editor={editor} onMount={mount} previews={previews}>
+          <NotebookViewport
+            editor={editor}
+            onMount={mount}
+            previews={previews}
+            persistenceKey={note.persistenceKey}
+          >
             {editor && (
               <ExploreOverlay
                 editor={editor}
@@ -767,16 +1422,16 @@ export default function App() {
               onSwitch={switchPage}
               status={offline}
               offGrid={offGrid}
-              onToggleOffGrid={() => toggleOffGridMode(!offGrid)}
+              onToggleOffGrid={onToggleOffGrid}
             />
           )}
         </div>
       </div>
       {library && (
         <div className="library-popover">
-          <strong>Notebooks</strong>
+          <strong>Notebook tools</strong>
           <p>
-            My science notebook <Check size={15} />
+            {note.title} <Check size={15} />
           </p>
           <button onClick={launch2CylinderCopilot}>
             <Boxes size={17} /> 2-Cylinder Engine · Pearce Copilot
@@ -794,7 +1449,12 @@ export default function App() {
           <button onClick={derivativeDemo}>
             <Sigma size={17} /> Calculus derivative demo · local
           </button>
-          <button onClick={() => { setLibrary(false); setClassLab(true) }}>
+          <button
+            onClick={() => {
+              setLibrary(false)
+              onOpenClassLab()
+            }}
+          >
             <FlaskConical size={17} /> Class Lab
           </button>
           <button
@@ -952,21 +1612,6 @@ export default function App() {
           onSwitch={switchPage}
         />
       )}
-      {welcome && (
-        <div className="welcome-note">
-          <BookOpen size={26} />
-          <h1>A little room to think.</h1>
-          <p>
-            Start writing, or open three pages of science notes
-            <br />
-            to explore what's possible.
-          </p>
-          <button onClick={sample}>Open sample notebook</button>
-          <button className="text-button" onClick={() => setWelcome(false)}>
-            Start with a blank page
-          </button>
-        </div>
-      )}
       {notice && (
         <div className="notebook-notice" role="status">
           {notice}
@@ -1000,138 +1645,6 @@ export default function App() {
           </div>
         </div>
       )}
-      {settings && (
-        <div className="dialog-backdrop">
-          <section
-            className="notebook-dialog settings-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Notebook settings"
-          >
-            <header>
-              <h2>Notebook settings</h2>
-              <button aria-label="Close settings" onClick={() => setSettings(false)}>
-                <X size={20} />
-              </button>
-            </header>
-            <div className="settings-offgrid-card">
-              <label className="settings-toggle">
-                <span>
-                  <strong>Off-Grid mode</strong>
-                  <small>
-                    Block all cloud API calls and use local recognition, 3D models, simulations,
-                    and cached audio only.
-                  </small>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={offGrid}
-                  onChange={(e) => toggleOffGridMode(e.target.checked)}
-                />
-              </label>
-            </div>
-            <label className="lab-sharing">
-              <input
-                type="checkbox"
-                checked={sharing}
-                onChange={(e) => setLabSharing(e.target.checked)}
-              />
-              Share anonymous lab data with my class
-            </label>
-            <p className="field-note">
-              Shares pendulum measurements and activity categories under a random device ID.
-              Notebook content and question text stay out of Class Lab.
-            </p>
-            <p className="field-note proxy-note">
-              {offGrid ? (
-                <>
-                  <Plane size={13} /> Off-Grid mode is active. All cloud requests are blocked.
-                </>
-              ) : proxyAvailable ? (
-                <>
-                  <Check size={13} /> Server tutor connected. Provider keys stay on the server.
-                </>
-              ) : demoSession?.requiresCode ? (
-                'Enter the demo access code to connect the tutor.'
-              ) : (
-                'Cloud tutoring needs server configuration. Local notes, saved models and CAD remain available.'
-              )}
-            </p>
-            {demoSession?.requiresCode && !demoSession.authenticated && (
-              <form onSubmit={async event => {
-                event.preventDefault()
-                setAccessError('')
-                try {
-                  const status = await ensureDemoSession(accessCode)
-                  setDemoSession(status)
-                  setProxyAvailable(status.authenticated && status.gemini)
-                  setAccessCode('')
-                } catch { setAccessError('Could not connect. Check the demo code and try again.') }
-              }}>
-                <label>Demo access code<input type="password" autoComplete="off" value={accessCode} onChange={event => setAccessCode(event.target.value)} /></label>
-                <button className="primary-button" type="submit">Connect tutor</button>
-                {accessError && <p role="alert">{accessError}</p>}
-              </form>
-            )}
-            {editor && <button onClick={() => setNotice(`Cleared ${clearAiMarks(editor)} AI marks from this page.`)}>Clear AI marks on this page</button>}
-            <p className="field-note">
-              Tap the microphone beside your selection when you want to speak. Selecting notes
-              never starts recording.
-            </p>
-            <label>
-              Pause before sending
-              <select
-                value={silenceMs}
-                onChange={(e) => {
-                  setSilenceMs(Number(e.target.value))
-                  localStorage.setItem('chalk-silence-ms', e.target.value)
-                }}
-              >
-                <option value={1400}>1.4 seconds</option>
-                <option value={1800}>1.8 seconds</option>
-                <option value={2500}>2.5 seconds</option>
-              </select>
-            </label>
-            <label>
-              Microphone sensitivity
-              <select
-                value={threshold}
-                onChange={(e) => {
-                  setThreshold(Number(e.target.value))
-                  localStorage.setItem('chalk-voice-threshold', e.target.value)
-                }}
-              >
-                <option value={0.008}>Quiet voice</option>
-                <option value={0.015}>Normal</option>
-                <option value={0.03}>Noisy room</option>
-              </select>
-            </label>
-            <label>
-              Tutor style
-              <select
-                value={tutorStyle}
-                onChange={(e) => setTutorStyle(e.target.value as typeof tutorStyle)}
-              >
-                <option value="explain">Explain clearly</option>
-                <option value="tutor">Guide me with hints</option>
-              </select>
-            </label>
-            <p className="field-note">
-              Voice by Gemini Live, shared across the notebook and 3D workspaces. Explore recordings end after 30
-              seconds, or 10 seconds without speech. iPad microphone access requires HTTPS.
-            </p>
-            <button
-              className="primary-button"
-              onClick={() => {
-                voice.current?.unlock()
-                setSettings(false)
-              }}
-            >
-              Done
-            </button>
-          </section>
-        </div>
-      )}
       <input
         type="file"
         ref={file}
@@ -1156,7 +1669,6 @@ export default function App() {
           onMessage={setNotice}
         />
       )}
-      {classLab && <ClassLab onClose={() => setClassLab(false)} />}
       {expanded && editor && (
         <Viewer
           editor={editor}
@@ -1180,11 +1692,13 @@ export default function App() {
     </main>
   )
 }
+
 const VAULT_KIND_LABEL: Record<VaultEntry['kind'], string> = {
   world: 'Simulation · local',
   cad: '3D model · local',
   widget: 'Visual · local',
 }
+
 function PageFooter({
   editor,
   onSwitch,
@@ -1267,6 +1781,7 @@ function PageFooter({
     </footer>
   )
 }
+
 function SearchPanel({
   editor,
   query,

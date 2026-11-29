@@ -31,11 +31,13 @@ export function NotebookViewport({
   editor,
   onMount,
   previews,
+  persistenceKey = 'chalk-tutor-v1',
   children,
 }: {
   editor: Editor | null
   onMount: (editor: Editor) => void | (() => void)
   previews: Record<string, string>
+  persistenceKey?: string
   children: ReactNode
 }) {
   const scroll = useRef<HTMLDivElement>(null)
@@ -448,7 +450,7 @@ export function NotebookViewport({
               assetUrls={localAssetUrls}
               hideUi
               getShapeVisibility={layerShapeVisibility}
-              persistenceKey="chalk-tutor-v1"
+              persistenceKey={persistenceKey}
               shapeUtils={SHAPES}
               components={COMPONENTS}
               onMount={onMount}

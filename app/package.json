@@ -18,6 +18,7 @@
     "db:seed": "tsx scripts/seed-class.mjs"
   },
   "dependencies": {
+    "@auth0/auth0-react": "^2.30.0",
     "@google/genai": "latest",
     "@mediapipe/tasks-vision": "^0.10.22-rc.20250304",
     "@react-three/drei": "^10.7.9",

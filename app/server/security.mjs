@@ -51,6 +51,10 @@ export function authConfiguration(req, env) {
   const local = loopbackDevelopment(req, env)
   const secret = env.CHALK_SESSION_SECRET || (local ? developmentSecret : '')
   const code = env.CHALK_DEMO_ACCESS_CODE || ''
+  const auth0Configured = Boolean(
+    String(env.AUTH0_DOMAIN || env.VITE_AUTH0_DOMAIN || '').trim() &&
+      String(env.AUTH0_CLIENT_ID || env.VITE_AUTH0_CLIENT_ID || '').trim()
+  )
   let publicOrigin = ''
   try {
     publicOrigin = new URL(env.CHALK_PUBLIC_ORIGIN).origin
@@ -61,9 +65,14 @@ export function authConfiguration(req, env) {
     local,
     secret,
     code,
+    auth0Configured,
     configured:
       local ||
-      Boolean(secret.length >= 32 && code.length >= 8 && publicOrigin.startsWith('https://')),
+      Boolean(
+        secret.length >= 32 &&
+          (code.length >= 8 || auth0Configured) &&
+          publicOrigin.startsWith('https://')
+      ),
     publicOrigin,
   }
 }
