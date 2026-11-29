@@ -762,7 +762,7 @@ export function Workshop({
         <div className="workshop-playback" aria-label="Playback">
           <HoldToTalk
             className={`live3d-trigger-btn ${liveVoice.isActive ? "is-active" : ""}`}
-            label="Hold to talk in Workshop"
+            label="Tap to talk in Workshop"
             title="Live back-and-forth voice with markr while it sees your 3D simulation"
             recording={liveVoice.recording} onPress={liveVoice.pressToTalk} onRelease={liveVoice.releaseToTalk} onCancel={liveVoice.cancelTalk}
           >

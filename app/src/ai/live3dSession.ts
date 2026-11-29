@@ -420,7 +420,7 @@ export class Live3DTutorSession {
   }
 
   private statusDetailText(): string {
-    if (this.opts.pushToTalk) return this.recording ? 'Recording · release to ask' : 'Hold the microphone to ask'
+    if (this.opts.pushToTalk) return this.recording ? 'Recording · tap again to ask' : 'Tap the microphone to ask'
     if (this.opts.workspaceKind === 'notebook') {
       if (this.muted) return 'Microphone off · written questions welcome'
       return this.micReady
@@ -758,7 +758,7 @@ export class Live3DTutorSession {
     if (this.opts.workspaceKind !== 'notebook') this.session?.sendRealtimeInput({ activityStart: {} })
     this.audio.startCapture()
     this.opts.callbacks.onRecordingChange?.(true)
-    this.opts.callbacks.onStatus('listening', 'Recording · release to ask')
+    this.opts.callbacks.onStatus('listening', 'Recording · tap again to ask')
     this.captureLimit = setTimeout(() => { void this.endPushToTalk() }, 30000)
     return true
   }
@@ -802,7 +802,7 @@ export class Live3DTutorSession {
       })
       const text = result.text?.trim().slice(0, 3000) || ''
       if (revision !== this.pressRevision || this.closed || controller.signal.aborted) return
-      if (!text) { this.opts.callbacks.onStatus('ready', 'No speech detected · hold to try again'); return }
+      if (!text) { this.opts.callbacks.onStatus('ready', 'No speech detected · tap to try again'); return }
       this.opts.callbacks.onCaption({ speaker: 'user', text })
       const consumed = await this.opts.onCompletedUtterance?.(text)
       if (revision !== this.pressRevision || this.closed || controller.signal.aborted) return
@@ -811,7 +811,7 @@ export class Live3DTutorSession {
         this.opts.callbacks.onStatus('ready', 'Explaining the page · microphone off')
       } else this.sendTextMessage(text)
     } catch (error) {
-      if (!controller.signal.aborted && revision === this.pressRevision && !this.closed) this.opts.callbacks.onStatus('error', error instanceof Error ? error.message : 'Could not transcribe this question. Hold the microphone and try again.')
+      if (!controller.signal.aborted && revision === this.pressRevision && !this.closed) this.opts.callbacks.onStatus('error', error instanceof Error ? error.message : 'Could not transcribe this question. Tap the microphone and try again.')
     } finally { if (this.utteranceAbort === controller) this.utteranceAbort = null }
   }
 

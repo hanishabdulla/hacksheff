@@ -382,7 +382,7 @@ function ExplorePrompt({
       <div className="context-main">
         <HoldToTalk
           className={`context-mic ${recording ? 'listening' : ''}`}
-          label="Hold to ask about selection"
+          label="Tap to ask about selection"
           aria-pressed={recording}
           disabled={busy || disabled}
           recording={recording} onPress={onRecordStart} onRelease={onRecordEnd} onCancel={() => onRecordCancel?.()}
@@ -399,7 +399,7 @@ function ExplorePrompt({
         </HoldToTalk>
         <span className="context-state" role="status">
           {recording
-            ? 'Recording · release to send'
+            ? 'Recording · tap again to send'
             : busy
               ? 'Thinking…'
               : speaking

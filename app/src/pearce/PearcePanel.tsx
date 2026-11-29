@@ -2419,8 +2419,8 @@ export function PearcePanel({
               {liveVoice.status === 'connecting'
                 ? 'Connecting…'
                 : liveVoice.recording
-                  ? 'Recording · release to send'
-                  : 'Hold to talk'}
+                  ? 'Recording · tap again to send'
+                  : 'Tap to talk'}
             </span>
           </HoldToTalk>
           {activePartTarget && !partsOpen && (

@@ -74,3 +74,19 @@ body,
 .caption-pill {
   animation: chalk-fade-up 0.2s ease-out;
 }
+
+/* Tap-to-talk: between the tap and the microphone going live, pulse so the tap clearly registered. */
+button.is-arming {
+  animation: markr-mic-arming 0.9s ease-in-out infinite;
+}
+@keyframes markr-mic-arming {
+  50% {
+    box-shadow: 0 0 0 5px rgb(190 86 87 / 0.28);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.is-arming {
+    animation: none;
+    box-shadow: 0 0 0 3px rgb(190 86 87 / 0.28);
+  }
+}

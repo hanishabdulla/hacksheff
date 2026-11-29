@@ -11,7 +11,7 @@ async function enterNotebookFromHome() {
 
 const output=resolve(import.meta.dirname,'../artifacts/guided/ptt');mkdirSync(output,{recursive:true})
 const browser=await chromium.launch({headless:true,executablePath:existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined,args:['--use-gl=angle','--use-angle=swiftshader','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']})
-const context=await browser.newContext({viewport:{width:1180,height:900},permissions:['microphone']})
+const context=await browser.newContext({viewport:{width:1180,height:900},permissions:['microphone'],hasTouch:true})
 const page=await context.newPage();page.setDefaultTimeout(25000)
 const baseUrl=process.env.BASE_URL||'http://localhost:5188/'
 const errors=[],connections=[],transcriptions=[],generatingTurns=[]
@@ -55,12 +55,16 @@ await context.routeWebSocket(/wss:\/\/generativelanguage\.googleapis\.com\//,soc
  })
 })
 async function waitUntil(predicate,label){const end=Date.now()+10000;while(!predicate()){if(Date.now()>end)throw new Error('Timed out: '+label);await page.waitForTimeout(40)}}
-const mic=()=>page.getByRole('button',{name:'Hold to talk about the page',exact:true})
+// The label flips to 'Stop and send' while recording, so locate the button by class.
+const mic=()=>page.locator('button.chalk-pill-mic')
+const pressed=()=>page.evaluate(()=>document.querySelector('.chalk-pill-mic')?.getAttribute('aria-pressed'))
+const tap=async()=>{const b=await mic().boundingBox();const pt={x:b.x+b.width/2,y:b.y+b.height/2};const cdp=await context.newCDPSession(page);await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[pt]});await page.waitForTimeout(40);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach()}
 const metrics=()=>page.evaluate(()=>({micRequests:window.pttProof.micRequests,pcm:window.pttProof.pcm,liveTracks:window.pttProof.tracks.filter(t=>t.readyState==='live').length}))
 const tracksStopped=()=>page.waitForFunction(()=>window.pttProof.tracks.every(t=>t.readyState==='ended'))
-async function hold(){const b=await mic().boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.waitForFunction(()=>document.querySelector('.chalk-pill-mic')?.getAttribute('aria-pressed')==='true')}
-async function release(){await page.mouse.up();await tracksStopped()}
-const result={provider:'Mocked Gemini token, Live WebSocket, and transcription; actual Chrome microphone device, AudioWorklet, pointer capture and keyboard events',checks:{}}
+async function hold(){const b=await mic().boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.waitForFunction(()=>window.pttProof.tracks.some(t=>t.readyState==='live'))}
+// A real hold lasts longer than the 450ms tap threshold; shorter presses toggle instead.
+async function release(){await page.waitForTimeout(500);await page.mouse.up();await tracksStopped()}
+const result={provider:'Mocked Gemini token, Live WebSocket, and transcription; actual Chrome microphone device, AudioWorklet, mouse, touch and keyboard events',checks:{}}
 try{
  await page.goto(baseUrl,{waitUntil:'networkidle'})
   await enterNotebookFromHome()
@@ -68,18 +72,28 @@ try{
  await page.getByRole('button',{name:'Ask markr',exact:true}).click()
  await mic().waitFor({state:'visible'});await page.waitForFunction(()=>!document.querySelector('.chalk-pill-mic')?.disabled)
  assert.deepEqual(await metrics(),{micRequests:0,pcm:0,liveTracks:0});result.checks.idleNoMicrophone=true
- // Release before the delayed token/socket setup finishes: there must be no later acquisition.
- const b=await mic().boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.mouse.up()
- await page.waitForFunction(()=>document.querySelector('.chalk-layer-status')?.textContent?.includes('Hold the microphone'))
- assert.deepEqual(await metrics(),{micRequests:0,pcm:0,liveTracks:0});result.checks.releaseDuringConnection=true
+ assert.equal(await mic().getAttribute('aria-label'),'Tap to talk about the page')
+ // iPad: tap to start (while the delayed token/socket is still connecting), keep recording after the
+ // finger lifts, survive an iOS-style pointercancel, then tap again to stop and send.
+ await tap();await page.waitForFunction(()=>window.pttProof.pcm>=5);assert.equal(await pressed(),'true')
+ await mic().dispatchEvent('pointercancel',{pointerId:1,isPrimary:true,pointerType:'touch'});await page.waitForTimeout(250)
+ assert.equal((await metrics()).liveTracks,1,'pointercancel must not stop a tapped recording');assert.equal(await mic().getAttribute('aria-label'),'Stop and send')
+ await tap();await tracksStopped();await page.waitForFunction(()=>document.querySelector('.chalk-layer-caption')?.textContent?.includes('A longer pendulum'))
+ await waitUntil(()=>transcriptions.length===1&&generatingTurns.length===1,'touch toggle transcription');result.checks.touchTapToggle=true;result.checks.touchSurvivesPointerCancel=true
+ // Mouse quick click also toggles: recording stays on after mouse-up until the next click.
+ {const b=await mic().boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.mouse.up()}
+ await page.waitForFunction(before=>window.pttProof.pcm>=before+5,(await metrics()).pcm);assert.equal((await metrics()).liveTracks,1)
+ await page.mouse.down();await page.mouse.up();await tracksStopped();await waitUntil(()=>transcriptions.length===2&&generatingTurns.length===2,'click toggle transcription');await page.waitForFunction(()=>document.querySelector('.chalk-layer-caption')?.textContent?.includes('A longer pendulum'));result.checks.mouseClickToggle=true
+ transcriptions.length=0;generatingTurns.length=0
  await hold();await page.waitForFunction(()=>window.pttProof.pcm>=5);const recording=await metrics();assert.equal(recording.liveTracks,1)
  await release();await page.waitForFunction(()=>document.querySelector('.chalk-layer-caption')?.textContent?.includes('A longer pendulum'))
  const afterRelease=await metrics();await page.waitForTimeout(300);assert.deepEqual(await metrics(),afterRelease);assert.equal(transcriptions.length,1)
  assert(generatingTurns.some(t=>t==='What does pendulum length mean?'));result.checks.pointerHoldRelease=true;result.checks.noIdlePcm=true
- await hold();await page.waitForTimeout(250);await mic().dispatchEvent('pointercancel',{pointerId:1,isPrimary:true});await page.mouse.up();await tracksStopped();await page.waitForTimeout(100)
- assert.equal(transcriptions.length,1);result.checks.pointerCancel=true
+ // Escape cancels a recording without sending it.
+ await tap();await page.waitForFunction(()=>window.pttProof.tracks.some(t=>t.readyState==='live'));await page.waitForTimeout(250);await page.keyboard.press('Escape');await tracksStopped();await page.waitForTimeout(150)
+ assert.equal(transcriptions.length,1);assert.equal(await mic().count(),1,'first Escape must not close Ask markr');result.checks.escapeCancels=true
  const keyboardPcm=(await metrics()).pcm
- await mic().focus();await page.keyboard.down('Space');await page.waitForFunction(()=>document.querySelector('.chalk-pill-mic')?.getAttribute('aria-pressed')==='true');await page.waitForFunction(before=>window.pttProof.pcm>=before+5,keyboardPcm);await page.keyboard.up('Space');await tracksStopped()
+ await mic().focus();await page.keyboard.down('Space');await page.waitForFunction(()=>document.querySelector('.chalk-pill-mic')?.getAttribute('aria-pressed')==='true');await page.waitForFunction(before=>window.pttProof.pcm>=before+5,keyboardPcm);await page.waitForTimeout(500);await page.keyboard.up('Space');await tracksStopped()
  await page.waitForFunction(()=>document.querySelector('.chalk-layer-caption')?.textContent?.includes('A longer pendulum'))
  await waitUntil(()=>transcriptions.length===2&&generatingTurns.length===2,'keyboard utterance response');assert.equal(transcriptions.length,2);result.checks.keyboardHoldSpace=true
  transcript='Explain this page to me'

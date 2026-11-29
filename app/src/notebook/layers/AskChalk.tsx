@@ -179,7 +179,7 @@ export function AskChalk({ editor, tutorStyle, onClose, beforeStart }: {
   }
   const ready = !!active && active.visible && !!cache.current && navigator.onLine !== false
   const talking = voice.isActive && voice.status !== 'error'
-  const status = navigator.onLine === false ? 'Offline · saved marks remain available' : !active?.visible ? 'Reveal this colour to continue' : voice.status === 'error' ? voice.detail : !cache.current ? contextStatus : talking ? (voice.recording ? 'Recording · release to send' : voice.detail) : 'Hold the microphone to talk'
+  const status = navigator.onLine === false ? 'Offline · saved marks remain available' : !active?.visible ? 'Reveal this colour to continue' : voice.status === 'error' ? voice.detail : !cache.current ? contextStatus : talking ? (voice.recording ? 'Recording · tap again to send' : voice.detail) : 'Tap the microphone to talk'
   return <section ref={host} className="ask-chalk" aria-label="Ask markr page tutor" style={{ left: anchor.left, top: anchor.top }}>
     <TutorPointer editor={editor} pageId={pageId} target={pointerTarget} visible={pointerReady} speaking={voice.status === 'speaking'} color={LAYER_COLORS.find(c => c.id === layers.active)!.hex} />
     <div className="chalk-voice-pill">
@@ -194,7 +194,7 @@ export function AskChalk({ editor, tutorStyle, onClose, beforeStart }: {
         </div>)}
       </div>
       <i className="chalk-pill-divider" />
-      <HoldToTalk className={`chalk-pill-mic ${voice.recording ? 'is-live' : ''}`} label="Hold to talk about the page" disabled={!ready && !talking} recording={voice.recording} onPress={() => { beforeStart(); void voice.pressToTalk() }} onRelease={voice.releaseToTalk} onCancel={voice.cancelTalk}>
+      <HoldToTalk className={`chalk-pill-mic ${voice.recording ? 'is-live' : ''}`} label="Tap to talk about the page" disabled={!ready && !talking} recording={voice.recording} onPress={() => { beforeStart(); return voice.pressToTalk() }} onRelease={voice.releaseToTalk} onCancel={voice.cancelTalk}>
         {voice.status === 'connecting' ? <LoaderCircle size={18} /> : <Mic size={18} />}
       </HoldToTalk>
     </div>

@@ -551,7 +551,7 @@ export default function App() {
               </button>
             )}
             <p className="field-note">
-              Hold the microphone, wait for Recording, speak and release to send. Selecting notes
+              Tap the microphone, wait for Recording, speak, then tap it again to send. Selecting notes
               never starts recording.
             </p>
             <label>
