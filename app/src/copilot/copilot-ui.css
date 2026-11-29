@@ -374,13 +374,14 @@
 .cp-radial-hint { font-size: 9px; font-weight: 450; color: var(--cp-muted); }
 .cp-radial-pointer {
   position: absolute;
-  left: calc(50% - 4px);
-  top: calc(50% - 4px);
-  width: 8px;
-  height: 8px;
+  left: calc(50% - 8px);
+  top: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: var(--cp-ink);
-  box-shadow: 0 0 0 3px var(--cp-bg-solid), 0 1px 8px color-mix(in srgb, var(--cp-shadow-color) 20%, transparent);
+  background: var(--cp-ember, #ff5b1f);
+  box-shadow: 0 0 0 3px var(--cp-bg-solid), 0 0 0 5px color-mix(in srgb, var(--cp-ember, #ff5b1f) 35%, transparent), 0 1px 8px color-mix(in srgb, var(--cp-shadow-color) 20%, transparent);
+  z-index: 2;
   transition: transform 70ms linear, opacity 100ms ease;
   will-change: transform;
 }

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { plainCaptionText } from './captionText'
 import { Eye, Mic, MicOff, PhoneOff, Send, Sparkles } from 'lucide-react'
 import type { Live3DStatus } from './live3dSession'
 import './live3d-voice.css'
@@ -98,7 +99,7 @@ export function Live3DVoiceBar({
 
           {caption?.text && (
             <p className={`live3d-caption speaker-${caption.speaker}`} aria-live="polite">
-              {caption.speaker === 'user' ? `You: ${caption.text}` : caption.text}
+              {caption.speaker === 'user' ? `You: ${caption.text}` : plainCaptionText(caption.text)}
             </p>
           )}
         </div>

@@ -1010,7 +1010,7 @@
   display: none;
 }
 
-.markr-pill {
+.markr-shell .markr-pill {
   position: relative;
   overflow: hidden;
   display: inline-flex;
@@ -1029,7 +1029,7 @@
   transition: background 150ms ease, border-color 150ms ease;
 }
 
-.markr-pill::before {
+.markr-shell .markr-pill::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -1038,21 +1038,21 @@
   transition: opacity 150ms ease;
 }
 
-.markr-pill:hover:not(:disabled)::before {
+.markr-shell .markr-pill:hover:not(:disabled)::before {
   opacity: var(--md-state-hover);
 }
 
-.markr-pill svg {
+.markr-shell .markr-pill svg {
   color: var(--md-primary);
 }
 
-.markr-pill.is-accent {
+.markr-shell .markr-pill.is-accent {
   background: var(--md-secondary-container) !important;
   border-color: transparent !important;
   color: var(--md-on-secondary-container) !important;
 }
 
-.markr-pill.is-accent svg {
+.markr-shell .markr-pill.is-accent svg {
   color: var(--md-on-secondary-container);
 }
 

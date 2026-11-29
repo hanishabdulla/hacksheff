@@ -1,3 +1,4 @@
+import { ContentLibrary } from './notebook/ContentLibrary'
 import { LessonPicker } from './lessons/LessonPicker'
 import { GuidedLessonPlayer } from './lessons/GuidedLessonPlayer'
 import { initializeDemoNotebook, ensureDemoPages, resolveLessonPage, requestGuidedLesson } from './lessons/pages'
@@ -326,6 +327,20 @@ export default function App() {
   const handleRunLabIntent = useCallback((intent: LabIntent) => {
     const meta = LAB_NOTE_META[intent]
     const current = loadLibrary()
+    // The engine workspace is a single saved lab: reopen it instead of cloning a new notebook per click.
+    const existing =
+      intent === 'pearce-2cyl'
+        ? [...current.notes]
+            .filter((n) => n.title === meta.title)
+            .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0]
+        : undefined
+    if (existing) {
+      touchNote(existing.id)
+      setLibraryState(loadLibrary())
+      setPendingAction({ kind: 'lab', intent })
+      setActiveNoteId(existing.id)
+      return
+    }
     const validFolder =
       meta.folderId && current.folders.some((f) => f.id === meta.folderId) ? meta.folderId : null
     const created = createNote({ title: meta.title, folderId: validFolder })
@@ -995,6 +1010,31 @@ function NotebookWorkspace({
   const launch2CylinderCopilot = useCallback(() => {
     if (!editor) return
     setLibrary(false)
+    // Reopen an engine already in this notebook rather than stacking duplicate attachments.
+    for (const page of editor.getPages()) {
+      for (const shapeId of editor.getSortedChildIdsForParent(page.id)) {
+        const shape = editor.getShape(shapeId)
+        if (!shape || shape.type !== 'attachment') continue
+        let isEngine = false
+        try {
+          const entries = JSON.parse(String((shape.props as { assets?: string }).assets || '[]'))
+          isEngine =
+            Array.isArray(entries) && entries.some((e) => e && e.catalogId === '2cylinder-engine')
+        } catch {
+          isEngine = false
+        }
+        if (!isEngine) continue
+        if (editor.getCurrentPageId() !== page.id) editor.setCurrentPage(page.id)
+        const b = editor.getShapePageBounds(shape.id)
+        setExpanded({
+          id: shape.id as AttachmentOpenDetail['id'],
+          bounds: b
+            ? { x: b.x, y: b.y, width: b.w, height: b.h }
+            : { x: 120, y: 120, width: 320, height: 240 },
+        })
+        return
+      }
+    }
     void addCadCatalogAttachment(editor, '2cylinder-engine', '2-Cylinder Engine')
       .then((id) => {
         if (id) {
@@ -1341,6 +1381,7 @@ function NotebookWorkspace({
           </button>
         </div>
         <div className="nav-end">
+          <button className="add-content-button" aria-label="Add content" aria-expanded={library} onClick={() => setLibrary(v => !v)}><FilePlus2 size={17}/><span>Add content</span></button>
           <button
             type="button"
             aria-label="Version history"
@@ -1501,22 +1542,16 @@ function NotebookWorkspace({
         <HistoryPanel history={noteHistory} onClose={() => setHistoryOpen(false)} onNotice={setNotice} />
       )}
       {library && (
-        <div className="library-popover">
-          <strong>Notebooks</strong>
-          <button onClick={() => { setLibrary(false); onOpenSmokeNotebook() }}><BookOpen size={17} /> Smoke notebook</button>
+        <ContentLibrary onClose={() => setLibrary(false)}>
+          <button className="content-engine-card" onClick={launch2CylinderCopilot}><Boxes size={28}/><span><strong>2-Cylinder Engine</strong><small>Add an interactive model to this page · 23 parts</small></span><span className="content-add-label">Add model</span></button>
+          <button className="content-smoke-link" onClick={() => { setLibrary(false); onOpenSmokeNotebook() }}><BookOpen size={17} /> Smoke notebook</button>
           {editor && <LessonPicker label="Add prepared pages to this notebook" onAdd={ids => {
             let first: ReturnType<Editor['getCurrentPageId']> | undefined
             for (const only of ids) { const [page] = ensureDemoPages(editor, { only }); first ??= page }
             if (first) editor.setCurrentPage(first)
             setSidebar(true); setLibrary(false)
           }} />}
-          <button onClick={() => { if (editor) { const [first] = ensureDemoPages(editor); editor.setCurrentPage(first); setSidebar(true) } setLibrary(false) }}>Add or restore five demonstration pages</button>
-          <p>
-            {note.title} <Check size={15} />
-          </p>
-          <button onClick={launch2CylinderCopilot}>
-            <Boxes size={17} /> 2-Cylinder Engine · Pearce Copilot
-          </button>
+          <details className="content-library-more"><summary>Other models &amp; activities</summary><div>
           <button onClick={sample}>
             <FlaskConical size={17} /> Add science sample pages
           </button>
@@ -1572,6 +1607,7 @@ function NotebookWorkspace({
               Add saved experiment
             </button>
           )}
+          </div></details>
           <section className="portable-transfer" aria-label="Portable notebook">
             <h3>Portable notebook (.markr.json)</h3>
             <div className="portable-transfer-actions">
@@ -1682,7 +1718,7 @@ function NotebookWorkspace({
               </div>
             )}
           </section>
-        </div>
+        </ContentLibrary>
       )}
       {search && editor && (
         <SearchPanel
