@@ -84,3 +84,32 @@ FROM run_periods p JOIN sim_runs r USING (run_id)
 WHERE r.model = 'pendulum1' AND p.crossings >= 3
   AND p.period_s > 0 AND r.length_m > 0 AND r.gravity > 0
   AND abs(coalesce(r.initial_angle_deg, 10)) <= 20;
+
+-- Real-time multiuser notebook collaboration (Tiger Data Cloud DB)
+CREATE TABLE IF NOT EXISTS collab_rooms (
+  room_id text PRIMARY KEY,
+  title text NOT NULL DEFAULT 'Shared notebook',
+  snapshot jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS collab_ops (
+  seq bigserial PRIMARY KEY,
+  room_id text NOT NULL REFERENCES collab_rooms(room_id) ON DELETE CASCADE,
+  peer_id text NOT NULL,
+  payload jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS collab_ops_room_seq_idx ON collab_ops (room_id, seq);
+
+CREATE TABLE IF NOT EXISTS collab_presence (
+  room_id text NOT NULL REFERENCES collab_rooms(room_id) ON DELETE CASCADE,
+  peer_id text NOT NULL,
+  name text NOT NULL,
+  color text NOT NULL,
+  page_id text,
+  x double precision,
+  y double precision,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (room_id, peer_id)
+);

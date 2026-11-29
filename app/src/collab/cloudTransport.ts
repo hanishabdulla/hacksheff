@@ -1,0 +1,342 @@
+import type {
+  CollabMode,
+  CollabPeer,
+  CollabTransport,
+  DocumentSnapshot,
+  StoreDelta,
+} from './protocol'
+
+interface QueuedOp {
+  delta: StoreDelta
+  snapshot?: DocumentSnapshot
+}
+
+export interface CloudCollabOptions {
+  roomId: string
+  peerId: string
+  name: string
+  color: string
+  title?: string
+  initialSnapshot?: DocumentSnapshot
+}
+
+/**
+ * Hybrid Cloud DB (Tiger Data Postgres) + Local LAN (in-memory Node SSE) + BroadcastChannel transport.
+ * Queues local deltas whenever offline and automatically flushes/merges on reconnect.
+ */
+export class CloudLanCollabTransport implements CollabTransport {
+  private _mode: CollabMode = 'idle'
+  private seq = 0
+  private closed = false
+  private pending: QueuedOp[] = []
+  private flushing = false
+  private pollTimer: ReturnType<typeof setInterval> | null = null
+  private eventSource: EventSource | null = null
+  private channel: BroadcastChannel | null = null
+  private deltaHandlers = new Set<(peerId: string, delta: StoreDelta) => void>()
+  private snapshotHandlers = new Set<(peerId: string, snapshot: DocumentSnapshot) => void>()
+  private peerHandlers = new Set<(peers: CollabPeer[]) => void>()
+  private modeHandlers = new Set<(mode: CollabMode) => void>()
+  private lastPeers = new Map<string, CollabPeer>()
+
+  constructor(private readonly opts: CloudCollabOptions) {}
+
+  get mode(): CollabMode {
+    return this._mode
+  }
+
+  private setMode(next: CollabMode) {
+    if (this._mode === next) return
+    this._mode = next
+    for (const h of this.modeHandlers) h(next)
+  }
+
+  private emitPeers(peers: CollabPeer[]) {
+    this.lastPeers.clear()
+    for (const peer of peers) this.lastPeers.set(peer.peerId, peer)
+    for (const h of this.peerHandlers) h(peers)
+  }
+
+  private emitDelta(peerId: string, delta: StoreDelta) {
+    if (peerId === this.opts.peerId) return
+    for (const h of this.deltaHandlers) h(peerId, delta)
+  }
+
+  private emitSnapshot(peerId: string, snapshot: DocumentSnapshot) {
+    if (peerId === this.opts.peerId) return
+    for (const h of this.snapshotHandlers) h(peerId, snapshot)
+  }
+
+  async connect(): Promise<{ mode: CollabMode; snapshot: DocumentSnapshot | null; peers: CollabPeer[] }> {
+    this.setupBroadcastChannel()
+    try {
+      const res = await fetch('/api/collab', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'join',
+          roomId: this.opts.roomId,
+          peerId: this.opts.peerId,
+          name: this.opts.name,
+          color: this.opts.color,
+          title: this.opts.title || 'Shared notebook',
+          snapshot: this.opts.initialSnapshot,
+        }),
+      })
+      if (!res.ok) throw new Error(`Could not join room (${res.status})`)
+      const data = (await res.json()) as {
+        mode: 'cloud' | 'lan'
+        seq: number
+        snapshot: DocumentSnapshot | null
+        peers: CollabPeer[]
+      }
+      this.seq = Number(data.seq || 0)
+      this.setMode(data.mode === 'lan' ? 'lan' : 'cloud')
+      if (Array.isArray(data.peers)) this.emitPeers(data.peers)
+      if (data.snapshot && data.snapshot.records?.length) {
+        this.emitSnapshot('room-server', data.snapshot)
+      }
+      this.startSyncLoop(data.mode)
+      void this.flushPending()
+      return { mode: this._mode, snapshot: data.snapshot, peers: data.peers || [] }
+    } catch {
+      // Offline when joining: stay active with BroadcastChannel + local queue until server responds.
+      this.setMode('offline-queued')
+      this.startSyncLoop('cloud')
+      return { mode: 'offline-queued', snapshot: null, peers: [] }
+    }
+  }
+
+  private setupBroadcastChannel() {
+    if (typeof BroadcastChannel === 'undefined') return
+    try {
+      const ch = new BroadcastChannel(`markr-collab-bc-${this.opts.roomId}`)
+      ch.onmessage = (event) => {
+        if (this.closed) return
+        const msg = event.data as
+          | { type: 'delta'; peerId: string; delta: StoreDelta }
+          | { type: 'presence'; peer: CollabPeer }
+          | { type: 'leave'; peerId: string }
+        if (!msg || typeof msg !== 'object') return
+        if (msg.type === 'delta' && msg.peerId !== this.opts.peerId) {
+          this.emitDelta(msg.peerId, msg.delta)
+        } else if (msg.type === 'presence' && msg.peer?.peerId !== this.opts.peerId) {
+          this.lastPeers.set(msg.peer.peerId, msg.peer)
+          this.emitPeers([...this.lastPeers.values()])
+        } else if (msg.type === 'leave' && msg.peerId !== this.opts.peerId) {
+          this.lastPeers.delete(msg.peerId)
+          this.emitPeers([...this.lastPeers.values()])
+        }
+      }
+      this.channel = ch
+    } catch {
+      /* BroadcastChannel optional */
+    }
+  }
+
+  private startSyncLoop(serverMode: 'cloud' | 'lan') {
+    if (this.closed) return
+    // On LAN / local Node, use live SSE for <5ms push AND keep a gentle 2s backup poll.
+    if (serverMode === 'lan' && typeof EventSource !== 'undefined') {
+      try {
+        const es = new EventSource(
+          `/api/collab?room=${encodeURIComponent(this.opts.roomId)}&stream=1&peer=${encodeURIComponent(this.opts.peerId)}`
+        )
+        es.addEventListener('delta', (ev) => {
+          if (this.closed) return
+          try {
+            const payload = JSON.parse((ev as MessageEvent).data) as {
+              seq: number
+              peerId: string
+              delta: StoreDelta
+            }
+            if (payload.seq > this.seq) this.seq = payload.seq
+            this.emitDelta(payload.peerId, payload.delta)
+          } catch {
+            /* ignore malformed SSE frame */
+          }
+        })
+        es.addEventListener('peers', (ev) => {
+          if (this.closed) return
+          try {
+            const payload = JSON.parse((ev as MessageEvent).data) as { peers: CollabPeer[] }
+            if (Array.isArray(payload.peers)) this.emitPeers(payload.peers)
+          } catch {
+            /* ignore */
+          }
+        })
+        this.eventSource = es
+      } catch {
+        /* Fallback to polling below */
+      }
+    }
+
+    const intervalMs = this.eventSource ? 2000 : 450
+    this.pollTimer = setInterval(() => {
+      void this.pollOnce()
+      if (this.pending.length > 0) void this.flushPending()
+    }, intervalMs)
+  }
+
+  private async pollOnce() {
+    if (this.closed) return
+    try {
+      const res = await fetch(
+        `/api/collab?room=${encodeURIComponent(this.opts.roomId)}&since=${this.seq}&peer=${encodeURIComponent(this.opts.peerId)}`,
+        { credentials: 'same-origin', cache: 'no-store' }
+      )
+      if (!res.ok) return
+      const data = (await res.json()) as {
+        mode: 'cloud' | 'lan'
+        seq: number
+        ops: Array<{ seq: number; peerId: string; delta: StoreDelta }>
+        peers: CollabPeer[]
+      }
+      if (this._mode === 'offline-queued') {
+        this.setMode(data.mode === 'lan' ? 'lan' : 'cloud')
+        void this.flushPending()
+      }
+      if (Array.isArray(data.ops)) {
+        for (const op of data.ops) {
+          if (op.seq > this.seq) this.seq = op.seq
+          this.emitDelta(op.peerId, op.delta)
+        }
+      }
+      if (data.seq > this.seq) this.seq = data.seq
+      if (Array.isArray(data.peers)) this.emitPeers(data.peers)
+    } catch {
+      if (this._mode !== 'offline-queued') this.setMode('offline-queued')
+    }
+  }
+
+  sendDelta(delta: StoreDelta, snapshot?: DocumentSnapshot): void {
+    if (this.closed) return
+    try {
+      this.channel?.postMessage({ type: 'delta', peerId: this.opts.peerId, delta })
+    } catch {
+      /* ignore */
+    }
+    this.pending.push({ delta, snapshot })
+    if (this.pending.length > 120) {
+      // Compact older snapshots while keeping every delta ordered.
+      for (let i = 0; i < this.pending.length - 1; i++) {
+        this.pending[i].snapshot = undefined
+      }
+    }
+    void this.flushPending()
+  }
+
+  private async flushPending() {
+    if (this.closed || this.flushing || this.pending.length === 0) return
+    this.flushing = true
+    try {
+      while (!this.closed && this.pending.length > 0) {
+        const next = this.pending[0]
+        const res = await fetch('/api/collab', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'push',
+            roomId: this.opts.roomId,
+            peerId: this.opts.peerId,
+            delta: next.delta,
+            snapshot: this.pending.length === 1 ? next.snapshot : undefined,
+          }),
+        })
+        if (!res.ok) throw new Error('Push failed')
+        const data = (await res.json()) as { mode?: 'cloud' | 'lan'; seq?: number }
+        if (typeof data.seq === 'number' && data.seq > this.seq) this.seq = data.seq
+        if (data.mode) this.setMode(data.mode === 'lan' ? 'lan' : 'cloud')
+        this.pending.shift()
+      }
+    } catch {
+      this.setMode('offline-queued')
+    } finally {
+      this.flushing = false
+    }
+  }
+
+  sendPresence(peer: CollabPeer): void {
+    if (this.closed) return
+    try {
+      this.channel?.postMessage({ type: 'presence', peer })
+    } catch {
+      /* ignore */
+    }
+    if (this._mode === 'offline-queued') return
+    void fetch('/api/collab', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'presence',
+        roomId: this.opts.roomId,
+        peerId: peer.peerId,
+        name: peer.name,
+        color: peer.color,
+        pageId: peer.pageId ?? null,
+        x: peer.x ?? null,
+        y: peer.y ?? null,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!this.closed && data && Array.isArray(data.peers)) {
+          this.emitPeers(data.peers as CollabPeer[])
+        }
+      })
+      .catch(() => {})
+  }
+
+  onRemoteDelta(handler: (peerId: string, delta: StoreDelta) => void): () => void {
+    this.deltaHandlers.add(handler)
+    return () => this.deltaHandlers.delete(handler)
+  }
+
+  onRemoteSnapshot(handler: (peerId: string, snapshot: DocumentSnapshot) => void): () => void {
+    this.snapshotHandlers.add(handler)
+    return () => this.snapshotHandlers.delete(handler)
+  }
+
+  onPeersChange(handler: (peers: CollabPeer[]) => void): () => void {
+    this.peerHandlers.add(handler)
+    return () => this.peerHandlers.delete(handler)
+  }
+
+  onModeChange(handler: (mode: CollabMode) => void): () => void {
+    this.modeHandlers.add(handler)
+    return () => this.modeHandlers.delete(handler)
+  }
+
+  disconnect(): void {
+    if (this.closed) return
+    this.closed = true
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer)
+      this.pollTimer = null
+    }
+    this.eventSource?.close()
+    this.eventSource = null
+    try {
+      this.channel?.postMessage({ type: 'leave', peerId: this.opts.peerId })
+      this.channel?.close()
+    } catch {
+      /* ignore */
+    }
+    this.channel = null
+    void fetch('/api/collab', {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'leave',
+        roomId: this.opts.roomId,
+        peerId: this.opts.peerId,
+      }),
+    }).catch(() => {})
+    this.setMode('idle')
+  }
+}

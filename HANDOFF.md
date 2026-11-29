@@ -1,3 +1,13 @@
+# Main merged into guided-lessons branch — 29 November 2026
+
+Branch **feat/markr-guided-lessons** now includes fetched origin/main **8b2f7fb** (Auth0 + Home library + Cloud/LAN/Off-Grid P2P collaboration) alongside guided implementation **ceba068**. This checkpoint is included in the normal merge commit. No force push, main modification or remote push.
+
+Resolved App shell conflicts by retaining main's Home/Auth0/collaboration and per-note persistence, and the feature's guided player, prepared launch/interception, PTT and English guardrails. New Home-created blank notes/imports/shared rooms do not get unsolicited demonstration pages; first empty legacy default notebook still receives5. Existing content is preserved. The5-page restore remains under Notebook tools. Shared settings retain PTT wording without the retired silence detector settings. Node and Vercel CSP combine Auth0 images/connection/frame requirements with the existing self/blob audio permission. Node WAV MIME survives. Guided/PTT/offline smoke bootstrap supports the Home entry point.
+
+Validation: production build/TypeScript pass (`app/artifacts/guided/merge-main-build.log`),41focused client/lesson/library/P2P tests +5Auth0/collaboration server tests pass. Actual local Chrome Home→default notebook5pages, guided start/cancel, PTT control, collaboration control, New note1blankpage, return to default5 passed with0pageerrors. An actual packaged-audio pendulum route then completed through Explore/attachment/Workshop with length4m and0Gemini generation requests. Evidence `merge-main-smoke.json`, `merge-main-route/result.json`. Auth0 login and multi-party network collaboration were not live-tested; their focused server/protocol tests ran. Dependencies restored from incoming lockfile. Preserve user's5173 server; only dedicated4188 merge-check server belongs to this pass. Prior full feature records below remain historical.
+
+---
+
 # markr guided lessons — completed 29 November 2026
 
 Branch **feat/markr-guided-lessons** from latest fetched main **88440c8**. Brief: `/Users/joe/.codex/attachments/401da60b-889a-457d-ae0c-60e8294ce7c8/Pasted text.txt`. Preserve existing notebooks/branding/licensing/Pearce/Copilot/offline/Tiger Data; no main merge/push. Goal:5 source-versioned editable default pages, prepared local narration + progressive coloured ink + real Explore/model launch + deterministic experiments, shared English policy, explicit PTT, stable Workshop labels, matching CAD environment and reliable manual/gesture controls. Commit feature when complete. Focused build +5 route smoke, no comprehensive audit.

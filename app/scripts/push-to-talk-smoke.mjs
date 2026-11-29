@@ -2,6 +2,13 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+// Main's Home shell now owns notebook entry; remain compatible with the earlier direct editor shell.
+async function enterNotebookFromHome() {
+  await page.locator('.tl-container, button[aria-label="Open My science notebook"]').first().waitFor({ state: 'visible' })
+  const note = page.getByRole('button', { name: 'Open My science notebook', exact: true })
+  if (await note.isVisible()) await note.click()
+}
+
 const output=resolve(import.meta.dirname,'../artifacts/guided/ptt');mkdirSync(output,{recursive:true})
 const browser=await chromium.launch({headless:true,executablePath:existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined,args:['--use-gl=angle','--use-angle=swiftshader','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']})
 const context=await browser.newContext({viewport:{width:1180,height:900},permissions:['microphone']})
@@ -56,6 +63,7 @@ async function release(){await page.mouse.up();await tracksStopped()}
 const result={provider:'Mocked Gemini token, Live WebSocket, and transcription; actual Chrome microphone device, AudioWorklet, pointer capture and keyboard events',checks:{}}
 try{
  await page.goto(baseUrl,{waitUntil:'networkidle'})
+  await enterNotebookFromHome()
  const welcome=page.getByRole('button',{name:'Open sample notebook',exact:true});if(await welcome.count())await welcome.click()
  await page.getByRole('button',{name:'Ask markr',exact:true}).click()
  await mic().waitFor({state:'visible'});await page.waitForFunction(()=>!document.querySelector('.chalk-pill-mic')?.disabled)

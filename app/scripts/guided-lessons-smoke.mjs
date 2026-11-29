@@ -2,6 +2,13 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 
+// Main's Home shell now owns notebook entry; remain compatible with the earlier direct editor shell.
+async function enterNotebookFromHome() {
+  await page.locator('.tl-container, button[aria-label="Open My science notebook"]').first().waitFor({ state: 'visible' })
+  const note = page.getByRole('button', { name: 'Open My science notebook', exact: true })
+  if (await note.isVisible()) await note.click()
+}
+
 const base = process.env.BASE_URL || 'http://localhost:5188'
 const output = process.env.ARTIFACT_DIR || 'artifacts/guided-lessons/routes'
 const ids = (process.env.LESSON_IDS || 'pendulum,dijkstra,gears,piston,engine').split(',')
@@ -74,6 +81,7 @@ async function snapshot(id) {
 try {
   console.log('Opening fresh notebook…')
   await page.goto(base, { waitUntil: 'networkidle' })
+  await enterNotebookFromHome()
   const blank = page.getByRole('button', { name: 'Start with a blank page', exact: true })
   if (await blank.isVisible()) await blank.click()
   await findEditor()

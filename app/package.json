@@ -19,6 +19,7 @@
     "test:guided": "tsx --test src/lessons/lessons.test.ts && node scripts/guided-lessons-smoke.mjs && node scripts/push-to-talk-smoke.mjs"
   },
   "dependencies": {
+    "@auth0/auth0-react": "^2.30.0",
     "@google/genai": "latest",
     "@mediapipe/tasks-vision": "^0.10.22-rc.20250304",
     "@react-three/drei": "^10.7.9",
@@ -27,6 +28,7 @@
     "lucide-react": "latest",
     "occt-import-js": "^0.0.23",
     "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "^0.187.0",
@@ -34,6 +36,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.187.0",

@@ -1,6 +1,6 @@
 # markr prepared guided lessons
 
-Fresh installations open five editable pages, in order: pendulum, Dijkstra, gear train, piston/crankshaft and two-cylinder engine. Existing documents are never replaced. **Notebook library → Add or restore five demonstration pages** adds missing lesson identities. An edited lesson offers a new original copy; it never overwrites the edited page.
+On a fresh installation, open **My science notebook** from Home for five editable pages, in order: pendulum, Dijkstra, gear train, piston/crankshaft and two-cylinder engine. Existing documents are never replaced. **Notebook tools → Add or restore five demonstration pages** adds missing lesson identities. An edited lesson offers a new original copy; it never overwrites the edited page.
 
 ## Demonstrate
 

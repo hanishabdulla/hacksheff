@@ -2,6 +2,13 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 
+// Main's Home shell now owns notebook entry; remain compatible with the earlier direct editor shell.
+async function enterNotebookFromHome() {
+  await page.locator('.tl-container, button[aria-label="Open My science notebook"]').first().waitFor({ state: 'visible' })
+  const note = page.getByRole('button', { name: 'Open My science notebook', exact: true })
+  if (await note.isVisible()) await note.click()
+}
+
 const base = process.env.BASE_URL || 'http://localhost:4188'
 const output = process.env.ARTIFACT_DIR || 'artifacts/guided-lessons/offline'
 mkdirSync(output, { recursive: true })
@@ -64,6 +71,7 @@ async function editorReady() {
 let cacheSummary
 try {
   await page.goto(base, { waitUntil: 'networkidle' })
+  await enterNotebookFromHome()
   const blank = page.getByRole('button', { name: 'Start with a blank page', exact: true })
   if (await blank.isVisible()) await blank.click()
   await editorReady()
@@ -100,6 +108,7 @@ try {
   disconnected = true
   await context.setOffline(true)
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 })
+  await enterNotebookFromHome()
   await editorReady()
   const restored = await page.evaluate(() => ({ online: navigator.onLine, offGrid: localStorage.getItem('chalk-off-grid-v1') === '1', lesson: window.pwaEditor.getPage(window.pwaEditor.getCurrentPageId())?.meta.guidedLesson?.id, pages: window.pwaEditor.getPages().map(p => p.meta.guidedLesson?.id) }))
   assert.equal(restored.online, false); assert.equal(restored.offGrid, true)

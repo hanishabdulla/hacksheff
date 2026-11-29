@@ -1,0 +1,1384 @@
+/* markr home — Notability-inspired library. Everything is scoped to .markr-shell. */
+
+.markr-shell {
+  --m-ink: #1f2430;
+  --m-ink-2: #4b5363;
+  --m-ink-3: #8a909c;
+  --m-line: #e5e7eb;
+  --m-line-2: #eef0f3;
+  --m-side: #f5f6f8;
+  --m-canvas: #ffffff;
+  --m-paper: #fffefa;
+  --m-brand: #465675;
+  --m-brand-hover: #3a4862;
+  --m-brand-soft: #eef1f6;
+  --m-active: #e6e9ef;
+  --m-hover: #eceef2;
+  --m-danger: #dc2626;
+  --m-danger-soft: #fef2f2;
+  --m-radius: 10px;
+  --m-side-w: 268px;
+  --m-shadow-card: 0 1px 2px rgba(17, 24, 39, 0.06), 0 1px 1px rgba(17, 24, 39, 0.04);
+  --m-shadow-card-hover: 0 10px 24px -8px rgba(17, 24, 39, 0.18), 0 2px 6px rgba(17, 24, 39, 0.06);
+  --m-shadow-pop: 0 12px 32px -6px rgba(17, 24, 39, 0.2), 0 2px 6px rgba(17, 24, 39, 0.08);
+
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: var(--m-side-w) minmax(0, 1fr);
+  background: var(--m-canvas);
+  color: var(--m-ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  z-index: 40;
+}
+
+.markr-shell *,
+.markr-shell *::before,
+.markr-shell *::after {
+  box-sizing: border-box;
+}
+
+.markr-shell :where(button) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.markr-shell :where(button:disabled) {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.markr-shell :focus-visible {
+  outline: 2px solid var(--m-brand);
+  outline-offset: 2px;
+}
+
+.markr-shell h1,
+.markr-shell h2,
+.markr-shell h3,
+.markr-shell p {
+  margin: 0;
+}
+
+.markr-shell ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.markr-dot {
+  display: inline-block;
+  flex: none;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+.markr-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ Sidebar */
+
+.markr-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--m-side);
+  border-right: 1px solid var(--m-line);
+}
+
+.markr-side-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 12px 8px 18px;
+  min-height: 56px;
+}
+
+.markr-side-top-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.markr-wordmark {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--m-ink);
+  user-select: none;
+}
+
+.markr-wordmark-dot {
+  color: var(--m-brand);
+}
+
+.markr-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  color: var(--m-ink-2);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.markr-icon-btn:hover:not(:disabled) {
+  background: var(--m-hover);
+  color: var(--m-ink);
+}
+
+.markr-icon-btn-sm {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.markr-side-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 10px 16px;
+  scrollbar-width: thin;
+}
+
+.markr-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 10px;
+}
+
+.markr-row-wrap {
+  position: relative;
+}
+
+.markr-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  text-align: left;
+  color: var(--m-ink-2);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.markr-row:hover {
+  background: var(--m-hover);
+  color: var(--m-ink);
+}
+
+.markr-row.is-active {
+  background: var(--m-active);
+  color: var(--m-ink);
+  font-weight: 600;
+}
+
+.markr-row.is-editing {
+  padding: 4px 8px 4px 10px;
+}
+
+.markr-row-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  color: var(--m-ink-3);
+}
+
+.markr-row.is-active .markr-row-icon {
+  color: var(--m-brand);
+}
+
+.markr-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markr-row-count {
+  flex: none;
+  min-width: 18px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--m-ink-3);
+  transition: opacity 120ms ease;
+}
+
+.markr-note-row .markr-dot {
+  margin-right: 2px;
+}
+
+.markr-more-row {
+  color: var(--m-ink-3);
+  font-size: 13px;
+}
+
+/* Folder kebab: shown on hover/focus, always on touch screens. */
+.markr-row-actions {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+}
+
+.markr-kebab {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--m-ink-3);
+  opacity: 0;
+  transition: opacity 120ms ease, background 120ms ease;
+}
+
+.markr-kebab:hover,
+.markr-kebab[aria-expanded='true'] {
+  background: rgba(17, 24, 39, 0.07);
+  color: var(--m-ink);
+}
+
+.markr-row-wrap:hover .markr-kebab,
+.markr-row-wrap:focus-within .markr-kebab,
+.markr-row-wrap.is-menu-open .markr-kebab {
+  opacity: 1;
+}
+
+.markr-row-wrap:hover .markr-row-count,
+.markr-row-wrap:focus-within .markr-row-count,
+.markr-row-wrap.is-menu-open .markr-row-count {
+  opacity: 0;
+}
+
+.markr-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin: 0 0 14px;
+  padding: 0 8px 0 10px;
+  background: var(--m-canvas);
+  border: 1px solid var(--m-line);
+  border-radius: 9px;
+  color: var(--m-ink-3);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.markr-search:focus-within {
+  border-color: #c4cad6;
+  box-shadow: 0 0 0 3px rgba(70, 86, 117, 0.12);
+}
+
+.markr-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--m-ink);
+}
+
+.markr-search input::placeholder {
+  color: var(--m-ink-3);
+}
+
+.markr-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.markr-search-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--m-line) !important;
+  color: var(--m-ink-2);
+}
+
+.markr-side-section + .markr-side-section {
+  margin-top: 16px;
+}
+
+.markr-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 4px 10px;
+}
+
+.markr-side-head h2 {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--m-ink-3);
+}
+
+.markr-side-empty {
+  padding: 4px 10px;
+  color: var(--m-ink-3);
+  font-size: 13px;
+}
+
+.markr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.markr-folder-creator {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 2px 0 8px;
+  padding: 10px;
+  background: var(--m-canvas);
+  border: 1px solid var(--m-line);
+  border-radius: 10px;
+  box-shadow: var(--m-shadow-card);
+}
+
+.markr-folder-creator-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.markr-folder-creator-row input,
+.markr-rename {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--m-line);
+  border-radius: 6px;
+  outline: 0;
+  background: var(--m-canvas);
+  font: inherit;
+  color: var(--m-ink);
+}
+
+.markr-folder-creator-row input:focus,
+.markr-rename:focus {
+  border-color: var(--m-brand);
+  box-shadow: 0 0 0 3px rgba(70, 86, 117, 0.14);
+}
+
+.markr-creator-save:not(:disabled) {
+  background: var(--m-brand) !important;
+  color: #fff !important;
+}
+
+.markr-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.markr-swatch {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--swatch) !important;
+  color: #fff !important;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.markr-swatches-sm .markr-swatch {
+  width: 16px;
+  height: 16px;
+}
+
+.markr-swatch:hover {
+  transform: scale(1.12);
+}
+
+.markr-swatch[aria-checked='true'] {
+  box-shadow: 0 0 0 2px var(--m-canvas), 0 0 0 3.5px var(--swatch);
+}
+
+/* Bottom bar */
+.markr-side-bottom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--m-line);
+}
+
+.markr-profile-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.markr-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 8px 5px 5px;
+  border-radius: 999px;
+  text-align: left;
+  transition: background 120ms ease;
+}
+
+.markr-profile:hover,
+.markr-profile[aria-expanded='true'] {
+  background: var(--m-hover);
+}
+
+.markr-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--m-brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.markr-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.markr-avatar-lg {
+  width: 36px;
+  height: 36px;
+  font-size: 13px;
+}
+
+.markr-profile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.markr-profile-name,
+.markr-profile-status,
+.markr-profile-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markr-profile-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--m-ink);
+}
+
+.markr-profile-status,
+.markr-profile-email {
+  font-size: 11.5px;
+  color: var(--m-ink-3);
+}
+
+.markr-offgrid-btn.is-on {
+  background: var(--m-brand-soft);
+  color: var(--m-brand);
+}
+
+.markr-profile-pop {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: 248px;
+}
+
+.markr-profile-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 8px;
+}
+
+.markr-profile-pop-status {
+  margin: 0 6px 6px !important;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--m-side);
+  font-size: 12px;
+  color: var(--m-ink-2);
+}
+
+/* ------------------------------------------------------------------- Menus */
+
+.markr-menu {
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 188px;
+  padding: 5px;
+  background: var(--m-canvas);
+  border: 1px solid var(--m-line);
+  border-radius: 10px;
+  box-shadow: var(--m-shadow-pop);
+  animation: markr-pop 120ms ease-out;
+}
+
+.markr-menu > button,
+.markr-submenu > button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--m-ink);
+}
+
+.markr-menu > button svg,
+.markr-submenu > button svg {
+  flex: none;
+  color: var(--m-ink-3);
+}
+
+.markr-menu > button:hover,
+.markr-submenu > button:hover {
+  background: var(--m-side);
+}
+
+.markr-menu > button.is-danger,
+.markr-menu > button.is-danger svg {
+  color: var(--m-danger);
+}
+
+.markr-menu > button.is-danger:hover {
+  background: var(--m-danger-soft);
+}
+
+.markr-menu-chevron {
+  margin-left: auto;
+  transition: transform 120ms ease;
+}
+
+.markr-menu-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.markr-menu-check {
+  margin-left: auto;
+  color: var(--m-brand) !important;
+}
+
+.markr-submenu {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  margin: 2px 0 2px 12px;
+  padding-left: 6px;
+  overflow-y: auto;
+  border-left: 1px solid var(--m-line);
+}
+
+.markr-menu-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--m-line-2);
+}
+
+.markr-menu-label {
+  padding: 6px 9px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--m-ink-3);
+}
+
+.markr-menu-swatches {
+  padding: 2px 9px 6px;
+}
+
+.markr-folder-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+}
+
+@keyframes markr-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* -------------------------------------------------------------------- Main */
+
+.markr-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--m-canvas);
+}
+
+.markr-main-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 72px;
+  padding: 16px 32px 12px;
+}
+
+.markr-main-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.markr-main-title-text {
+  min-width: 0;
+}
+
+.markr-main-title h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--m-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.markr-heading-icon {
+  color: var(--m-ink-3);
+  flex: none;
+}
+
+.markr-main-title p {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--m-ink-3);
+}
+
+.markr-main-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.markr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.markr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease, transform 80ms ease;
+}
+
+.markr-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.markr-btn-primary {
+  background: var(--m-brand) !important;
+  color: #fff !important;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.12);
+}
+
+.markr-btn-primary:hover {
+  background: var(--m-brand-hover) !important;
+}
+
+.markr-btn-outline {
+  border: 1px solid var(--m-line) !important;
+  background: var(--m-canvas) !important;
+  color: var(--m-ink) !important;
+}
+
+.markr-btn-outline:hover {
+  border-color: #cfd4dc !important;
+  background: var(--m-side) !important;
+}
+
+.markr-btn-ghost:hover {
+  background: var(--m-side) !important;
+}
+
+.markr-btn-danger {
+  background: var(--m-danger) !important;
+  color: #fff !important;
+}
+
+.markr-btn-danger:hover {
+  background: #b91c1c !important;
+}
+
+.markr-main-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 32px 48px;
+  scrollbar-gutter: stable;
+}
+
+.markr-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 9px 8px 9px 14px;
+  border-radius: 10px;
+  background: var(--m-brand-soft);
+  color: var(--m-brand);
+  font-size: 13px;
+}
+
+.markr-quick {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 28px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.markr-quick::-webkit-scrollbar {
+  display: none;
+}
+
+.markr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  height: 34px;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--m-line) !important;
+  border-radius: 999px;
+  background: var(--m-canvas) !important;
+  color: var(--m-ink-2) !important;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.markr-pill svg {
+  color: var(--m-ink-3);
+}
+
+.markr-pill:hover:not(:disabled) {
+  background: var(--m-side) !important;
+  border-color: #d5d9e0 !important;
+  color: var(--m-ink) !important;
+}
+
+.markr-pill.is-accent {
+  background: var(--m-brand-soft) !important;
+  border-color: transparent !important;
+  color: var(--m-brand) !important;
+}
+
+.markr-pill.is-accent svg {
+  color: var(--m-brand);
+}
+
+.markr-section + .markr-section {
+  margin-top: 40px;
+}
+
+.markr-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.markr-section-head h2 {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--m-ink);
+}
+
+.markr-link {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--m-brand) !important;
+}
+
+.markr-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ------------------------------------------------------------- Note cards */
+
+.markr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 28px 22px;
+}
+
+.markr-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.markr-card.is-menu-open {
+  z-index: 5;
+}
+
+.markr-card-open {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+}
+
+.markr-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 960 / 1320;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--m-paper);
+  border: 1px solid #ebe8df;
+  box-shadow: var(--m-shadow-card);
+  transition: box-shadow 160ms ease, transform 160ms ease, border-color 160ms ease;
+}
+
+.markr-card-open:hover .markr-thumb,
+.markr-card-open:focus-visible .markr-thumb {
+  transform: translateY(-2px);
+  box-shadow: var(--m-shadow-card-hover);
+  border-color: #e2ded2;
+}
+
+.markr-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.markr-thumb-skeleton {
+  position: absolute;
+  inset: 16% 14% auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.markr-thumb-skeleton span {
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background: #ece8dc;
+}
+
+.markr-thumb-skeleton span:nth-child(1) {
+  width: 62%;
+  height: 7px;
+  background: #e4dfd1;
+}
+
+.markr-thumb-skeleton span:nth-child(2) {
+  width: 88%;
+}
+
+.markr-thumb-skeleton span:nth-child(3) {
+  width: 74%;
+}
+
+.markr-thumb-new {
+  display: grid;
+  place-items: center;
+  background: var(--m-canvas);
+  border: 1.5px dashed #d6dae1;
+  box-shadow: none;
+  color: var(--m-ink-3);
+}
+
+.markr-card-open:hover .markr-thumb-new {
+  border-color: var(--m-brand);
+  color: var(--m-brand);
+  background: #fafbfc;
+  box-shadow: none;
+}
+
+.markr-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 2px 0;
+  min-width: 0;
+}
+
+.markr-card-title {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--m-ink);
+}
+
+.markr-card-title.is-muted {
+  color: var(--m-ink-2);
+}
+
+.markr-card-meta .markr-rename {
+  flex: none;
+  width: 100%;
+  height: 26px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.markr-card-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--m-ink-3);
+  white-space: nowrap;
+}
+
+.markr-card-folder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--m-ink-2);
+}
+
+.markr-card-time {
+  font-size: 12px;
+  color: var(--m-ink-3);
+}
+
+.markr-card-actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.markr-card-kebab {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.92) !important;
+  color: var(--m-ink-2);
+  box-shadow: 0 1px 3px rgba(17, 24, 39, 0.12);
+}
+
+.markr-card-kebab:hover,
+.markr-card-kebab[aria-expanded='true'] {
+  background: #fff !important;
+  color: var(--m-ink);
+}
+
+.markr-card:hover .markr-card-kebab,
+.markr-card:focus-within .markr-card-kebab,
+.markr-card.is-menu-open .markr-card-kebab {
+  opacity: 1;
+}
+
+.markr-card-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 212px;
+}
+
+/* -------------------------------------------------------------- Empty state */
+
+.markr-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 56px 20px 64px;
+  text-align: center;
+  border: 1px dashed var(--m-line);
+  border-radius: 14px;
+}
+
+.markr-empty-art {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 64px;
+  height: 84px;
+  margin-bottom: 12px;
+  padding: 16px 10px;
+  border-radius: 6px;
+  background: var(--m-paper);
+  border: 1px solid #ebe8df;
+  box-shadow: var(--m-shadow-card);
+  transform: rotate(-3deg);
+}
+
+.markr-empty-art span {
+  height: 4px;
+  border-radius: 999px;
+  background: #ece8dc;
+}
+
+.markr-empty-art span:nth-child(1) {
+  width: 70%;
+}
+
+.markr-empty h3 {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.markr-empty p {
+  max-width: 320px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--m-ink-3);
+}
+
+/* -------------------------------------------------------------------- Labs */
+
+.markr-labs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+}
+
+.markr-lab {
+  position: relative;
+  min-width: 0;
+}
+
+.markr-lab-open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 11px 14px 11px 11px;
+  border: 1px solid var(--m-line) !important;
+  border-radius: 12px;
+  background: var(--m-canvas) !important;
+  text-align: left;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.markr-lab-open:hover {
+  border-color: #d5d9e0 !important;
+  box-shadow: 0 6px 16px -8px rgba(17, 24, 39, 0.18);
+  transform: translateY(-1px);
+}
+
+.markr-lab.is-vault .markr-lab-open {
+  padding-right: 36px;
+}
+
+.markr-lab-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
+.markr-lab-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.markr-lab-title,
+.markr-lab-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markr-lab-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--m-ink);
+}
+
+.markr-lab-sub {
+  font-size: 12px;
+  color: var(--m-ink-3);
+}
+
+.markr-lab-remove {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  color: var(--m-ink-3);
+  transform: translateY(-50%);
+  opacity: 0;
+  transition: opacity 120ms ease, background 120ms ease;
+}
+
+.markr-lab:hover .markr-lab-remove,
+.markr-lab:focus-within .markr-lab-remove {
+  opacity: 1;
+}
+
+.markr-lab-remove:hover {
+  background: var(--m-side) !important;
+  color: var(--m-ink);
+}
+
+/* ------------------------------------------------------------------ Dialog */
+
+.markr-dialog-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(17, 24, 39, 0.32);
+  animation: markr-fade 120ms ease-out;
+}
+
+.markr-dialog {
+  width: min(400px, 100%);
+  padding: 22px 22px 18px;
+  border-radius: 14px;
+  background: var(--m-canvas);
+  box-shadow: 0 24px 60px -12px rgba(17, 24, 39, 0.35);
+  animation: markr-pop 140ms ease-out;
+}
+
+.markr-dialog h2 {
+  font-size: 16px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.markr-dialog p {
+  margin-top: 8px;
+  font-size: 13.5px;
+  color: var(--m-ink-2);
+}
+
+.markr-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+@keyframes markr-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------- Responsive drawer */
+
+.markr-scrim {
+  display: none;
+}
+
+@media (max-width: 879px) {
+  .markr-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .markr-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 50;
+    width: min(300px, 86vw);
+    transform: translateX(-102%);
+    transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 220ms ease;
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .markr-shell.is-drawer-open .markr-sidebar {
+    transform: none;
+    box-shadow: 0 0 48px rgba(17, 24, 39, 0.24);
+  }
+
+  .markr-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    background: rgba(17, 24, 39, 0.28);
+    animation: markr-fade 160ms ease-out;
+  }
+
+  .markr-main-head {
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 20px 10px 12px;
+    min-height: 64px;
+  }
+
+  .markr-main-scroll {
+    padding: 0 20px 40px;
+  }
+
+  .markr-main-title h1 {
+    font-size: 21px;
+  }
+}
+
+@media (max-width: 560px) {
+  .markr-main-head {
+    gap: 8px;
+    padding-right: 14px;
+  }
+
+  .markr-main-scroll {
+    padding: 0 16px 32px;
+  }
+
+  .markr-main-title h1 {
+    font-size: 19px;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .markr-btn-outline .markr-btn-text {
+    display: none;
+  }
+
+  .markr-btn-outline {
+    width: 36px;
+    padding: 0;
+  }
+
+  .markr-badge {
+    padding: 0 8px;
+    font-size: 0;
+    gap: 0;
+  }
+
+  .markr-grid {
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: 22px 14px;
+  }
+
+  .markr-labs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .markr-quick {
+    margin-right: -16px;
+    padding-right: 16px;
+  }
+}
+
+/* Touch devices have no hover: keep kebabs and remove buttons reachable. */
+@media (hover: none) {
+  .markr-kebab,
+  .markr-lab-remove {
+    opacity: 1;
+  }
+
+  .markr-row-wrap > .markr-row {
+    padding-right: 34px;
+  }
+
+  .markr-row-wrap .markr-row-count,
+  .markr-row-wrap:hover .markr-row-count,
+  .markr-row-wrap:focus-within .markr-row-count {
+    opacity: 1;
+  }
+
+  .markr-card-open:hover .markr-thumb,
+  .markr-lab-open:hover {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markr-shell *,
+  .markr-shell *::before,
+  .markr-shell *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
