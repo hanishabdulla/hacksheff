@@ -1,3 +1,50 @@
+# Guided lessons revision 2 — completed 29 November 2026
+
+## Context and state
+Repository: `/Users/joe/Desktop/shefhack/hacksheff`, branch **feat/markr-guided-lessons**. Parent/latest pre-fix commit **ed1dc82** includes main8b2f7fb and guidedceba068. This checkpoint is committed on the existing feature branch; use `git log -1` for its resulting commit ID. No main merge or remote push in this pass. Latest brief: `/Users/joe/.codex/attachments/338fd53e-2251-4c3b-8ca2-9d53f3c25f87/Pasted text.txt`.
+
+Objective: convincing prepared visual tutors for pendulum, Dijkstra, gears, piston and engine, with20–35 meaningful marks/6–10 notes, exact geometry, sentence narration, real local UI/experiments, safe viewing/pause/editing, and normal1× verification. Completed below; no required implementation remains. Preserve Home/Auth0/per-note persistence, PTT/English policy, normal Gemini, live diagram sync, Workshop/Pearce/Copilot, gestures, offline/PWA and Tiger Data. No dependencies changed.
+
+## Root causes and implementation
+- Prepared annotation and model placement depended on dynamic `teachingSpace`; annotation errors terminated the whole player. `LayerDrawing.drawAuthored(mark,geometry,{actionId,playback,onPoint,signal})` now validates fixed page-space note boxes/paths, progressively writes readable ink, tracks the nib and returns recoverable errors. Stable action IDs prevent duplicates. The prepared route and model destination no longer call whitespace discovery. Normal AI drawing retains its existing grounding/placement path.
+- `storyboards.ts`, `definitions.ts`, `targets.ts` and `sample.ts` supply142 varied authored actions/43 notes, six-part identification, derivations, graph relaxation/traversal and component/force relationships. Eight spacious writing slots plus two compact slots and a reserved transparent model-card destination per page. All5 source layouts checked without wraps or reserved-space clashes.
+- `pages.ts` uses revision2. Fresh legacy default documents get five v2 pages. Existing user/v1 pages are never rewritten; explicit updated-copy/restoration creates new page IDs. Home-created blank notes still remain blank. V1 page and actual native student stroke verified byte-for-byte after UI restoration.
+- `LessonPlayback` supplies one pause-aware clock to narration, pen, cursor and control tweens. `GuidedLessonPlayer` has explicit Pause/Resume/Cancel/Restart; ordinary wheel viewing continues, Follow tutor restores following, conflicting source edits/hidden layers pause, invalid source resume stays blocked. Page changes pause safely. Caption-aware notebook following keeps active handwriting above subtitles.
+- Narration uses sentence beats; each ink batch begins with its concept and completes before the next beat. Reused all28 genuine packaged Gemini Live/Aoede WAVs (33,312,766bytes,693.9903s), unchanged narration hashes and WAV bytes. Added109 notebook sentence cues plus5 result cues;86 boundaries aligned locally to PCM pauses. No new cloud generation. Watchdog/local English speech/explicit Next teaching beat prevent silent audio stalls. Initial status honestly says Loading saved narration.
+- The cursor visibly uses existing Explore, real lasso capture, Simulate/3D, attachment and actual viewer/control handlers. Models prewarm during narration. Failed visual actions recover through validated existing local launch/open handlers, preserving the completed ink. Result narration waits for actual runtime state.
+- Normal playback found a second real termination: CAD explosion settles near.749 while readiness required exactly.75. Readiness now accepts.01 settling tolerance. Final native route reaches.750 and speaks the result. Prepared gear annotation title is now ratio-independent, avoiding a stale “twice the teeth” claim after60 teeth.
+
+## Final normal-speed verification
+Actual Chrome, separate browsers, native1× WAV playback and normal animations, full routes observed to **Your turn**. Desktop1280×960; engine portrait820×1180. Every expected native clip—including result—ended, substantial progressive ink/nib motion observed, source records unchanged. All5 actual workspaces ready; **0 Gemini generation requests,0 microphone acquisitions,0 page errors**. Bootstrap session capability is a fixture; no provider responses/audio or physics were mocked in these5 runs.
+
+| Route | Marks / notes | Full route / native narration | Actual experiment |
+|---|---:|---:|---|
+| pendulum | 29 / 8 | 190.7s / 176.8s | RK4 model, length 1→4 m |
+| dijkstra | 29 / 8 | 178.3s / 157.8s | B–D 5→20, recomputed A→C→E, total12 |
+| gears | 27 / 9 | 144.5s / 121.6s | 120 RPM driver, driven40→60 teeth, output−40 RPM |
+| piston | 28 / 9 | 140.8s / 119.8s | Six-part CAD, explosion75%, Wrist pin inspection |
+| engine | 29 / 9 | 147.4s / 118.0s | Actual23-part CAD, section depth42% |
+
+Evidence: `app/artifacts/guided-lessons/realistic-validated/result.json`; each route directory contains `notebook.png`, `notebook-final.png`, `experiment.png`. All15 screenshots saved; all five completed notebook/workspace pairs visually inspected. Log `app/artifacts/guided/realistic-validated.log`. The gear-title copy correction additionally passed the actual gear route/−40RPM/visible title assertion in `app/artifacts/guided-v2/gear-label/` (accelerated regression, distinct from normal5 runs).
+
+## Focused regression/build evidence
+- `npm test`: **262/262 pass**, `app/artifacts/guided-v2/unit-verified.log`. Includes authored geometry/slots/IDs/beats, shared clock pause/cancel, existing science, notebook, AI, Pearce/Copilot, telemetry and server tests.
+- Production `npm run build`: passes. Final copy-only rebuild log `app/artifacts/guided-v2/build-final-copy.log`; existing large-bundle advisory remains.
+- `npx tsx scripts/check-lesson-audio.mjs`:28 actual PCM WAVs/114 sentence cues/text hashes/durations/English/non-silence pass; no regeneration. Utility `align-lesson-beats.mjs` authors local pause alignment only.
+- `scripts/guided-lessons-regression.mjs`: UI v1/student ink preservation, viewing,550ms pause freeze/resume, native student edit pause/blocked invalid resume/Cancel preservation; forced404 audio/no device voice exposes explicit caption advance (1.48s),0 provider/page errors. Evidence `app/artifacts/guided-lessons-v2/regression/result.json`.
+- Renderer direct proof: normal progressive blue note, nib trajectory, pause freeze, stable dedup/replacement, invalid geometry recovery, next underline, abort cleanup; `app/artifacts/guided/authored-ink-proof.json`.
+- Deliberate one-note failure plus suppressed Simulate UI click still completed real pendulumL4/result via local recovery. Evidence `app/artifacts/guided-v2/recovery/result.json`. Reproduce development fault probe with `INJECT_FAILURES=1 LESSON_IDS=pendulum node scripts/guided-lessons-smoke.mjs`; this is an accelerated regression only.
+- `scripts/push-to-talk-smoke.mjs`: real Chrome fake microphone/AudioWorklet/pointer capture/keyboard; provider token/transcription/WebSocket mocked. Idle/release/cancel/keyboard/English/activation routing pass, no overlapping generated lesson answer. `app/artifacts/guided/ptt/result.json`. No claim of new live provider recognition.
+- Production PWA offline reload: all28 clips/16 lazy chunks cached, actual engine29marks/section.42/5 native clips/result/Your turn, portrait/landscape captures and physical wheel page navigation pass;0 API/external requests/page errors. `app/artifacts/guided-v2/offline-passed/result.json`. Offline probe accelerated; normal playback established separately above.
+- Earlier normal-run failures remain as diagnostic evidence: first verifier restart; false initial loading-label classification; actual piston strict-equality failure. Final `realistic-validated` is authoritative. Offline/PTT checkers updated for sentence audio resume and revised visible labels.
+
+## Demo and boundaries
+Open Home → My science notebook. Existing v1 pages: **Open updated prepared copy**, or Notebook tools → **Add or restore five demonstration pages**. Choose a new v2 page, press Guided Lesson or hold the contextual mic and say “Explain this page to me.” The prepared path needs no cloud generation. Watch the coloured notes, real Explore/model route and experiment; use Pause/Resume/Cancel/Restart, then Dismiss to continue studying. Each route takes roughly2.3–3.2min including audio/ink.
+
+Sentence cue timing is authored and aligned to local PCM pauses, not provider word timestamps. CAD is inspection, not engine physics; gear runtime is ideal kinematics, not contact/torque dynamics. Existing engine verification caveats remain. Actual Chrome rendering tested, including portrait/touch offline context; no physical iPad/Safari/webcam or new live-cloud tutoring claim. Normal live tutoring still requires its existing network/provider configuration. User server5173 was preserved; only owned test servers5188/4188 may be stopped when work completes.
+
+---
+
 # Main merged into guided-lessons branch — 29 November 2026
 
 Branch **feat/markr-guided-lessons** now includes fetched origin/main **8b2f7fb** (Auth0 + Home library + Cloud/LAN/Off-Grid P2P collaboration) alongside guided implementation **ceba068**. This checkpoint is included in the normal merge commit. No force push, main modification or remote push.

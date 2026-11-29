@@ -85,8 +85,23 @@ try {
   const blank = page.getByRole('button', { name: 'Start with a blank page', exact: true })
   if (await blank.isVisible()) await blank.click()
   await findEditor()
+  if (process.env.INJECT_FAILURES === '1') await page.evaluate(async () => {
+    // Development-only fault probe: verify safe continuation and validated launch recovery.
+    const { LayerDrawing } = await import('/src/notebook/layers/annotations.ts')
+    const draw = LayerDrawing.prototype.drawAuthored
+    let failed = false
+    LayerDrawing.prototype.drawAuthored = async function(mark, ...args) {
+      if (mark.kind === 'note' && !failed) { failed = true; window.guidedInjectedNoteFailure = true; return { response: { ok: false, added: 0, errors: ['Intentional recovery probe'] } } }
+      return draw.call(this, mark, ...args)
+    }
+    const click = HTMLElement.prototype.click
+    HTMLElement.prototype.click = function() {
+      if (this.matches('[data-lesson-action="simulate"]')) { window.guidedInjectedLaunchFailure = true; return }
+      return click.call(this)
+    }
+  })
   console.log('Notebook editor ready')
-  const initial = await page.evaluate(() => ({ pages: window.guidedSmokeEditor.getPages().map(p => ({ name: p.name, id: p.meta.guidedLesson?.id })), first: window.guidedSmokeEditor.getPage(window.guidedSmokeEditor.getCurrentPageId())?.meta.guidedLesson?.id, wrappedRows: window.guidedSmokeEditor.getPages().flatMap(page => [...window.guidedSmokeEditor.getPageShapeIds(page.id)].map(id => window.guidedSmokeEditor.getShape(id)).filter(shape => shape.type === 'text' && window.guidedSmokeEditor.getShapePageBounds(shape).h > window.guidedSmokeEditor.getCurrentTheme().fontSize * ({s:1.125,m:1.5,l:2.25,xl:2.75}[shape.props.size]) * window.guidedSmokeEditor.getCurrentTheme().lineHeight * shape.props.scale * 1.2)).map(shape => ({id:shape.id,text:shape.props.richText,width:shape.props.w,height:window.guidedSmokeEditor.getShapePageBounds(shape).h,scale:shape.props.scale})) }))
+  const initial = await page.evaluate(() => ({ pages: window.guidedSmokeEditor.getPages().map(p => ({ name: p.name, id: p.meta.guidedLesson?.id })), first: window.guidedSmokeEditor.getPage(window.guidedSmokeEditor.getCurrentPageId())?.meta.guidedLesson?.id, wrappedRows: window.guidedSmokeEditor.getPages().flatMap(page => [...window.guidedSmokeEditor.getPageShapeIds(page.id)].map(id => window.guidedSmokeEditor.getShape(id)).filter(shape => shape.type === 'text' && window.guidedSmokeEditor.getShapePageBounds(shape).h > window.guidedSmokeEditor.getCurrentTheme().fontSize * ({s:1.125,m:1.5,l:2.25,xl:2.75}[shape.props.size]) * window.guidedSmokeEditor.getCurrentTheme().lineHeight * shape.props.scale * 1.2 * Math.max(1, shape.props.richText.content.length))).map(shape => ({id:shape.id,text:shape.props.richText,width:shape.props.w,height:window.guidedSmokeEditor.getShapePageBounds(shape).h,scale:shape.props.scale})) }))
   assert.deepEqual(initial.pages.map(p => p.id), ['pendulum', 'dijkstra', 'gears', 'piston', 'engine'])
   assert.equal(initial.first, 'pendulum')
   assert.deepEqual(initial.wrappedRows, [], 'Prepared source text must keep its authored rows readable')
@@ -156,6 +171,7 @@ try {
       assert.equal(actual.runtime?.parameters.find(p => p.id === 'input-rpm')?.value, 120)
       assert.equal(actual.runtime?.parameters.find(p => p.id === 'driven-teeth')?.value, 60)
       assert.equal(actual.runtime?.measurements['output-speed'], -40)
+      assert.equal(await page.getByText('Output speed follows tooth ratio', {exact:true}).count(), 1)
     } else if (id === 'dijkstra') {
       assert.equal(Number(actual.graphWeight), 20)
       assert.match(actual.graphResult, /total cost 12/)
@@ -172,6 +188,7 @@ try {
     await page.locator('button[aria-label="Close 3D panel"],button[aria-label="Close viewer"],button[aria-label="Close graph workshop"]').first().click()
     await page.locator('[data-lesson-workspace]').waitFor({ state: 'detached', timeout: 10000 })
   }
+  if (process.env.INJECT_FAILURES === '1') assert(await page.evaluate(() => window.guidedInjectedNoteFailure && window.guidedInjectedLaunchFailure), 'Both deliberate faults must be exercised')
   assert.equal(await page.evaluate(() => window.guidedSmokeMicRequests), 0, 'Prepared lessons must never open a microphone')
   assert.deepEqual(generationRequests, [], 'Prepared route attempted cloud generation')
   assert.deepEqual(errors, [], 'Uncaught browser errors')

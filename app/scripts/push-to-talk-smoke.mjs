@@ -85,7 +85,7 @@ try{
  const priorTurns=generatingTurns.length
  await hold();await page.waitForTimeout(400);await release()
  await page.locator('.guided-lesson-controls[data-lesson-state="playing"]').waitFor({state:'visible'})
- await page.waitForFunction(()=>document.querySelector('.guided-narration-mode')?.textContent?.includes('Gemini audio'),null,{timeout:20000})
+ await page.waitForFunction(()=>document.querySelector('.guided-narration-mode')?.textContent?.includes('Saved Gemini narration'),null,{timeout:20000})
  assert.equal(generatingTurns.length,priorTurns,'Consumed activation must never generate an overlapping Live answer')
  assert(connections.every(c=>c.audioPackets===0),'Notebook speech must be intercepted before Live receives audio')
  result.checks.activationIntercepted=true;result.checks.preparedNarrationStarted=true

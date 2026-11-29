@@ -1,10 +1,9 @@
-import { Box, type Editor, type TLPageId, type TLShapeId } from 'tldraw'
+import { LESSON_MODEL_POSITIONS } from './targets'
+import { type Editor, type TLPageId, type TLShapeId } from 'tldraw'
 import { createPendulumReference, createGearScene } from '../simulation/examples'
 import { applyParameter } from '../simulation/parameters'
 import { validateScientificScene } from '../simulation/validation'
 import { addAttachment } from '../notebook/attachments'
-import { teachingSpace } from '../notebook/layers/teachingSpace'
-import { capturePageContext } from '../notebook/layers/context'
 import type { AttachmentShape } from '../notebook/AttachmentShape'
 import type { DiagramSelection } from '../worlds/contracts'
 import { isNetworkBlocked } from '../notebook/offGrid'
@@ -24,6 +23,7 @@ export function prepareLessonModel(id: LessonId) {
      scene.objects=scene.objects.map(o=>o.kind==='bob'?{...o,position:[anchor.position[0]+Math.sin(25*Math.PI/180),anchor.position[1]-Math.cos(25*Math.PI/180),0]}:o)
      scene.objects=scene.objects.map(o=>o.kind==='bob'?{...o,color:'#e35b53'}:o)
     } else {
+     scene.annotations=scene.annotations.map(annotation=>annotation.id==='output'?{...annotation,title:'Output speed follows tooth ratio'}:annotation)
      scene.parameters.push({id:'driven-teeth',label:'Driven teeth',targetId:'driven',property:'teeth',control:'slider',unit:'teeth',value:40,min:6,max:120,step:1})
     }
     scene=validateScientificScene(scene)
@@ -64,9 +64,9 @@ export async function launchPreparedModel(editor:Editor,id:LessonId,selection:Di
  if(!isCurrent()||editor.getCurrentPageId()!==pageId)throw new DOMException('Canceled','AbortError')
  const existing=editor.getCurrentPageShapes().find(s=>s.type==='attachment'&&s.meta.preparedLesson===id)
  if(existing)return existing.id
- const{snapshot}=await capturePageContext(editor,pageId)
- const area=await teachingSpace(editor,snapshot,new Box(selection.bounds.x,selection.bounds.y,selection.bounds.w,selection.bounds.h),{w:180,h:120})
- if(!area)throw new Error('Move some notes to make room for the prepared model attachment, then restart the lesson.')
+ const area=LESSON_MODEL_POSITIONS[id]
+ if(![area.x,area.y,area.w,area.h].every(Number.isFinite)||area.w<=0||area.h<=0||area.x<0||area.y<0||area.x+area.w>960||area.y+area.h>1320)throw new Error('Invalid authored model destination.')
+ if(!resolveLessonPage(editor,pageId)?.valid)throw new Error('The prepared source changed. Open the revised lesson page before launching.')
  const shapeId=await addAttachment(editor,null,null,model.preview,isCurrent,true,area)
  if(!shapeId)throw new Error('The prepared model could not be placed.')
  const scene=model.scene?{...model.scene,id:`lesson-${id}-${pageId}`}:undefined

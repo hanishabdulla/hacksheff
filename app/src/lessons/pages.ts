@@ -1,10 +1,10 @@
 import { LESSON_TARGETS, type LessonRect } from './targets'
 export { LESSON_TARGETS, type LessonRect } from './targets'
 import { Box, PageRecordType, type Editor, type TLPageId, type TLShape, type TLShapeId } from 'tldraw'
-import { addCadPistonDemoPage, addDijkstraNotePage, addTwoCylinderEnginePage, createSampleNotebook } from '../notebook/sample'
+import { createGuidedLessonPage } from '../notebook/sample'
 
 export type LessonId = 'pendulum' | 'dijkstra' | 'gears' | 'piston' | 'engine'
-export const LESSON_REVISION = 1
+export const LESSON_REVISION = 2
 export const LESSON_PAGE_NAMES: Record<LessonId, string> = {
   pendulum: 'Pendulum notes', dijkstra: "Dijkstra's algorithm", gears: 'Gear train',
   piston: 'Piston & crankshaft assembly', engine: 'Two-cylinder engine',
@@ -60,17 +60,14 @@ function addDemoPages(editor: Editor, options: { only?: LessonId; force?: boolea
     const guard = !reuseInitialBlank && editor.getPages().length === 1 && editor.getCurrentPageShapes().length === 0 ? PageRecordType.createId() : null
     if (guard) editor.createPage({ id: guard, name: 'Preparing demonstration pages' })
     for (const id of options.only ? [options.only] : ORDER) {
-      const existing = editor.getPages().find(page => (page.meta.guidedLesson as { id?: unknown } | undefined)?.id === id)
+      const existing = editor.getPages().find(page => {const meta=page.meta.guidedLesson as {id?:unknown;revision?:unknown}|undefined;return meta?.id===id&&meta.revision===LESSON_REVISION})
       if (existing && !options.force) { result.push(existing.id); continue }
-      let pageId: TLPageId
-      if (id === 'pendulum' || id === 'gears') pageId = createSampleNotebook(editor, { only: id })
-      else if (id === 'dijkstra') pageId = addDijkstraNotePage(editor)
-      else if (id === 'piston') pageId = addCadPistonDemoPage(editor)
-      else pageId = addTwoCylinderEnginePage(editor)
+      const pageId = createGuidedLessonPage(editor, id)
       identify(editor, pageId, id)
       result.push(pageId)
     }
     if (guard) editor.deletePage(guard)
+    if(reuseInitialBlank&&editor.getPage(current)&&editor.getPageShapeIds(current).size===0&&!result.includes(current))editor.deletePage(current)
   })
   if (editor.getPage(current)) editor.setCurrentPage(current)
   return result

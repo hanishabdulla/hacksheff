@@ -1375,7 +1375,7 @@ function NotebookWorkspace({
           setAskOpen((v) => !v)
         }}
       />
-      {editor && <GuidedLessonPlayer editor={editor} onSelection={select} />}
+      {editor && <GuidedLessonPlayer editor={editor} onSelection={select} onExplore={() => chooseTool('explore')} />}
       {askOpen && editor && !expanded && <AskChalk editor={editor} tutorStyle={tutorStyle} onClose={() => setAskOpen(false)} beforeStart={() => { worldsRef.current.recordCancel(); exploreVoiceRef.current.stop(); voice.current?.dismiss() }} />}
       <div className="notebook-body">
         {sidebar && editor && (
