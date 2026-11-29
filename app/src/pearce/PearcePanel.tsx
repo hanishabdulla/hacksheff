@@ -26,6 +26,7 @@ import { PearceStageViewer } from './viewer'
 import { cadAssetId, readCadState, type CadAssemblyState } from './persistence'
 import { HandTracker } from './handTracker'
 import { GestureEngine, actionLabel } from './gestureEngine'
+import { RadialMenu, type RadialMenuHandle } from './RadialMenu'
 import { PearceHudRenderer } from './hud'
 import { MicroSfx } from './sfx'
 import { PearcePerfMonitor } from './perfMonitor'
@@ -140,6 +141,7 @@ function buildSyntheticSnapshot(mode: Exclude<SyntheticGestureMode, 'none'>, now
           pinchRatio: 0.25,
           pose: 'pinch',
           pinching: true,
+          palmFacing: false,
           alpha: 1,
           present: true,
           side: 'right',
@@ -164,6 +166,7 @@ function buildSyntheticSnapshot(mode: Exclude<SyntheticGestureMode, 'none'>, now
           pinchRatio: 0.25,
           pose: 'pinch',
           pinching: true,
+          palmFacing: false,
           alpha: 1,
           present: true,
           side: 'left',
@@ -177,6 +180,7 @@ function buildSyntheticSnapshot(mode: Exclude<SyntheticGestureMode, 'none'>, now
           pinchRatio: 0.25,
           pose: 'pinch',
           pinching: true,
+          palmFacing: false,
           alpha: 1,
           present: true,
           side: 'right',
@@ -197,9 +201,10 @@ function buildSyntheticSnapshot(mode: Exclude<SyntheticGestureMode, 'none'>, now
           y: 0.5,
           vx: 0,
           vy: 0,
-          pinchRatio: 0.9,
-          pose: 'fist',
-          pinching: false,
+          pinchRatio: 0.25,
+          pose: 'pinch',
+          pinching: true,
+          palmFacing: false,
           alpha: 1,
           present: true,
           side: 'left',
@@ -210,9 +215,10 @@ function buildSyntheticSnapshot(mode: Exclude<SyntheticGestureMode, 'none'>, now
           y: 0.5,
           vx: 0,
           vy: 0,
-          pinchRatio: 0.9,
-          pose: 'fist',
-          pinching: false,
+          pinchRatio: 0.25,
+          pose: 'pinch',
+          pinching: true,
+          palmFacing: false,
           alpha: 1,
           present: true,
           side: 'right',
@@ -232,9 +238,10 @@ function buildSyntheticSnapshot(mode: Exclude<SyntheticGestureMode, 'none'>, now
         y,
         vx: 0,
         vy: 0.32 * 2.0 * Math.cos(t * 2.0),
-        pinchRatio: 0.85,
-        pose: 'point',
-        pinching: false,
+        pinchRatio: 0.25,
+        pose: 'pinch',
+        pinching: true,
+        palmFacing: false,
         alpha: 1,
         present: true,
         side: 'right',
@@ -265,6 +272,7 @@ export function PearcePanel({
   const gesturesRef = useRef<GestureEngine | null>(null)
   gesturesRef.current ??= new GestureEngine()
   const hudRef = useRef<PearceHudRenderer | null>(null)
+  const radialMenuRef = useRef<RadialMenuHandle | null>(null)
   const sfxRef = useRef<MicroSfx | null>(null)
   sfxRef.current ??= new MicroSfx()
   const perfMonitorRef = useRef<PearcePerfMonitor | null>(null)
@@ -276,6 +284,7 @@ export function PearcePanel({
   const initialStateRef = useRef(readCadState(initialCadState))
 
   const [perfHudOpen, setPerfHudOpen] = useState(false)
+  const [shareViewWithAi, setShareViewWithAi] = useState(false)
   const [renderMode, setRenderMode] = useState<RenderMode>('paper')
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('VIEW')
   const [trackingState, setTrackingState] = useState<'off' | 'loading' | 'live' | 'error'>('off')
@@ -346,6 +355,7 @@ export function PearcePanel({
     apiKey,
     tutorStyle,
     workspaceKind: 'pearce',
+    shareView: shareViewWithAi,
     tools: PEARCE_LIVE_TOOLS,
     getContextSummary: () => {
       const v = viewerRef.current
@@ -367,7 +377,7 @@ export function PearcePanel({
         .filter(Boolean)
         .join('\n')
     },
-    captureFrameJpeg: () => viewerRef.current?.captureLiveFrameJpeg() ?? null,
+    captureFrameJpegAsync: () => viewerRef.current?.captureLiveFrameJpegAsync() ?? Promise.resolve(null),
     onToolCall: (name, args): Live3DToolResult => {
       const v = viewerRef.current
       if (!v) return { response: { ok: false, error: '3D viewer is not ready.' } }
@@ -667,6 +677,31 @@ export function PearcePanel({
       if (e.key === 'p' || e.key === 'P') {
         e.preventDefault()
         setPerfHudOpen((v) => !v)
+      } else if (e.key === '1') {
+        e.preventDefault()
+        handleInteractionModeRef.current('VIEW')
+      } else if (e.key === '2') {
+        e.preventDefault()
+        handleInteractionModeRef.current('SECTION')
+      } else if (e.key === '3') {
+        e.preventDefault()
+        handleInteractionModeRef.current('INSPECT')
+      } else if (e.key === '4') {
+        e.preventDefault()
+        handleInteractionModeRef.current('EXPLODE')
+      } else if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault()
+        viewerRef.current?.toggleExplode()
+        sfxRef.current?.engage()
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault()
+        setSelectedPartId(null)
+        viewerRef.current?.endReassemblyChallenge(true)
+        setReassemblyState(null)
+        viewerRef.current?.resetView(false)
+        handleInteractionModeRef.current('VIEW')
+        refreshParts()
+        sfxRef.current?.reset()
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -722,6 +757,9 @@ export function PearcePanel({
     tracker.setOnFrameProcessed((nowMs, latencyMs, _hands, delegate) => {
       perfMonitorRef.current?.recordTracking(nowMs, latencyMs, delegate)
     })
+    viewer.setOnQualityTierChange((tier) => {
+      perfMonitorRef.current?.setQualityTier(tier)
+    })
     viewer.setOnContextLost((lost) => setContextLost(lost))
     viewer.setOnPartSelected((partId) => {
       setSelectedPartId(partId)
@@ -775,6 +813,17 @@ export function PearcePanel({
 
       if (g.clutchStarted) sfxRef.current?.engage()
       if (g.clutchReleased) sfxRef.current?.release()
+      if (g.radialSelected) {
+        if (g.radialSelected === 'RESET') {
+          setSelectedPartId(null)
+          viewer.resetView(false)
+          handleInteractionModeRef.current('VIEW')
+          setParts(viewer.getPartSummaries())
+          sfxRef.current?.reset()
+        } else {
+          handleInteractionModeRef.current(g.radialSelected)
+        }
+      }
       if (g.cycleModeTriggered) {
         const next = viewer.cycleInteractionMode()
         setInteractionMode(next)
@@ -787,6 +836,7 @@ export function PearcePanel({
         sfxRef.current?.reset()
       }
 
+      radialMenuRef.current?.update(g, viewer.isDarkTheme)
       viewer.applyGestureFrame(g, now, dt)
       viewer.render(now, dt, snap.activeCount)
 
@@ -1579,6 +1629,17 @@ export function PearcePanel({
 
           <button
             type="button"
+            className={`pearce-btn ${shareViewWithAi ? 'active' : ''}`}
+            aria-pressed={shareViewWithAi}
+            onClick={() => setShareViewWithAi((v) => !v)}
+            title="CAD geometry and rendered views never leave the device unless enabled"
+          >
+            {shareViewWithAi ? <Eye size={13} /> : <EyeOff size={13} />}
+            <span>Share view with AI</span>
+          </button>
+
+          <button
+            type="button"
             className={`pearce-btn ${trackingState === 'live' ? 'active' : ''}`}
             onClick={() => void toggleTracking()}
             title="On-device webcam hand tracking (no camera feed shown)"
@@ -2181,6 +2242,8 @@ export function PearcePanel({
           )}
         </div>
 
+        <RadialMenu ref={radialMenuRef} />
+
         {perfHudOpen && perfMonitorRef.current && (
           <PerfHud monitor={perfMonitorRef.current} darkSurface={isDark} />
         )}
@@ -2210,6 +2273,13 @@ export function PearcePanel({
               onClick={() => handleInteractionMode('INSPECT')}
             >
               <Crosshair size={12} /> Inspect
+            </button>
+            <button
+              type="button"
+              className={interactionMode === 'EXPLODE' ? 'active' : ''}
+              onClick={() => handleInteractionMode('EXPLODE')}
+            >
+              <Maximize2 size={12} /> Explode
             </button>
           </div>
 
@@ -2294,8 +2364,12 @@ export function PearcePanel({
         <div className="pearce-foot-right">
           <div className="pearce-gesture-legend">
             <span className={activeAction === 'rotate' ? 'active' : ''}>● Pinch: Orbit</span>
-            <span className={activeAction === 'scale' ? 'active' : ''}>●● 2-Pinch: Scale</span>
-            <span className={activeAction === 'explode' ? 'active' : ''}>■■ 2-Fists: Explode</span>
+            <span className={activeAction === 'scale' || activeAction === 'explode' ? 'active' : ''}>
+              ●● 2-Pinch: Scale / Explode
+            </span>
+            <span className={activeAction === 'dwell' || activeAction === 'radial_menu' ? 'active' : ''}>
+              ✋ Palm 0.6s: Menu
+            </span>
             <span
               className={
                 activeAction === 'section' ||
@@ -2305,7 +2379,7 @@ export function PearcePanel({
                   : ''
               }
             >
-              + Point: Slice / Pull
+              ● Pinch: Slice / Pull
             </span>
           </div>
           <button

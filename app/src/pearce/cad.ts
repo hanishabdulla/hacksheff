@@ -28,6 +28,24 @@ interface OcctResult {
 
 const MAX_CAD_BYTES = 30 * 1024 * 1024
 const CAD_TIMEOUT_MS = 30_000
+const MAX_OCCT_CACHE_ENTRIES = 12
+
+const occtCache = new Map<string, OcctResult>()
+
+function hashCadBuffer(format: CadFormat, buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer)
+  let hash = 0x811c9dc5
+  const step = bytes.length > 2 * 1024 * 1024 ? Math.max(1, Math.floor(bytes.length / 262_144)) : 1
+  for (let i = 0; i < bytes.length; i += step) {
+    hash ^= bytes[i]
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return `${format}:${bytes.length}:${(hash >>> 0).toString(16)}`
+}
+
+export function clearCadTessellationCache(): void {
+  occtCache.clear()
+}
 
 let worker: Worker | null = null
 let nextReqId = 1
@@ -129,7 +147,22 @@ export async function parseCadBuffer(
   buffer: ArrayBuffer,
   name: string
 ): Promise<CadImportOutput> {
-  const res = await runOcct(format, buffer)
+  const cacheKey = hashCadBuffer(format, buffer)
+  let res = occtCache.get(cacheKey)
+  if (res) {
+    // Refresh LRU order on cache hit
+    occtCache.delete(cacheKey)
+    occtCache.set(cacheKey, res)
+  } else {
+    res = await runOcct(format, buffer)
+    if (res.success && res.meshes && res.meshes.length > 0) {
+      if (occtCache.size >= MAX_OCCT_CACHE_ENTRIES) {
+        const oldestKey = occtCache.keys().next().value
+        if (oldestKey !== undefined) occtCache.delete(oldestKey)
+      }
+      occtCache.set(cacheKey, res)
+    }
+  }
   if (!res.success || !res.meshes || res.meshes.length === 0) {
     throw new Error(`OpenCASCADE could not tessellate ${name}`)
   }

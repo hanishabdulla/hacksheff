@@ -24,7 +24,32 @@
 
 ---
 
-## Step 0 — Shared Copilot Contracts (In Progress)
+## Step 0 — Shared Copilot Contracts (Completed)
 - Added `app/src/copilot/types.ts`, `app/src/copilot/events.ts`, `app/src/copilot/provider.ts`.
 - Wired `src/copilot/*.test.ts` into `app/package.json`.
-- Next: Launch Wave 1 parallel lanes (Lane M: Manifest + Ref Sheet, Lane C: Deterministic Commands, Lane U: Judge UI + PWA + Soak Plan) while executing core Priorities 1, 2, 8 & Phase 1 on `feature/pearce-copilot`.
+
+---
+
+## Coordinator Core — Priorities 1, 2, 8 & Phase 1 Engine (Completed)
+- **Strict Gesture Gate & Radial Menu (`app/src/pearce/types.ts`, `pose.ts`, `handTracker.ts`, `gestureEngine.ts`, `RadialMenu.tsx`, `gestureEngine.test.ts`)**:
+  - Nothing mutates the CAD model unless a pinch is active (`pinch`-gated orbit, scale/pan, section drag, explode pull, and inspect pull); removed two-fist explode, open-palm mode cycling, and auto-reset.
+  - Added `palmFacing` heuristic + 0.6s palm-facing dwell -> 5-sector `RadialMenu` (`VIEW`, `SECTION`, `INSPECT`, `EXPLODE`, `RESET`), where pinch selects and anything else cancels cleanly.
+  - Tracking loss freezes state immediately; re-anchors on every new grab; attract auto-rotate runs only before first interaction or after 30s idle with no hands (stops instantly when a hand appears).
+  - ~30 Hz tracking throttle (`MIN_DETECT_INTERVAL_MS = 32`, `480×360` on iPad / `640×480` on Mac), zero-alloc pose interpolation, `29/29` unit tests in `pearce` test suite.
+- **Privacy Fix A & Barge-In Core (`app/src/ai/live3dSession.ts`, `useLive3DVoice.ts`, `PearcePanel.tsx`, `viewer.ts`)**:
+  - Disabled camera/viewport frame streaming in Pearce CAD mode by default (`shareView = false`), adding `"Share view with AI"` toggle (default OFF); when enabled, captures low-res async JPEG (`320×180`, `toBlob`) off the hot path without extra `renderer.render()`.
+  - Added `bargeIn()` / `onBargeIn` interrupt path and `systemPromptOverride`.
+- **Phase 1 Renderer & CAD Improvements (`viewer.ts`, `materials.ts`, `section.ts`, `explode.ts`, `cad.ts`, `load.ts`)**:
+  - Switched `ChalkCadMaterials` to `MeshLambertMaterial` + toggleable edges; removed `PMREMGenerator`/`RoomEnvironment` overhead.
+  - Added render-on-demand (`dirty` settle), adaptive quality (`full` -> `reduced-dpr` -> `no-edges`), zero-alloc `getActivePartCallout()` and `getPartScreenAnchors()`, 2-finger touch twist/roll, X/Y/Z `SectionController`, selective per-part `AssemblyExploder`, FNV-1a OpenCASCADE tessellation LRU cache, GLTF `node_<idx>` tagging, and `mergeLogicalParts()`.
+  - Reordered `MODEL_CATALOG[0]` to `2cylinder-engine` and added keyboard shortcuts (`1`/`2`/`3`/`4`, `R`, `E`, `P`).
+
+### Coordinator Core Verification (`2CylinderEngine.glb`, Apple M2 Metal GPU, before mesh merge)
+| Scenario | Render FPS | Frame p50 / p95 (ms) | Work p95 (ms) | Longest 10s (ms) | Track FPS / Lat | Draw Calls | Triangles |
+| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: |
+| `idle` | 60.0 | 16.7 / 16.7 | 2.1 | 16.8 | off | 231 | 121,498 |
+| `one-hand rotate` | 60.0 | 16.7 / 16.7 | 1.3 | 16.8 | 20.0 fps · 16.8 ms (GPU) | 231 | 121,498 |
+| `two-hand scale` | 60.0 | 16.7 / 16.7 | 1.4 | 16.8 | 20.0 fps · 17.0 ms (GPU) | 231 | 121,498 |
+| `explode` (`EXPLODE` mode) | 60.0 | 16.7 / 16.7 | 1.2 | 16.8 | 20.0 fps · 17.0 ms (GPU) | 231 | 121,498 |
+| `section` | 60.0 | 16.7 / 16.7 | 1.4 | 16.8 | 20.0 fps · 18.2 ms (GPU) | 348 | 242,994 |
+| `while TTS audio plays` | 60.0 | 16.7 / 16.8 | 0.2 | 16.8 | 20.0 fps · 16.5 ms (GPU) | 231 | 121,498 |

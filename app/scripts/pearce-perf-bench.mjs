@@ -323,7 +323,7 @@ try {
     // 4. Explode
     if (hasScenario('explode')) {
       await page.evaluate(() => {
-        window.__pearcePerf.setInteractionMode('VIEW')
+        window.__pearcePerf.setInteractionMode('EXPLODE')
         window.__pearcePerf.setSyntheticGesture('explode')
       })
       rows.push({ scenario: 'explode', snapshot: await measureWindow(1200, 4000) })

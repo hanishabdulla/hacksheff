@@ -1,11 +1,29 @@
-import type { ActiveAction, GestureFrame, InteractionMode, TrackedHand, TrackingSnapshot, Vec2 } from './types'
+import type {
+  ActiveAction,
+  GestureFrame,
+  InteractionMode,
+  RadialMenuItem,
+  TrackedHand,
+  TrackingSnapshot,
+  Vec2,
+} from './types'
 
 const SETTLE_MS = 80
 const DEADZONE = 0.0018
-const LOSS_FREEZE_MS = 250
-const DWELL_DURATION_MS = 1000
-const DWELL_COOLDOWN_MS = 1100
-const DWELL_MAX_SPEED = 0.18
+const RADIAL_DWELL_MS = 600
+const RADIAL_COOLDOWN_MS = 650
+const RADIAL_DWELL_MOVE_MAX = 0.065
+const RADIAL_INNER_DEADZONE = 0.04
+const RADIAL_CANCEL_RADIUS = 0.34
+const DWELL_MAX_SPEED = 0.22
+
+export const RADIAL_MENU_ITEMS: readonly RadialMenuItem[] = [
+  'VIEW',
+  'SECTION',
+  'EXPLODE',
+  'INSPECT',
+  'RESET',
+]
 
 function unwrapAngleDelta(prev: number, curr: number): number {
   let d = curr - prev
@@ -14,42 +32,69 @@ function unwrapAngleDelta(prev: number, curr: number): number {
   return d
 }
 
+export function sectorForRadialOffset(dx: number, dy: number): RadialMenuItem | null {
+  const dist = Math.hypot(dx, dy)
+  if (dist < RADIAL_INNER_DEADZONE || dist > RADIAL_CANCEL_RADIUS) return null
+  const angle = Math.atan2(dy, dx)
+  // Clockwise from straight up (-PI/2) across 5 equal 72-degree sectors
+  const normalized = (angle + Math.PI / 2 + Math.PI * 2) % (Math.PI * 2)
+  const sectorSize = (Math.PI * 2) / RADIAL_MENU_ITEMS.length
+  const idx = Math.floor((normalized + sectorSize * 0.5) / sectorSize) % RADIAL_MENU_ITEMS.length
+  return RADIAL_MENU_ITEMS[idx]
+}
+
 export class GestureEngine {
   private rotateHandId: number | null = null
   private rotateStartMs = 0
-  private rotateLastPos: Vec2 | null = null
-  private rotateLostSinceMs: number | null = null
+  private rotateLastX = 0
+  private rotateLastY = 0
 
-  private twoHandIds: [number, number] | null = null
+  private twoHandAId: number | null = null
+  private twoHandBId: number | null = null
+  private twoHandMode: 'scale' | 'explode' | null = null
   private twoHandStartMs = 0
   private twoHandInitialDist = 0.2
   private twoHandPrevDist = 0.2
-  private twoHandPrevMid: Vec2 | null = null
+  private twoHandPrevMidX = 0.5
+  private twoHandPrevMidY = 0.5
   private twoHandPrevAngle = 0
-  private twoHandLostSinceMs: number | null = null
 
-  private explodeIds: [number, number] | null = null
-  private explodePrevDist = 0.2
+  private sectionHandId: number | null = null
+  private sectionStartMs = 0
+  private sectionLastY = 0
 
   private inspectGrabHandId: number | null = null
   private inspectGrabStartMs = 0
-  private inspectGrabLastPos: Vec2 | null = null
+  private inspectGrabLastX = 0
+  private inspectGrabLastY = 0
 
-  private dwellKind: 'mode' | 'reset' | null = null
-  private dwellStartMs = 0
-  private dwellCooldownUntilMs = 0
+  private radialDwellHandId: number | null = null
+  private radialDwellStartMs = 0
+  private radialDwellAnchor: Vec2 = { x: 0.5, y: 0.5 }
+  private radialMenu: {
+    handId: number
+    anchor: Vec2
+    hovered: RadialMenuItem | null
+  } | null = null
+  private radialCooldownUntilMs = 0
+
+  private readonly suppressedPinchIds = new Set<number>()
+  private readonly byId = new Map<number, TrackedHand>()
+  private readonly presentHands: TrackedHand[] = []
+  private readonly pinchingHands: TrackedHand[] = []
+  private readonly pointingHands: TrackedHand[] = []
+  private readonly openHands: TrackedHand[] = []
 
   reset(): void {
     this.rotateHandId = null
-    this.rotateLastPos = null
-    this.rotateLostSinceMs = null
-    this.twoHandIds = null
-    this.twoHandPrevMid = null
-    this.twoHandLostSinceMs = null
-    this.explodeIds = null
+    this.twoHandAId = null
+    this.twoHandBId = null
+    this.twoHandMode = null
+    this.sectionHandId = null
     this.inspectGrabHandId = null
-    this.inspectGrabLastPos = null
-    this.dwellKind = null
+    this.radialDwellHandId = null
+    this.radialMenu = null
+    this.suppressedPinchIds.clear()
   }
 
   update(
@@ -59,8 +104,36 @@ export class GestureEngine {
     hasHoveredPart: boolean
   ): GestureFrame {
     const now = snapshot.timestamp
-    const present = snapshot.hands.filter((h) => h.present)
-    const byId = new Map<number, TrackedHand>(present.map((h) => [h.id, h]))
+    this.byId.clear()
+    this.presentHands.length = 0
+    this.pinchingHands.length = 0
+    this.pointingHands.length = 0
+    this.openHands.length = 0
+
+    for (let i = 0; i < snapshot.hands.length; i++) {
+      const h = snapshot.hands[i]
+      if (!h.present) continue
+      this.byId.set(h.id, h)
+      this.presentHands.push(h)
+      if (!h.pinching) {
+        this.suppressedPinchIds.delete(h.id)
+      }
+      if (h.pinching && !this.suppressedPinchIds.has(h.id)) {
+        this.pinchingHands.push(h)
+      } else if (h.pose === 'point' && !h.pinching) {
+        this.pointingHands.push(h)
+      } else if (h.pose === 'open' && !h.pinching) {
+        this.openHands.push(h)
+      }
+    }
+
+    for (const id of this.suppressedPinchIds) {
+      if (!this.byId.has(id)) this.suppressedPinchIds.delete(id)
+    }
+
+    if (this.pinchingHands.length > 1) {
+      this.pinchingHands.sort((a, b) => a.x - b.x)
+    }
 
     const frame: GestureFrame = {
       action: 'idle',
@@ -71,312 +144,378 @@ export class GestureEngine {
       settling: false,
       twoHand: null,
       explodeDelta: null,
+      sectionDragDeltaY: null,
       pointer: null,
       inspectGrabbing: false,
       inspectGrabDelta: null,
       dwell: null,
+      radialDwell: null,
+      radialMenu: null,
+      radialSelected: null,
       cycleModeTriggered: false,
       resetTriggered: false,
       connector: null,
     }
 
-    const pinchingHands = present.filter((h) => h.pinching).sort((a, b) => a.x - b.x)
-    const fistHands = present.filter((h) => h.pose === 'fist').sort((a, b) => a.x - b.x)
-    const openHands = present.filter((h) => h.pose === 'open' && !h.pinching)
-    const pointingHands = present.filter((h) => h.pose === 'point' && !h.pinching)
+    // 1. Active Radial Menu state machine (blocks model mutation while open)
+    if (this.radialMenu) {
+      this.clearAllGrabs(frame, false)
+      const menu = this.radialMenu
+      const tracked =
+        this.presentHands.length === 1 && this.presentHands[0].id === menu.handId
+          ? this.presentHands[0]
+          : null
 
-    if (fistHands.length >= 2) {
-      this.clearRotate(frame)
-      this.clearTwoHand()
-      this.clearInspectGrab()
-      this.dwellKind = null
-
-      const a = fistHands[0]
-      const b = fistHands[1]
-      const dist = Math.hypot(b.x - a.x, b.y - a.y)
-
-      if (!this.explodeIds || this.explodeIds[0] !== a.id || this.explodeIds[1] !== b.id) {
-        this.explodeIds = [a.id, b.id]
-        this.explodePrevDist = dist
-      } else {
-        const delta = dist - this.explodePrevDist
-        this.explodePrevDist = dist
-        if (Math.abs(delta) > DEADZONE) frame.explodeDelta = delta * 2.2
+      if (!tracked || tracked.pose === 'fist') {
+        this.radialMenu = null
+        return frame
       }
 
-      const pct = Math.round(Math.max(0, Math.min(1, currentExplodeFactor)) * 100)
-      frame.action = 'explode'
-      frame.connector = {
-        a: { x: a.x, y: a.y },
-        b: { x: b.x, y: b.y },
-        label: `Explode ${pct}%`,
+      const dx = tracked.x - menu.anchor.x
+      const dy = tracked.y - menu.anchor.y
+      const dist = Math.hypot(dx, dy)
+      if (dist > RADIAL_CANCEL_RADIUS) {
+        this.radialMenu = null
+        this.radialCooldownUntilMs = now + 250
+        return frame
+      }
+
+      const hovered = sectorForRadialOffset(dx, dy)
+      menu.hovered = hovered
+
+      if (tracked.pinching) {
+        if (hovered !== null) {
+          frame.radialSelected = hovered
+        }
+        this.radialMenu = null
+        this.radialCooldownUntilMs = now + RADIAL_COOLDOWN_MS
+        this.suppressedPinchIds.add(tracked.id)
+        return frame
+      }
+
+      if (tracked.pose !== 'open' && tracked.pose !== 'point') {
+        this.radialMenu = null
+        return frame
+      }
+
+      frame.action = 'radial_menu'
+      frame.radialMenu = {
+        anchor: menu.anchor,
+        pointer: { x: tracked.x, y: tracked.y },
+        hovered,
       }
       return frame
-    } else {
-      this.explodeIds = null
     }
 
-    if (pinchingHands.length >= 2) {
-      this.clearRotate(frame)
+    // 2. Two-hand pinch (EXPLODE in EXPLODE mode; Scale/Pan/Roll otherwise)
+    if (this.pinchingHands.length >= 2) {
+      this.clearRotate(frame, false)
+      this.clearSection()
       this.clearInspectGrab()
-      this.dwellKind = null
+      this.radialDwellHandId = null
 
-      const a = pinchingHands[0]
-      const b = pinchingHands[1]
+      const a = this.pinchingHands[0]
+      const b = this.pinchingHands[1]
       const dist = Math.max(Math.hypot(b.x - a.x, b.y - a.y), 0.03)
-      const mid: Vec2 = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 }
+      const midX = (a.x + b.x) * 0.5
+      const midY = (a.y + b.y) * 0.5
       const angle = Math.atan2(b.y - a.y, b.x - a.x)
+      const desiredTwoMode: 'scale' | 'explode' = mode === 'EXPLODE' ? 'explode' : 'scale'
 
-      if (!this.twoHandIds || this.twoHandIds[0] !== a.id || this.twoHandIds[1] !== b.id) {
-        this.twoHandIds = [a.id, b.id]
+      if (
+        this.twoHandAId !== a.id ||
+        this.twoHandBId !== b.id ||
+        this.twoHandMode !== desiredTwoMode
+      ) {
+        this.twoHandAId = a.id
+        this.twoHandBId = b.id
+        this.twoHandMode = desiredTwoMode
         this.twoHandStartMs = now
         this.twoHandInitialDist = dist
         this.twoHandPrevDist = dist
-        this.twoHandPrevMid = mid
+        this.twoHandPrevMidX = midX
+        this.twoHandPrevMidY = midY
         this.twoHandPrevAngle = angle
-        this.twoHandLostSinceMs = null
         frame.clutchStarted = true
+        frame.settling = true
       } else {
-        this.twoHandLostSinceMs = null
         const settling = now - this.twoHandStartMs < SETTLE_MS
         frame.settling = settling
-        if (!settling && this.twoHandPrevMid) {
-          const scaleFactor = dist / this.twoHandPrevDist
-          const dx = mid.x - this.twoHandPrevMid.x
-          const dy = mid.y - this.twoHandPrevMid.y
-          const rollDelta = unwrapAngleDelta(this.twoHandPrevAngle, angle)
-          frame.twoHand = {
-            scaleFactor: Math.abs(scaleFactor - 1) > 0.002 ? scaleFactor : 1,
-            panDelta: {
-              x: Math.abs(dx) > DEADZONE ? dx : 0,
-              y: Math.abs(dy) > DEADZONE ? dy : 0,
-            },
-            rollDelta: Math.abs(rollDelta) > 0.003 ? rollDelta : 0,
-            totalScaleRatio: dist / this.twoHandInitialDist,
+        if (!settling) {
+          if (desiredTwoMode === 'explode') {
+            const delta = dist - this.twoHandPrevDist
+            if (Math.abs(delta) > DEADZONE) {
+              frame.explodeDelta = delta * 2.8
+            }
+          } else {
+            const scaleFactor = dist / this.twoHandPrevDist
+            const dx = midX - this.twoHandPrevMidX
+            const dy = midY - this.twoHandPrevMidY
+            const rollDelta = unwrapAngleDelta(this.twoHandPrevAngle, angle)
+            frame.twoHand = {
+              scaleFactor: Math.abs(scaleFactor - 1) > 0.002 ? scaleFactor : 1,
+              panDelta: {
+                x: Math.abs(dx) > DEADZONE ? dx : 0,
+                y: Math.abs(dy) > DEADZONE ? dy : 0,
+              },
+              rollDelta: Math.abs(rollDelta) > 0.003 ? rollDelta : 0,
+              totalScaleRatio: dist / this.twoHandInitialDist,
+            }
           }
         }
         this.twoHandPrevDist = dist
-        this.twoHandPrevMid = mid
+        this.twoHandPrevMidX = midX
+        this.twoHandPrevMidY = midY
         this.twoHandPrevAngle = angle
       }
 
-      const ratio = dist / this.twoHandInitialDist
-      frame.action = 'scale'
-      frame.connector = {
-        a: { x: a.x, y: a.y },
-        b: { x: b.x, y: b.y },
-        label: `${ratio.toFixed(2)}×`,
-      }
-      return frame
-    } else if (this.twoHandIds) {
-      const stillAlive = this.twoHandIds.every((id) => byId.has(id) && byId.get(id)!.pinching)
-      if (!stillAlive) {
-        if (this.twoHandLostSinceMs === null) this.twoHandLostSinceMs = now
-        if (now - this.twoHandLostSinceMs >= LOSS_FREEZE_MS || present.length < 2) {
-          this.clearTwoHand()
-        } else {
-          frame.action = 'scale'
-          return frame
+      if (desiredTwoMode === 'explode') {
+        const pct = Math.round(Math.max(0, Math.min(1, currentExplodeFactor)) * 100)
+        frame.action = 'explode'
+        frame.connector = {
+          a: { x: a.x, y: a.y },
+          b: { x: b.x, y: b.y },
+          label: `Explode ${pct}%`,
+        }
+      } else {
+        const ratio = dist / this.twoHandInitialDist
+        frame.action = 'scale'
+        frame.connector = {
+          a: { x: a.x, y: a.y },
+          b: { x: b.x, y: b.y },
+          label: `${ratio.toFixed(2)}×`,
         }
       }
+      return frame
+    } else if (this.twoHandAId !== null) {
+      // Freeze immediately on release or tracking loss
+      this.clearTwoHand()
     }
 
+    // 3. Mode-specific single-hand pinch / hover interactions
     if (mode === 'SECTION') {
-      const toolHand = pointingHands.find((h) => h.side === 'right') ?? pointingHands[0] ?? null
-      if (toolHand) {
-        frame.pointer = { x: toolHand.x, y: toolHand.y }
+      this.clearRotate(frame, false)
+      this.clearInspectGrab()
+
+      if (this.pinchingHands.length === 1) {
+        this.radialDwellHandId = null
+        const h = this.pinchingHands[0]
+        frame.pointer = { x: h.x, y: h.y }
         frame.action = 'section'
-        this.dwellKind = null
+
+        if (this.sectionHandId !== h.id) {
+          this.sectionHandId = h.id
+          this.sectionStartMs = now
+          this.sectionLastY = h.y
+          frame.clutchStarted = true
+          frame.settling = true
+        } else {
+          const settling = now - this.sectionStartMs < SETTLE_MS
+          frame.settling = settling
+          const dy = h.y - this.sectionLastY
+          if (!settling && Math.abs(dy) > DEADZONE) {
+            frame.sectionDragDeltaY = dy
+          }
+          this.sectionLastY = h.y
+        }
+        return frame
+      } else {
+        this.clearSection()
       }
-    } else if (mode === 'INSPECT') {
+    } else {
+      this.clearSection()
+    }
+
+    if (mode === 'INSPECT') {
       if (this.inspectGrabHandId !== null) {
-        const gh = byId.get(this.inspectGrabHandId)
-        if (gh && gh.pinching) {
+        const gh = this.byId.get(this.inspectGrabHandId)
+        if (gh && gh.pinching && !this.suppressedPinchIds.has(gh.id)) {
+          this.radialDwellHandId = null
           const settling = now - this.inspectGrabStartMs < SETTLE_MS
           frame.settling = settling
           frame.inspectGrabbing = true
           frame.action = 'inspect_grab'
           frame.pointer = { x: gh.x, y: gh.y }
-          if (!settling && this.inspectGrabLastPos) {
-            const dx = gh.x - this.inspectGrabLastPos.x
-            const dy = gh.y - this.inspectGrabLastPos.y
+          if (!settling) {
+            const dx = gh.x - this.inspectGrabLastX
+            const dy = gh.y - this.inspectGrabLastY
             if (Math.hypot(dx, dy) > DEADZONE) frame.inspectGrabDelta = { x: dx, y: dy }
           }
-          this.inspectGrabLastPos = { x: gh.x, y: gh.y }
-          this.dwellKind = null
+          this.inspectGrabLastX = gh.x
+          this.inspectGrabLastY = gh.y
           return frame
-        } else {
-          this.clearInspectGrab()
         }
+        // Freeze immediately on tracking loss or release
+        this.clearInspectGrab()
       }
 
-      if (pinchingHands.length === 1 && hasHoveredPart) {
-        const gh = pinchingHands[0]
-        this.clearRotate(frame)
+      if (this.pinchingHands.length === 1 && hasHoveredPart) {
+        this.radialDwellHandId = null
+        this.clearRotate(frame, false)
+        const gh = this.pinchingHands[0]
         this.inspectGrabHandId = gh.id
         this.inspectGrabStartMs = now
-        this.inspectGrabLastPos = { x: gh.x, y: gh.y }
+        this.inspectGrabLastX = gh.x
+        this.inspectGrabLastY = gh.y
         frame.inspectGrabbing = true
         frame.action = 'inspect_grab'
         frame.pointer = { x: gh.x, y: gh.y }
         frame.clutchStarted = true
-        this.dwellKind = null
+        frame.settling = true
         return frame
       }
 
-      const hoverHand = pointingHands[0] ?? (pinchingHands.length === 0 ? openHands[0] : null)
+      const hoverHand =
+        this.pointingHands[0] ?? (this.pinchingHands.length === 0 ? this.openHands[0] : null)
       if (hoverHand && hoverHand.pose === 'point') {
         frame.pointer = { x: hoverHand.x, y: hoverHand.y }
         frame.action = 'inspect_hover'
-        this.dwellKind = null
       }
     } else {
       this.clearInspectGrab()
-      if (pointingHands.length >= 1 && pinchingHands.length === 0) {
-        frame.pointer = { x: pointingHands[0].x, y: pointingHands[0].y }
-      }
     }
 
-    if (pinchingHands.length === 1) {
-      const h = pinchingHands[0]
-      this.dwellKind = null
+    // 4. One-hand pinch to orbit (flick-to-spin on deliberate release; freeze on tracking loss)
+    if (this.pinchingHands.length === 1) {
+      this.radialDwellHandId = null
+      const h = this.pinchingHands[0]
 
       if (this.rotateHandId !== h.id) {
         this.rotateHandId = h.id
         this.rotateStartMs = now
-        this.rotateLastPos = { x: h.x, y: h.y }
-        this.rotateLostSinceMs = null
+        this.rotateLastX = h.x
+        this.rotateLastY = h.y
         frame.clutchStarted = true
         frame.settling = true
       } else {
-        this.rotateLostSinceMs = null
         const settling = now - this.rotateStartMs < SETTLE_MS
         frame.settling = settling
-        if (!settling && this.rotateLastPos) {
-          const dx = h.x - this.rotateLastPos.x
-          const dy = h.y - this.rotateLastPos.y
-          const mag = Math.hypot(dx, dy)
-          if (mag > DEADZONE) {
+        if (!settling) {
+          const dx = h.x - this.rotateLastX
+          const dy = h.y - this.rotateLastY
+          if (Math.hypot(dx, dy) > DEADZONE) {
             frame.rotateDelta = { x: dx, y: dy }
             frame.rotateSpeed = Math.hypot(h.vx, h.vy)
           }
         }
-        this.rotateLastPos = { x: h.x, y: h.y }
+        this.rotateLastX = h.x
+        this.rotateLastY = h.y
       }
 
-      if (frame.action === 'idle') frame.action = 'rotate'
+      frame.action = 'rotate'
       return frame
     } else if (this.rotateHandId !== null) {
-      const tracked = byId.get(this.rotateHandId)
+      const tracked = this.byId.get(this.rotateHandId)
       if (tracked && !tracked.pinching) {
+        // Deliberate un-pinch: allow flick-to-spin inertia
         this.clearRotate(frame, true)
-      } else if (!tracked) {
-        if (this.rotateLostSinceMs === null) this.rotateLostSinceMs = now
-        if (now - this.rotateLostSinceMs >= LOSS_FREEZE_MS) {
-          this.clearRotate(frame, false)
-        } else {
-          frame.action = 'rotate'
-          return frame
-        }
-      }
-    }
-
-    if (now >= this.dwellCooldownUntilMs && pinchingHands.length === 0 && pointingHands.length === 0) {
-      if (present.length === 2 && openHands.length === 2) {
-        const still = openHands.every((h) => Math.hypot(h.vx, h.vy) < DWELL_MAX_SPEED)
-        if (still) {
-          if (this.dwellKind !== 'reset') {
-            this.dwellKind = 'reset'
-            this.dwellStartMs = now
-          }
-          const progress = Math.min(1, (now - this.dwellStartMs) / DWELL_DURATION_MS)
-          const anchor: Vec2 = {
-            x: (openHands[0].x + openHands[1].x) * 0.5,
-            y: (openHands[0].y + openHands[1].y) * 0.5,
-          }
-          frame.action = 'dwell'
-          frame.dwell = { kind: 'reset', progress, anchor }
-          if (progress >= 1) {
-            frame.resetTriggered = true
-            this.dwellKind = null
-            this.dwellCooldownUntilMs = now + DWELL_COOLDOWN_MS
-          }
-          return frame
-        } else {
-          this.dwellKind = null
-        }
-      } else if (present.length === 1 && openHands.length === 1) {
-        const h = openHands[0]
-        const still = Math.hypot(h.vx, h.vy) < DWELL_MAX_SPEED
-        if (still) {
-          if (this.dwellKind !== 'mode') {
-            this.dwellKind = 'mode'
-            this.dwellStartMs = now
-          }
-          const progress = Math.min(1, (now - this.dwellStartMs) / DWELL_DURATION_MS)
-          frame.action = 'dwell'
-          frame.dwell = { kind: 'mode', progress, anchor: { x: h.x, y: h.y } }
-          if (progress >= 1) {
-            frame.cycleModeTriggered = true
-            this.dwellKind = null
-            this.dwellCooldownUntilMs = now + DWELL_COOLDOWN_MS
-          }
-          return frame
-        } else {
-          this.dwellKind = null
-        }
       } else {
-        this.dwellKind = null
+        // Tracking lost (or suppressed): freeze immediately without phantom inertia
+        this.clearRotate(frame, false)
       }
-    } else {
-      this.dwellKind = null
     }
 
+    // 5. Palm-facing 0.6s dwell to open radial mode menu (VIEW, SECTION, EXPLODE, INSPECT, RESET)
+    if (
+      now >= this.radialCooldownUntilMs &&
+      this.presentHands.length === 1 &&
+      this.openHands.length === 1 &&
+      this.pinchingHands.length === 0
+    ) {
+      const h = this.openHands[0]
+      const still = Math.hypot(h.vx, h.vy) < DWELL_MAX_SPEED
+      if (h.palmFacing && still) {
+        if (this.radialDwellHandId !== h.id) {
+          this.radialDwellHandId = h.id
+          this.radialDwellStartMs = now
+          this.radialDwellAnchor = { x: h.x, y: h.y }
+        } else if (
+          Math.hypot(h.x - this.radialDwellAnchor.x, h.y - this.radialDwellAnchor.y) >
+          RADIAL_DWELL_MOVE_MAX
+        ) {
+          this.radialDwellStartMs = now
+          this.radialDwellAnchor = { x: h.x, y: h.y }
+        }
+
+        const progress = Math.min(1, (now - this.radialDwellStartMs) / RADIAL_DWELL_MS)
+        if (progress >= 1) {
+          this.radialDwellHandId = null
+          this.radialMenu = {
+            handId: h.id,
+            anchor: { ...this.radialDwellAnchor },
+            hovered: null,
+          }
+          frame.action = 'radial_menu'
+          frame.radialMenu = {
+            anchor: this.radialMenu.anchor,
+            pointer: { x: h.x, y: h.y },
+            hovered: null,
+          }
+          return frame
+        }
+
+        frame.action = 'dwell'
+        frame.radialDwell = { progress, anchor: this.radialDwellAnchor }
+        return frame
+      }
+    }
+
+    this.radialDwellHandId = null
     return frame
+  }
+
+  private clearAllGrabs(frame: GestureFrame, deliberateRelease: boolean): void {
+    this.clearRotate(frame, deliberateRelease)
+    this.clearTwoHand()
+    this.clearSection()
+    this.clearInspectGrab()
+    this.radialDwellHandId = null
   }
 
   private clearRotate(frame: GestureFrame, deliberateRelease = false): void {
     if (this.rotateHandId !== null) {
       if (deliberateRelease) frame.clutchReleased = true
       this.rotateHandId = null
-      this.rotateLastPos = null
-      this.rotateLostSinceMs = null
     }
   }
 
   private clearTwoHand(): void {
-    this.twoHandIds = null
-    this.twoHandPrevMid = null
-    this.twoHandLostSinceMs = null
+    this.twoHandAId = null
+    this.twoHandBId = null
+    this.twoHandMode = null
+  }
+
+  private clearSection(): void {
+    this.sectionHandId = null
   }
 
   private clearInspectGrab(): void {
     this.inspectGrabHandId = null
-    this.inspectGrabLastPos = null
   }
 }
 
 export function actionLabel(action: ActiveAction, mode: InteractionMode): string {
   switch (action) {
     case 'rotate':
-      return `${mode === 'VIEW' ? 'Orbiting' : `${mode} · Orbiting`}`
+      return mode === 'VIEW' ? 'Orbiting' : `${mode} · Orbiting`
     case 'scale':
       return 'Scaling & panning'
     case 'explode':
       return 'Exploding assembly'
     case 'section':
-      return 'Scanning cross-section'
+      return 'Pinch-dragging slice'
     case 'inspect_hover':
       return 'Pointing at part'
     case 'inspect_grab':
       return 'Moving part'
     case 'dwell':
-      return 'Hold steady…'
+      return 'Hold palm steady for menu…'
+    case 'radial_menu':
+      return 'Move to mode & pinch to select'
     default:
-      return mode === 'VIEW'
-        ? 'Drag to orbit · pinch to grab'
-        : mode === 'SECTION'
-          ? 'Move hand or Alt+drag to slice'
-          : 'Point or hover a part to pull out'
+      if (mode === 'SECTION') return 'Pinch & drag vertically to slice'
+      if (mode === 'EXPLODE') return 'Pinch both hands & pull apart to explode'
+      if (mode === 'INSPECT') return 'Point at a part, then pinch to pull'
+      return 'Pinch to orbit · hold open palm 0.6s for modes'
   }
 }

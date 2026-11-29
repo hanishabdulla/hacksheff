@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
-import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { toCreasedNormals, mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { parseCadBuffer, type CadFormat } from './cad'
 import { splitMeshIntoIslands } from './islands'
 import {
@@ -14,6 +14,7 @@ import {
   type Diagram2DParams,
 } from './diagram2d'
 import type { ModelCatalogItem, ModelFormat } from './types'
+import type { PartManifest, PartManifestEntry } from '../copilot/types'
 import { APPEARANCE_PALETTE, isAppearanceToken, type AppearanceToken } from './parametric3d'
 import {
   getSharedPreviewRenderer,
@@ -22,6 +23,13 @@ import {
 } from '../simulation/offscreen-renderer'
 
 export const MODEL_CATALOG: ModelCatalogItem[] = [
+  {
+    id: '2cylinder-engine',
+    name: '2-Cylinder engine',
+    format: 'GLB',
+    url: '/models/2CylinderEngine.glb',
+    credit: 'Khronos · CC-BY 4.0',
+  },
   {
     id: 'gearbox-assy',
     name: 'Gearbox assembly',
@@ -35,13 +43,6 @@ export const MODEL_CATALOG: ModelCatalogItem[] = [
     format: 'STEP',
     url: '/models/MechanicalAssembly.step',
     credit: 'STEP AP214 · OpenCASCADE',
-  },
-  {
-    id: '2cylinder-engine',
-    name: '2-Cylinder engine',
-    format: 'GLB',
-    url: '/models/2CylinderEngine.glb',
-    credit: 'Khronos · CC-BY 4.0',
   },
   {
     id: 'ball-bearing-iges',
@@ -138,6 +139,164 @@ function cadFormatToLabel(fmt: CadFormat): ModelFormat {
   return 'BREP'
 }
 
+function annotateGltfNodeNames(
+  scene: THREE.Object3D,
+  associations?: { get(key: THREE.Object3D): { nodes?: number; meshes?: number } | undefined }
+): void {
+  if (!associations) return
+  scene.traverse((obj) => {
+    const assoc = associations.get(obj)
+    if (assoc && typeof assoc.nodes === 'number') {
+      obj.userData.gltfNodeName = `node_${assoc.nodes}`
+      obj.userData.gltfNodeIndex = assoc.nodes
+      if (!obj.name || obj.name.startsWith('mesh_')) {
+        obj.name = `node_${assoc.nodes}`
+      }
+    }
+  })
+}
+
+function flipWindingNonIndexed(geom: THREE.BufferGeometry): void {
+  const pos = geom.attributes.position
+  const norm = geom.attributes.normal
+  if (!pos) return
+  for (let i = 0; i + 2 < pos.count; i += 3) {
+    const i1 = i + 1
+    const i2 = i + 2
+    const tx = pos.getX(i1)
+    const ty = pos.getY(i1)
+    const tz = pos.getZ(i1)
+    pos.setXYZ(i1, pos.getX(i2), pos.getY(i2), pos.getZ(i2))
+    pos.setXYZ(i2, tx, ty, tz)
+    if (norm) {
+      const nx = norm.getX(i1)
+      const ny = norm.getY(i1)
+      const nz = norm.getZ(i1)
+      norm.setXYZ(i1, norm.getX(i2), norm.getY(i2), norm.getZ(i2))
+      norm.setXYZ(i2, nx, ny, nz)
+    }
+  }
+}
+
+/**
+ * Merges leaf meshes matching a logical part manifest into one mesh per manifest entry,
+ * drastically reducing draw calls while preserving part identity for highlight, explode, and picking.
+ */
+export function mergeLogicalParts(
+  root: THREE.Object3D,
+  manifest: PartManifest,
+  disposeSourceGeometries = false
+): THREE.Group {
+  root.updateMatrixWorld(true)
+  const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert()
+  const relMatrix = new THREE.Matrix4()
+
+  const nameToEntry = new Map<string, PartManifestEntry>()
+  for (const entry of manifest.parts) {
+    for (const nodeName of entry.nodeNames) {
+      nameToEntry.set(nodeName, entry)
+    }
+  }
+
+  const buckets = new Map<string, { entry: PartManifestEntry; geoms: THREE.BufferGeometry[] }>()
+  for (const entry of manifest.parts) {
+    buckets.set(entry.id, { entry, geoms: [] })
+  }
+  const unassignedMeshes: THREE.Mesh[] = []
+
+  const resolveEntry = (mesh: THREE.Mesh): PartManifestEntry | null => {
+    let curr: THREE.Object3D | null = mesh
+    while (curr) {
+      const gltfName = typeof curr.userData?.gltfNodeName === 'string' ? curr.userData.gltfNodeName : ''
+      if (gltfName && nameToEntry.has(gltfName)) return nameToEntry.get(gltfName)!
+      if (curr.name && nameToEntry.has(curr.name)) return nameToEntry.get(curr.name)!
+      if (curr === root) break
+      curr = curr.parent
+    }
+    return null
+  }
+
+  const sourceGeoms = new Set<THREE.BufferGeometry>()
+  root.traverse((obj) => {
+    if (
+      !(obj as THREE.Mesh).isMesh ||
+      obj.name === '__pearce_cap' ||
+      obj.name === '__pearce_edges'
+    ) {
+      return
+    }
+    const mesh = obj as THREE.Mesh
+    sourceGeoms.add(mesh.geometry)
+    const entry = resolveEntry(mesh)
+    if (!entry) {
+      unassignedMeshes.push(mesh)
+      return
+    }
+
+    const geom = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+    for (const attrName of Object.keys(geom.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal') {
+        geom.deleteAttribute(attrName)
+      }
+    }
+    relMatrix.multiplyMatrices(invRoot, mesh.matrixWorld)
+    geom.applyMatrix4(relMatrix)
+    if (relMatrix.determinant() < 0) {
+      flipWindingNonIndexed(geom)
+    }
+    if (!geom.attributes.normal) {
+      geom.computeVertexNormals()
+    }
+    buckets.get(entry.id)!.geoms.push(geom)
+  })
+
+  const mergedGroup = new THREE.Group()
+  mergedGroup.name = root.name
+  mergedGroup.userData = { ...root.userData, mergedFromManifest: manifest.modelId }
+
+  for (const { entry, geoms } of buckets.values()) {
+    if (geoms.length === 0) continue
+    const mergedGeom = geoms.length === 1 ? geoms[0] : mergeGeometries(geoms, false)
+    if (geoms.length > 1) {
+      for (const g of geoms) g.dispose()
+    }
+    if (!mergedGeom) continue
+    const partMesh = new THREE.Mesh(mergedGeom)
+    partMesh.name = entry.displayName
+    partMesh.userData.manifestPartId = entry.id
+    partMesh.userData.manifestDisplayName = entry.displayName
+    partMesh.userData.partGroup = entry.group
+    partMesh.userData.partFunction = entry.function
+    mergedGroup.add(partMesh)
+  }
+
+  for (const mesh of unassignedMeshes) {
+    const geom = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+    for (const attrName of Object.keys(geom.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal') {
+        geom.deleteAttribute(attrName)
+      }
+    }
+    relMatrix.multiplyMatrices(invRoot, mesh.matrixWorld)
+    geom.applyMatrix4(relMatrix)
+    if (relMatrix.determinant() < 0) {
+      flipWindingNonIndexed(geom)
+    }
+    if (!geom.attributes.normal) geom.computeVertexNormals()
+    const clone = new THREE.Mesh(geom)
+    clone.name = mesh.name
+    clone.userData = { ...mesh.userData }
+    mergedGroup.add(clone)
+  }
+
+  if (disposeSourceGeometries) {
+    for (const g of sourceGeoms) g.dispose()
+  }
+
+  mergedGroup.updateMatrixWorld(true)
+  return mergedGroup
+}
+
 export async function loadModelFromUrl(url: string, name: string): Promise<LoadedModelResult> {
   const ext = url.split('?')[0].split('.').pop()?.toLowerCase() ?? ''
   const cadFmt = extToCadFormat(ext)
@@ -150,6 +309,7 @@ export async function loadModelFromUrl(url: string, name: string): Promise<Loade
   }
   const loader = createGLTFLoader()
   const gltf = await loader.loadAsync(url)
+  annotateGltfNodeNames(gltf.scene, gltf.parser?.associations)
   return normalizeModel(gltf.scene, name, ext === 'gltf' ? 'GLTF' : 'GLB', false, 0)
 }
 
@@ -173,6 +333,7 @@ export async function loadModelsFromFiles(files: FileList | File[]): Promise<Loa
     const buf = await primary.arrayBuffer()
     const loader = createGLTFLoader()
     const gltf = await loader.parseAsync(buf, '')
+    annotateGltfNodeNames(gltf.scene, gltf.parser?.associations)
     return normalizeModel(gltf.scene, displayName, 'GLB', false, 0)
   }
 
@@ -191,6 +352,7 @@ export async function loadModelsFromFiles(files: FileList | File[]): Promise<Loa
     try {
       const loader = createGLTFLoader(manager)
       const gltf = await loader.loadAsync(blobUrls.get(primary.name)!)
+      annotateGltfNodeNames(gltf.scene, gltf.parser?.associations)
       return normalizeModel(gltf.scene, displayName, 'GLTF', false, 0)
     } finally {
       for (const u of blobUrls.values()) URL.revokeObjectURL(u)

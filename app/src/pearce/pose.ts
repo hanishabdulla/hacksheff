@@ -73,6 +73,16 @@ export function classifyHandSample(
   const thumbImg = imageLandmarks[4]
   const indexImg = imageLandmarks[8]
   const palmImg = imageLandmarks[9]
+  const wristImg = imageLandmarks[0]
+  const indexMcpImg = imageLandmarks[5]
+  const pinkyMcpImg = imageLandmarks[17]
+
+  const palmProjWidth = Math.hypot(indexMcpImg.x - pinkyMcpImg.x, indexMcpImg.y - pinkyMcpImg.y)
+  const palmProjLength = Math.max(
+    Math.hypot(palmImg.x - wristImg.x, palmImg.y - wristImg.y),
+    1e-4
+  )
+  const palmFacing = rawPose === 'open' && palmProjWidth / palmProjLength >= 0.42
 
   const rawAnchorX = rawPose === 'point' ? 1 - indexImg.x : 1 - (thumbImg.x + indexImg.x) * 0.5
   const rawAnchorY = rawPose === 'point' ? indexImg.y : (thumbImg.y + indexImg.y) * 0.5
@@ -102,5 +112,5 @@ export function classifyHandSample(
     bottom: clamp01((maxY - (1 - EDGE_MARGIN)) / EDGE_MARGIN),
   }
 
-  return { id, x, y, palmX, palmY, pinchRatio, rawPose, edges }
+  return { id, x, y, palmX, palmY, pinchRatio, rawPose, palmFacing, edges }
 }

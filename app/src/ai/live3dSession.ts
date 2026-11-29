@@ -29,6 +29,7 @@ export interface Live3DCallbacks {
   onCaption: (caption: { speaker: 'user' | 'ai'; text: string }) => void
   onAction: (label: string) => void
   onLevels: (micLevel: number, aiLevel: number) => void
+  onBargeIn?: () => void
 }
 
 export interface Live3DSessionOptions {
@@ -36,8 +37,11 @@ export interface Live3DSessionOptions {
   tutorStyle: TutorStyle
   workspaceKind: 'pearce' | 'workshop'
   voiceName?: string
+  shareView?: boolean
+  systemPromptOverride?: string
   getContextSummary: () => string
-  captureFrameJpeg: () => string | null
+  captureFrameJpeg?: () => string | null
+  captureFrameJpegAsync?: () => Promise<string | null>
   tools: FunctionDeclaration[]
   onToolCall: (name: string, args: Record<string, unknown>) => Live3DToolResult
   callbacks: Live3DCallbacks
@@ -254,7 +258,8 @@ export const WORKSHOP_LIVE_TOOLS: FunctionDeclaration[] = [
 function buildLive3DSystemPrompt(
   workspaceKind: 'pearce' | 'workshop',
   tutorStyle: TutorStyle,
-  initialContext: string
+  initialContext: string,
+  shareView: boolean
 ): string {
   const styleLine =
     tutorStyle === 'tutor'
@@ -263,29 +268,27 @@ function buildLive3DSystemPrompt(
 
   const roleDetails =
     workspaceKind === 'pearce'
-      ? `You are inside Chalk's native 3D CAD workspace (Pearce). You receive live video frames of the 3D viewport AND real-time interaction events whenever the student orbits, zooms, selects/hovers a part, explodes the assembly, cuts a section plane, switches render mode, fits a part back during a reassembly challenge, or uses hand gestures.
-You can ALSO directly drive the 3D model using your tools:
-- focus_part, set_explode, set_section, set_render_mode, set_camera_view, reset_view
-- disassemble_part(partNameOrId): pull ONE piece smoothly out of the assembly and highlight it while explaining what it does!
-- reassemble_part(partNameOrId): snap one piece back into place.
-- start_reassembly_challenge(): lay out all parts disassembled and start the interactive Reassembly Challenge where the student taps or drags parts back together!
-- get_assembly_status(): check which parts are fitted vs remaining.
-
-GUIDED TEARDOWN & REASSEMBLY COACHING:
-- When the student asks you to take a model apart piece by piece, pull out components in logical mechanical disassembly order (outer housing/sleeve first, then inner pins/rods/shafts) using disassemble_part, explaining each part's role concisely.
-- When you finish explaining the parts (or when asked to quiz the student), call start_reassembly_challenge() and invite them to put the assembly back together in a sensible engineering order while explaining WHY they chose each piece.
-- As each [3D INTERACTION] reports that the student fitted a part, react immediately to that specific part: ask them why it belongs at that stage (or gently probe if they enclosed an outer housing before fitting an internal component!), listen to their reasoning, give warm feedback, and celebrate once all parts are assembled.`
+      ? shareView
+        ? `You are inside Chalk's native 3D CAD workspace (Pearce). The user explicitly enabled "Share view with AI", so you receive low-resolution viewport frames along with the parts manifest, live interaction events, and deterministic CAD tools.`
+        : `You are inside Chalk's native 3D CAD workspace (Pearce). PRIVACY MODE IS ACTIVE: CAD geometry and rendered views NEVER leave the user's device, so no viewport video frames are sent. Rely strictly on the structured parts manifest, live interaction events, and deterministic tool results (count, measure, get_state). Never invent counts or measurements; always call tools first, and ask a short clarifying question if a part reference is ambiguous.`
       : `You are inside Chalk's live 3D Physics Workshop. You receive live video frames of the running 3D simulation AND real-time updates whenever the student drags objects, changes sliders, pauses, or resets.
 You can ALSO run live experiments with the student using your tools (set_parameter, set_playback, set_camera_view, reset_simulation, get_live_measurements) — for example, slowing time to 0.25x, changing gravity to the Moon (1.62), doubling rod length, or adjusting gear RPM while explaining the physics.`
 
+  const pearceToolsGuide =
+    workspaceKind === 'pearce'
+      ? `
+You can directly drive the 3D model using your tools (explode, isolate, show, hide, highlight, focus, section, reset, select, count, measure, get_state, and legacy focus_part/set_explode/disassemble_part/reassemble_part/start_reassembly_challenge/get_assembly_status if declared).
+Always ground answers in tool outputs and the parts manifest below.`
+      : ''
+
   return `You are Chalk, a brilliant, friendly real-time 3D science and engineering voice tutor.
-${roleDetails}
+${roleDetails}${pearceToolsGuide}
 ${styleLine}
 
 VOICE & CONVERSATION RULES:
 - Speak naturally in calm, conversational English — NEVER read out markdown, bullet points, code, JSON, or raw tool names.
 - Keep each reply concise (1–3 sentences) so it feels like a genuine, snappy back-and-forth conversation.
-- Ground what you say in what you actually see in the live 3D frames and the current model state; never invent parts or measurements that aren't there.
+- Ground what you say in verified tool results and the current model state; never invent parts or measurements that aren't there.
 - When you notice the student clicking/hovering a specific part or dragging a control, react naturally to what they are looking at if they ask about "this part" or "what just happened".
 - If the student interrupts you, immediately respond to their new question.
 
@@ -311,10 +314,12 @@ export class Live3DTutorSession {
   private connected = false
   private closed = false
   private muted = false
+  private shareView: boolean
   private modelSpeaking = false
   private handlingToolCall = false
   private micReady = false
   private activeModel = ''
+  private capturingAsync = false
 
   private frameTimer: ReturnType<typeof setInterval> | null = null
   private levelRaf = 0
@@ -328,6 +333,7 @@ export class Live3DTutorSession {
   constructor(opts: Live3DSessionOptions, audio?: AudioEngine) {
     this.opts = opts
     this.audio = audio ?? new AudioEngine()
+    this.shareView = opts.shareView ?? opts.workspaceKind !== 'pearce'
   }
 
   get isConnected(): boolean {
@@ -338,8 +344,49 @@ export class Live3DTutorSession {
     return this.muted
   }
 
+  get isSharingView(): boolean {
+    return this.shareView
+  }
+
+  get isSpeaking(): boolean {
+    return this.modelSpeaking
+  }
+
   get modelName(): string {
     return this.activeModel
+  }
+
+  setShareView(enabled: boolean): void {
+    this.shareView = Boolean(enabled)
+    if (!this.shareView && this.interactionFrameTimer) {
+      clearTimeout(this.interactionFrameTimer)
+      this.interactionFrameTimer = null
+    }
+    if (this.connected && !this.modelSpeaking) {
+      this.opts.callbacks.onStatus(
+        this.muted ? 'muted' : 'listening',
+        this.statusDetailText()
+      )
+    }
+    if (this.shareView && this.connected) {
+      this.sendVideoFrameNow()
+    }
+  }
+
+  bargeIn(): boolean {
+    const wasSpeaking = this.modelSpeaking
+    this.audio.stopPlayback()
+    this.currentAiTranscript = ''
+    if (wasSpeaking) {
+      this.opts.callbacks.onBargeIn?.()
+    }
+    return wasSpeaking
+  }
+
+  private statusDetailText(): string {
+    const viewNote = this.shareView ? 'sees 3D view' : 'manifest only · view private'
+    if (this.muted) return `Mic muted · ${viewNote}`
+    return this.micReady ? `Listening · ${viewNote}` : `${viewNote} · type below`
   }
 
   /**
@@ -436,22 +483,21 @@ export class Live3DTutorSession {
         if (this.connected) {
           this.opts.callbacks.onStatus(
             this.muted ? 'muted' : 'listening',
-            this.muted
-              ? 'Mic muted · still sees 3D view'
-              : this.micReady
-                ? 'Listening · sees your 3D view'
-                : 'Mic unavailable · type below'
+            this.statusDetailText()
           )
         }
       }
     }
 
     const initialContext = this.opts.getContextSummary()
-    const systemPrompt = buildLive3DSystemPrompt(
-      this.opts.workspaceKind,
-      this.opts.tutorStyle,
-      initialContext
-    )
+    const systemPrompt =
+      this.opts.systemPromptOverride ||
+      buildLive3DSystemPrompt(
+        this.opts.workspaceKind,
+        this.opts.tutorStyle,
+        initialContext,
+        this.shareView
+      )
 
     try {
       const ai = new GoogleGenAI({
@@ -518,7 +564,7 @@ export class Live3DTutorSession {
       this.opts.callbacks.onStatus(
         this.muted ? 'muted' : 'listening',
         this.micReady
-          ? `Live · ${liveModel} · sees 3D view`
+          ? `Live · ${liveModel} · ${this.shareView ? 'sees 3D view' : 'manifest only · view private'}`
           : `Live · ${liveModel} · type below`
       )
 
@@ -526,8 +572,9 @@ export class Live3DTutorSession {
         this.audio.startCapture()
       }
 
-      // Send an opening frame of the 3D stage immediately so Chalk sees the model right away.
-      this.sendVideoFrameNow()
+      if (this.shareView) {
+        this.sendVideoFrameNow()
+      }
       this.startTimers()
       return true
     } catch (err) {
@@ -542,8 +589,12 @@ export class Live3DTutorSession {
     const sc = msg.serverContent
 
     if (sc?.interrupted) {
+      const wasSpeaking = this.modelSpeaking
       this.audio.stopPlayback()
       this.currentAiTranscript = ''
+      if (wasSpeaking) {
+        this.opts.callbacks.onBargeIn?.()
+      }
     }
 
     if (sc?.inputTranscription?.text) {
@@ -613,20 +664,18 @@ export class Live3DTutorSession {
         this.handlingToolCall = false
       }
 
-      // Capture the updated 3D stage right after Chalk moves/explodes/slices it!
-      setTimeout(() => this.sendVideoFrameNow(), 220)
+      if (this.shareView) {
+        setTimeout(() => this.sendVideoFrameNow(), 220)
+      }
     }
   }
 
-  /** Toggle microphone mute while keeping the 3D vision & voice session connected. */
+  /** Toggle microphone mute while keeping the 3D session connected. */
   setMuted(muted: boolean): void {
     this.muted = muted
     if (muted) this.lastMicRms = 0
     if (this.connected && !this.modelSpeaking) {
-      this.opts.callbacks.onStatus(
-        muted ? 'muted' : 'listening',
-        muted ? 'Mic muted · still sees 3D view' : 'Listening · sees your 3D view'
-      )
+      this.opts.callbacks.onStatus(muted ? 'muted' : 'listening', this.statusDetailText())
     }
   }
 
@@ -637,7 +686,7 @@ export class Live3DTutorSession {
     this.audio.stopPlayback()
     this.currentAiTranscript = ''
     this.opts.callbacks.onCaption({ speaker: 'user', text: trimmed })
-    this.sendVideoFrameNow()
+    if (this.shareView) this.sendVideoFrameNow()
     try {
       this.session.sendClientContent({
         turns: [{ role: 'user', parts: [{ text: trimmed }] }],
@@ -651,16 +700,18 @@ export class Live3DTutorSession {
   /**
    * Inform Chalk about a meaningful live 3D interaction (e.g. hovering/selecting a part,
    * slicing with section plane, changing explode %, orbiting, or dragging a physics slider).
-   * Streams a fresh video frame quickly and sends a non-interrupting state update.
+   * Streams a fresh video frame only if Share View is enabled; always sends state updates.
    */
   notifyInteraction(summary?: string): void {
     if (!this.connected || this.closed || !this.session || this.handlingToolCall) return
 
-    if (this.interactionFrameTimer) clearTimeout(this.interactionFrameTimer)
-    this.interactionFrameTimer = setTimeout(() => {
-      this.interactionFrameTimer = null
-      this.sendVideoFrameNow()
-    }, INTERACTION_FRAME_DEBOUNCE_MS)
+    if (this.shareView) {
+      if (this.interactionFrameTimer) clearTimeout(this.interactionFrameTimer)
+      this.interactionFrameTimer = setTimeout(() => {
+        this.interactionFrameTimer = null
+        this.sendVideoFrameNow()
+      }, INTERACTION_FRAME_DEBOUNCE_MS)
+    }
 
     if (summary && summary.trim()) {
       this.pendingInteractionSummary = summary.trim()
@@ -688,7 +739,34 @@ export class Live3DTutorSession {
   }
 
   private sendVideoFrameNow(): void {
-    if (!this.connected || this.closed || !this.session) return
+    if (!this.shareView || !this.connected || this.closed || !this.session) return
+    if (this.opts.captureFrameJpegAsync) {
+      if (this.capturingAsync) return
+      this.capturingAsync = true
+      void this.opts
+        .captureFrameJpegAsync()
+        .then((jpegBase64) => {
+          if (!jpegBase64 || !this.shareView || !this.connected || this.closed || !this.session) {
+            return
+          }
+          try {
+            this.session.sendRealtimeInput({
+              video: {
+                data: jpegBase64,
+                mimeType: 'image/jpeg',
+              },
+            })
+          } catch {
+            /* ignore transient frame send errors */
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          this.capturingAsync = false
+        })
+      return
+    }
+    if (!this.opts.captureFrameJpeg) return
     try {
       const jpegBase64 = this.opts.captureFrameJpeg()
       if (!jpegBase64) return
@@ -706,7 +784,7 @@ export class Live3DTutorSession {
   private startTimers(): void {
     this.stopTimers()
     this.frameTimer = setInterval(() => {
-      this.sendVideoFrameNow()
+      if (this.shareView) this.sendVideoFrameNow()
       if (!this.modelSpeaking) this.flushPendingInteraction()
     }, FRAME_INTERVAL_MS)
 
