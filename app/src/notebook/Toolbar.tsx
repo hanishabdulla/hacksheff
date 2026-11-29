@@ -72,8 +72,8 @@ export function Toolbar({
             <span>{label}</span>
           </button>
         ))}
-        <button id="ask-chalk-trigger" aria-expanded={askOpen} className={`drawing-tool ${askOpen ? 'selected' : ''}`} aria-label="Ask Chalk" title="Ask Chalk — talk about the whole page" aria-pressed={askOpen} onClick={onAsk}>
-          <Sparkle size={22} strokeWidth={1.65} /><span>Ask Chalk</span>
+        <button id="ask-chalk-trigger" aria-expanded={askOpen} className={`drawing-tool ${askOpen ? 'selected' : ''}`} aria-label="Ask markr" title="Ask markr — talk about the whole page" aria-pressed={askOpen} onClick={onAsk}>
+          <Sparkle size={22} strokeWidth={1.65} /><span>Ask markr</span>
         </button>
         <button
           className="drawing-tool"

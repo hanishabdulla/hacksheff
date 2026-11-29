@@ -16,3 +16,4 @@ app/public/tldraw/
 app/src/shapes/widgetPrograms.generated.ts
 app/server/widget-hashes.generated.mjs
 app/public/widgets/csp-hashes.json
+.vercel

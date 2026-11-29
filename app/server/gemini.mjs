@@ -183,7 +183,7 @@ function generation(config, image) {
   return output
 }
 function tools(input, toolConfig) {
-  if (!Array.isArray(input) || input.length !== 1) fail('Only Chalk function tools are supported.')
+  if (!Array.isArray(input) || input.length !== 1) fail('Only markr function tools are supported.')
   keys(input[0], ['functionDeclarations'])
   const declarations = input[0].functionDeclarations
   if (!Array.isArray(declarations) || !declarations.length || declarations.length > 8)

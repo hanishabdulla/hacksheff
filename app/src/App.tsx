@@ -668,7 +668,7 @@ export default function App() {
           >
             <ChevronLeft size={21} />
             <span className="brand">
-              chalk<span>.</span>
+              markr<span>.</span>
             </span>
           </button>
           <span className="nav-separator" />
@@ -832,7 +832,7 @@ export default function App() {
             </button>
           )}
           <section className="portable-transfer" aria-label="Portable notebook">
-            <h3>Portable notebook (.chalk.json)</h3>
+            <h3>Portable notebook (.markr.json)</h3>
             <div className="portable-transfer-actions">
               <button onClick={() => void handleExportNotebook()}>
                 <Download size={15} /> Export notebook
@@ -848,8 +848,8 @@ export default function App() {
                 type="file"
                 ref={notebookImportFile}
                 hidden
-                accept=".json,.chalk.json,application/json"
-                aria-label="Import Chalk notebook file"
+                accept=".json,.markr.json,.chalk.json,application/json"
+                aria-label="Import markr notebook file"
                 onChange={async (e) => {
                   const selectedFile = e.target.files?.[0]
                   e.target.value = ''

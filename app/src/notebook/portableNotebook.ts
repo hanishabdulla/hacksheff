@@ -156,14 +156,14 @@ export function parsePortableNotebook(raw: string): PortableNotebookBundle {
   try {
     parsed = JSON.parse(raw)
   } catch {
-    throw new Error('Could not read this file. Choose a valid .chalk.json notebook export.')
+    throw new Error('Could not read this file. Choose a valid .markr.json notebook export.')
   }
 
   if (!isObjectRecord(parsed)) {
     throw new Error('Invalid notebook file format.')
   }
-  if (parsed.format !== PORTABLE_NOTEBOOK_FORMAT) {
-    throw new Error('This file is not a Chalk notebook export (.chalk.json).')
+  if (parsed.format !== PORTABLE_NOTEBOOK_FORMAT && parsed.format !== 'markr-notebook') {
+    throw new Error('This file is not a markr notebook export (.markr.json).')
   }
   if (parsed.version !== PORTABLE_NOTEBOOK_VERSION) {
     throw new Error(`Unsupported notebook version (${String(parsed.version)}).`)
@@ -328,11 +328,11 @@ export function downloadPortableNotebook(
   bundle: PortableNotebookBundle,
   filename?: string
 ): string {
-  const slug = (filename || bundle.title || 'chalk-notebook')
+  const slug = (filename || bundle.title || 'markr-notebook')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-  const safeName = `${slug || 'chalk-notebook'}.chalk.json`
+  const safeName = `${slug || 'markr-notebook'}.markr.json`
   const json = JSON.stringify(bundle, null, 2)
   const blob = new Blob([json], { type: 'application/json' })
   const url = URL.createObjectURL(blob)

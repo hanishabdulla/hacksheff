@@ -385,8 +385,8 @@ export function Workshop({
           )}
           <button
             className={`live3d-trigger-btn ${liveVoice.isActive ? "is-active" : ""}`}
-            aria-label={liveVoice.isActive ? "End live 3D voice" : "Talk to Chalk in 3D"}
-            title="Live back-and-forth voice with Chalk while it sees your 3D simulation"
+            aria-label={liveVoice.isActive ? "End live 3D voice" : "Talk to markr in 3D"}
+            title="Live back-and-forth voice with markr while it sees your 3D simulation"
             onClick={liveVoice.toggle}
           >
             <span

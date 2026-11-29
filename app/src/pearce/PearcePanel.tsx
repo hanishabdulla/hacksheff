@@ -1799,7 +1799,7 @@ export function PearcePanel({
     const controller = new AbortController()
     tutorAbortRef.current = controller
     const reqSeq = ++tutorReqSeqRef.current
-    setTutorNote({ part: target.name, text: `Asking Chalk about ${target.name}…`, loading: true })
+    setTutorNote({ part: target.name, text: `Asking markr about ${target.name}…`, loading: true })
     try {
       const answer = onAskChalkPart
         ? await onAskChalkPart(ctx, controller.signal)
@@ -1973,8 +1973,8 @@ export function PearcePanel({
             </div>
             <p className="pearce-reassembly-sub">
               {reassemblyState.completed
-                ? 'Every piece is snapped back into place! Tell Chalk why your assembly order worked.'
-                : 'Tap any floating piece in 3D (or click a chip below) to fit it back, and explain your reasoning to Chalk.'}
+                ? 'Every piece is snapped back into place! Tell markr why your assembly order worked.'
+                : 'Tap any floating piece in 3D (or click a chip below) to fit it back, and explain your reasoning to markr.'}
             </p>
             <div className="pearce-reassembly-chips">
               {reassemblyState.fitted.map((p) => (
@@ -2302,7 +2302,7 @@ export function PearcePanel({
                     onClick={() => void askChalkAboutPart()}
                   >
                     <MessageSquare size={13} />
-                    <span>{tutorNote?.loading ? 'Asking Chalk…' : 'Ask markr about this part'}</span>
+                    <span>{tutorNote?.loading ? 'Asking markr…' : 'Ask markr about this part'}</span>
                   </button>
                 </div>
                 <div className="pearce-drawer-foot">
@@ -2369,14 +2369,14 @@ export function PearcePanel({
             >
               <MessageSquare size={13} />
               <span>
-                {tutorNote?.loading ? 'Asking Chalk…' : `Ask Chalk about ${activePartTarget.name}`}
+                {tutorNote?.loading ? 'Asking markr…' : `Ask markr about ${activePartTarget.name}`}
               </span>
             </button>
           )}
           {tutorNote && (
             <div className="pearce-tutor-card" role="status" aria-busy={tutorNote.loading}>
               <div className="pearce-tutor-card-head">
-                <span>Chalk · {tutorNote.part}</span>
+                <span>markr · {tutorNote.part}</span>
                 <button
                   type="button"
                   aria-label="Dismiss tutor note"

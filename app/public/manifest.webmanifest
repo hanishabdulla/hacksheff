@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Chalk — Science notebook",
-  "short_name": "Chalk",
+  "name": "markr — Science notebook",
+  "short_name": "markr",
   "description": "A handwritten science notebook with local simulations, 3D CAD models and an optional Gemini tutor. Works offline.",
   "start_url": "/",
   "scope": "/",

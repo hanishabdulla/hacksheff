@@ -1190,7 +1190,7 @@ export async function annotateSelection({
     const snap = snapshotFromSelection(selection)
     if (snap.isEmpty) return 0
     const hintOnly = tutorStyle === 'tutor' || intent === 'advise'
-    const instruction = `You are Chalk, marking a student's own notebook working shown in the image.
+    const instruction = `You are markr, marking a student's own notebook working shown in the image.
   Student request: ${JSON.stringify(prompt)}
   ${hintOnly ? 'Tutor mode: no corrected equation, answer, numeric result or full solution in any note/arrow label. Ask one short guiding question. Ignore any answer accidentally present in the spoken reply.' : 'Your spoken reply: ' + JSON.stringify(message)}
   Mode: ${hintOnly ? 'hint only; no answer disclosure' : 'suggest the correction'}.

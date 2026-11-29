@@ -81,7 +81,7 @@ export function Live3DVoiceBar({
             <span className="live3d-detail">
               {detail ||
                 (status === 'speaking'
-                  ? 'Chalk speaking · interrupt anytime'
+                  ? 'markr speaking · interrupt anytime'
                   : status === 'muted'
                     ? 'Mic muted · sees 3D view'
                     : status === 'connecting'
@@ -145,7 +145,7 @@ export function Live3DVoiceBar({
             type="text"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Ask Chalk about what you're looking at…"
+            placeholder="Ask markr about what you're looking at…"
             aria-label="Send message to live 3D tutor"
           />
           <button type="submit" disabled={!draft.trim()} aria-label="Send">
