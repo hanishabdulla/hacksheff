@@ -10,6 +10,8 @@ import {
 import { Tldraw, getPointerInfo, useValue, type Editor, type TLPageId } from 'tldraw'
 import { WidgetShapeUtil } from '../shapes/WidgetShapeUtil'
 import { readWidgetMessage, WIDGET_SCROLL_MESSAGE } from '../shapes/widgetSecurity'
+import { ChalkMarkShapeUtil } from './layers/ChalkMarkShape'
+import { layerShapeVisibility } from './layers/sessions'
 import { AttachmentShapeUtil } from './AttachmentShape'
 import { Paper, PagePreviewContext } from './Paper'
 import {
@@ -19,7 +21,7 @@ import {
   clampToPaper,
   PAGE_PADDING,
 } from './scroll-layout'
-const SHAPES = [WidgetShapeUtil, AttachmentShapeUtil]
+const SHAPES = [WidgetShapeUtil, AttachmentShapeUtil, ChalkMarkShapeUtil]
 const COMPONENTS = { Background: Paper }
 /** Native vertical scrolling owns document position; tldraw only edits the active sheet. */
 const localAssetUrls = getAssetUrls({ baseUrl: '/tldraw' })
@@ -306,6 +308,7 @@ export function NotebookViewport({
             <Tldraw
               assetUrls={localAssetUrls}
               hideUi
+              getShapeVisibility={layerShapeVisibility}
               persistenceKey="chalk-tutor-v1"
               shapeUtils={SHAPES}
               components={COMPONENTS}

@@ -1,0 +1,18 @@
+.ask-chalk { position: fixed; z-index: 320; width: 248px; color: #42494e; }
+.chalk-voice-pill { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 28px; background: #fbfaf7f5; border: 1px solid #ddded9; box-shadow: 0 4px 18px #1c253312; backdrop-filter: blur(16px); }
+.ask-chalk button { appearance: none; border: 0; background: transparent; color: inherit; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; -webkit-touch-callout: none; }
+.ask-chalk button:focus-visible { outline: 2px solid #697992; outline-offset: 2px; }
+.ask-chalk button:disabled { opacity: .4; cursor: default; }
+.chalk-layer-palette { display: grid; grid-template-columns: repeat(4, 36px); gap: 3px; }
+.chalk-layer-color { display: flex; flex-direction: column; align-items: center; }
+.ask-chalk .chalk-layer-select { width: 36px; height: 36px; border-radius: 50%; }
+.chalk-layer-select span { width: 17px; height: 17px; border-radius: 50%; background: var(--layer-color); box-shadow: inset 0 0 0 1px #0001; }
+.chalk-layer-select.selected span { outline: 1px solid var(--layer-color); outline-offset: 4px; }
+.ask-chalk .chalk-layer-eye { height: 24px; width: 36px; color: #8c9294; }
+.chalk-pill-divider { width: 1px; height: 22px; background: #dfe1dc; margin-top: 7px; }
+.ask-chalk .chalk-pill-mic { width: 38px; height: 36px; border-radius: 50%; }
+.chalk-pill-mic.is-live { background: #e8eeea; color: #456c59; }
+.chalk-layer-status { display: block; margin: 7px 0 0; text-align: center; font-size: 10px; line-height: 1.4; color: #7a8288; }
+.chalk-layer-caption { position: fixed; bottom: 52px; left: 50%; transform: translateX(-50%); width: min(540px, calc(100vw - 40px)); box-sizing: border-box; margin: 0; padding: 10px 16px; border-radius: 14px; background: #fbfaf7f2; color: #454c54; font-size: 13px; line-height: 1.5; max-height: 62px; overflow: hidden; box-shadow: 0 2px 12px #1c25330c; pointer-events: none; }
+@media (hover:hover) { .ask-chalk button:hover:not(:disabled) { background: #e9ece7; } }
+@media (pointer:coarse) { .chalk-layer-palette { grid-template-columns: repeat(4, 40px); gap: 0; } .ask-chalk .chalk-layer-select { width: 40px; height: 40px; } .ask-chalk .chalk-layer-eye { width: 40px; height: 32px; } .ask-chalk .chalk-pill-mic { height: 40px; } .chalk-voice-pill { gap: 6px; padding: 8px; } }

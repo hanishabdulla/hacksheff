@@ -24,10 +24,10 @@ const result = {
     'Fresh server-only live Gemini interpretation of synthetic handwritten-style outline strokes; real local contour extrusion, not general semantic 3D reconstruction',
   providerMocks: false,
   errors,
-  tts: [],
+  liveTokens: [],
 }
 page.on('response', async (response) => {
-  if (response.url().endsWith('/api/tts')) result.tts.push({ status: response.status() })
+  if (response.url().endsWith('/api/live-token')) result.liveTokens.push({ status: response.status() })
 })
 async function mountedEditor() {
   await page.waitForFunction(() => {
@@ -219,7 +219,7 @@ try {
       parts: result.geometry.parts.length,
       vertices: result.geometry.vertices,
       sourceIds: result.attachment.sourceIds.length,
-      tts: result.tts,
+      liveTokens: result.liveTokens,
       errors,
       scope: result.scope,
     })

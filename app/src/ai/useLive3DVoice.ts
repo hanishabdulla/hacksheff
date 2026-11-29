@@ -10,11 +10,15 @@ import {
 export interface UseLive3DVoiceOptions {
   apiKey?: string
   tutorStyle?: TutorStyle
-  workspaceKind: 'pearce' | 'workshop'
+  workspaceKind: 'pearce' | 'workshop' | 'notebook'
+  systemInstruction?: string
+  onTurn?: (turn: { speaker: 'user' | 'ai'; text: string }) => void
+  onInterrupted?: () => void
+  onStop?: () => void
   getContextSummary: () => string
   captureFrameJpeg: () => string | null
   tools: FunctionDeclaration[]
-  onToolCall: (name: string, args: Record<string, unknown>) => Live3DToolResult
+  onToolCall: (name: string, args: Record<string, unknown>) => Live3DToolResult | Promise<Live3DToolResult>
 }
 
 export function useLive3DVoice(options: UseLive3DVoiceOptions) {
@@ -37,6 +41,7 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
       clearTimeout(actionTimerRef.current)
       actionTimerRef.current = null
     }
+    optsRef.current.onStop?.()
     sessionRef.current?.disconnect()
     sessionRef.current = null
     setStatus('idle')
@@ -48,7 +53,7 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
     setActionChip('')
   }, [])
 
-  const start = useCallback(() => {
+  const start = useCallback((microphone = true, initialText?: string) => {
     if (sessionRef.current) {
       stop()
       return
@@ -58,21 +63,29 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
       apiKey: opts.apiKey || '',
       tutorStyle: opts.tutorStyle || 'explain',
       workspaceKind: opts.workspaceKind,
+      systemInstruction: opts.systemInstruction,
+      microphone,
       getContextSummary: () => optsRef.current.getContextSummary(),
       captureFrameJpeg: () => optsRef.current.captureFrameJpeg(),
       tools: opts.tools,
-      onToolCall: (name, args) => optsRef.current.onToolCall(name, args),
+      onToolCall: (name, args) => opts.onToolCall(name, args),
       callbacks: {
         onStatus: (next, info) => {
+          if (sessionRef.current !== session) return
+          if (next === 'idle' || next === 'error') opts.onStop?.()
           setStatus(next)
+          if (next === 'muted') setMuted(true)
+          if (next === 'listening') setMuted(false)
           if (info !== undefined) setDetail(info)
-          if (next === 'idle') {
+          if (next === 'idle' || next === 'error') {
             sessionRef.current = null
             setMicLevel(0)
             setAiLevel(0)
           }
         },
         onCaption: (next) => setCaption(next),
+        onTurn: turn => opts.onTurn?.(turn),
+        onInterrupted: () => optsRef.current.onInterrupted?.(),
         onAction: (label) => {
           setActionChip(label)
           if (actionTimerRef.current) clearTimeout(actionTimerRef.current)
@@ -88,10 +101,12 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
       },
     })
     sessionRef.current = session
-    setMuted(false)
+    setMuted(!microphone)
     setCaption(null)
     setActionChip('')
-    void session.start()
+    void session.start().then(ok => {
+      if (ok && sessionRef.current === session && initialText) session.sendTextMessage(initialText)
+    })
   }, [stop])
 
   const toggle = useCallback(() => {
@@ -106,14 +121,15 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
   const toggleMute = useCallback(() => {
     const s = sessionRef.current
     if (!s) return
-    const next = !s.isMuted
-    s.setMuted(next)
-    setMuted(next)
-  }, [])
+    if (muted) {
+      void s.enableMicrophone().then(ok => { if (ok) { s.setMuted(false); setMuted(false) } })
+    } else { s.setMuted(true); setMuted(true) }
+  }, [muted])
 
   const sendText = useCallback((text: string) => {
-    sessionRef.current?.sendTextMessage(text)
-  }, [])
+    if (sessionRef.current?.isConnected) sessionRef.current.sendTextMessage(text)
+    else if (!sessionRef.current) start(false, text)
+  }, [start])
 
   const notifyInteraction = useCallback((summary?: string) => {
     sessionRef.current?.notifyInteraction(summary)
@@ -146,5 +162,6 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
     toggleMute,
     sendText,
     notifyInteraction,
+    interrupt: () => sessionRef.current?.interrupt(),
   }
 }

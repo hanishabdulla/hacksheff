@@ -1,9 +1,9 @@
-// Real provider tests: fresh profile, same-origin server credentials only. No provider mocks.
+// Real provider tests: fresh profile, same-origin server credentials only. Real interpretation; Live read-aloud disabled in this source-edit probe.
 import assert from 'node:assert/strict'
 import { launch,boot,editor,lasso,ask,outlines,shapes,save,dir } from './stabilisation-browser-helpers.mjs'
 const {browser,page,context,errors}=await launch()
+await context.route('**/api/live-token',r=>r.fulfill({status:503,json:{error:'Voice tested separately; source-edit run retains written answers.'}}))
 const results=[],cloud=[],diagnostics=[]
-await context.route('**/api/tts',r=>r.fulfill({status:503,json:{error:'Speech tested separately; source-edit run uses text.'}}))
 await page.exposeFunction('recordAuditStage',e=>diagnostics.push(e))
 await page.addInitScript(()=>window.addEventListener('chalk-diagnostic',e=>window.recordAuditStage(e.detail)))
 await page.evaluate(()=>window.addEventListener('chalk-diagnostic',e=>window.recordAuditStage(e.detail)))

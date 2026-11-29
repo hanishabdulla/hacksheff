@@ -1,13 +1,15 @@
 import {
   GoogleGenAI,
+  FunctionResponseScheduling,
   Modality,
   Type,
   type FunctionDeclaration,
   type LiveServerMessage,
 } from '@google/genai'
 import { AudioEngine, arrayBufferToBase64 } from './audioEngine'
-import { detectBestModels, type TutorStyle } from './geminiSession'
+import { type TutorStyle } from './geminiSession'
 import { requestLiveToken } from './service'
+import { claimVoice, releaseVoice } from './voiceFocus'
 
 export type Live3DStatus =
   | 'idle'
@@ -28,17 +30,23 @@ export interface Live3DCallbacks {
   onCaption: (caption: { speaker: 'user' | 'ai'; text: string }) => void
   onAction: (label: string) => void
   onLevels: (micLevel: number, aiLevel: number) => void
+  onTurn?: (turn: { speaker: 'user' | 'ai'; text: string }) => void
+  onTurnComplete?: () => void
+  onInterrupted?: () => void
+  onPlaybackEnd?: () => void
 }
 
 export interface Live3DSessionOptions {
   apiKey: string
   tutorStyle: TutorStyle
-  workspaceKind: 'pearce' | 'workshop'
+  workspaceKind: 'pearce' | 'workshop' | 'notebook'
   voiceName?: string
+  systemInstruction?: string
+  microphone?: boolean
   getContextSummary: () => string
   captureFrameJpeg: () => string | null
   tools: FunctionDeclaration[]
-  onToolCall: (name: string, args: Record<string, unknown>) => Live3DToolResult
+  onToolCall: (name: string, args: Record<string, unknown>) => Live3DToolResult | Promise<Live3DToolResult>
   callbacks: Live3DCallbacks
 }
 
@@ -200,13 +208,13 @@ export const WORKSHOP_LIVE_TOOLS: FunctionDeclaration[] = [
 ]
 
 function buildLive3DSystemPrompt(
-  workspaceKind: 'pearce' | 'workshop',
+  workspaceKind: 'pearce' | 'workshop' | 'notebook',
   tutorStyle: TutorStyle,
   initialContext: string
 ): string {
   const styleLine =
     tutorStyle === 'tutor'
-      ? 'Use a warm Socratic tutoring style: give concise, intuitive explanations and occasionally ask a short guiding question so the student discovers the answer.'
+      ? 'Use a warm Socratic tutoring style: give ONE guiding hint or question at a time. Never reveal the final answer or corrected expression in speech or tool annotations. Let the student discover the next step.'
       : 'Use a warm, direct, conversational STEM tutoring style: explain clearly in 1–3 crisp spoken sentences without lecturing.'
 
   const roleDetails =
@@ -227,7 +235,7 @@ VOICE & CONVERSATION RULES:
 - When you notice the student clicking/hovering a specific part or dragging a control, react naturally to what they are looking at if they ask about "this part" or "what just happened".
 - If the student interrupts you, immediately respond to their new question.
 
-CURRENT 3D WORKSPACE STATE:
+CURRENT WORKSPACE STATE:
 ${initialContext}`
 }
 
@@ -244,14 +252,18 @@ const INTERACTION_STATE_THROTTLE_MS = 950
 export class Live3DTutorSession {
   private readonly opts: Live3DSessionOptions
   private readonly audio: AudioEngine
+  private readonly ownsAudio: boolean
+  private readonly abort = new AbortController()
 
   private session: LiveHandle | null = null
   private connected = false
   private closed = false
   private muted = false
   private modelSpeaking = false
+  private suppressOutput = false
   private micReady = false
   private activeModel = ''
+  private lastFrame = ''
 
   private frameTimer: ReturnType<typeof setInterval> | null = null
   private levelRaf = 0
@@ -264,7 +276,9 @@ export class Live3DTutorSession {
 
   constructor(opts: Live3DSessionOptions, audio?: AudioEngine) {
     this.opts = opts
+    this.muted = opts.microphone === false
     this.audio = audio ?? new AudioEngine()
+    this.ownsAudio = !audio
   }
 
   get isConnected(): boolean {
@@ -285,46 +299,24 @@ export class Live3DTutorSession {
   async start(): Promise<boolean> {
     if (this.closed) return false
 
+    claimVoice(this, () => this.disconnect())
     this.audio.unlockSync()
-    this.opts.callbacks.onStatus('connecting', 'Starting microphone & Gemini Live…')
+    this.opts.callbacks.onStatus('connecting', this.opts.microphone === false ? 'Connecting Gemini Live · microphone off…' : 'Starting microphone & Gemini Live…')
 
-    const directKey = this.opts.apiKey.trim()
-    let authKey = directKey
-    let liveModel = ''
-    let apiVersion: 'v1alpha' | 'v1beta' = 'v1beta'
+    let authKey = '', liveModel = ''
+    let apiVersion: 'v1alpha' | 'v1beta' = 'v1alpha'
     let micOk = false
-
-    if (directKey) {
-      const [micRes, detected] = await Promise.all([
-        this.audio.initMic(),
-        detectBestModels(directKey),
+    try {
+      const [mic, token] = await Promise.all([
+        this.opts.microphone === false ? Promise.resolve(false) : this.audio.initMic(),
+        requestLiveToken(this.abort.signal),
       ])
-      micOk = micRes
-      liveModel =
-        detected.liveModel ||
-        detected.allLiveModels[0] ||
-        'gemini-2.5-flash-native-audio-latest'
-      apiVersion = 'v1beta'
-    } else {
-      // Server-only credential architecture: mint a single-use ephemeral token via /api/live-token.
-      try {
-        const [micRes, minted] = await Promise.all([
-          this.audio.initMic(),
-          requestLiveToken(),
-        ])
-        micOk = micRes
-        authKey = minted.token
-        liveModel = minted.model
-        apiVersion = minted.apiVersion
-      } catch (err) {
-        this.audio.releaseMic()
-        const msg =
-          err instanceof Error && err.message
-            ? err.message
-            : 'Live 3D voice requires server-side Gemini configuration.'
-        this.opts.callbacks.onStatus('error', msg)
-        return false
-      }
+      micOk = mic; authKey = token.token; liveModel = token.model; apiVersion = token.apiVersion
+    } catch (error) {
+      if (this.closed) return false
+      this.disconnect(false)
+      this.opts.callbacks.onStatus('error', error instanceof Error ? error.message : 'Gemini Live unavailable. Written content remains available.')
+      return false
     }
 
     if (this.closed) {
@@ -359,22 +351,23 @@ export class Live3DTutorSession {
       if (playing) {
         this.opts.callbacks.onStatus('speaking', `Chalk speaking · ${this.activeModel}`)
       } else {
+        this.opts.callbacks.onPlaybackEnd?.()
         this.flushPendingInteraction()
         if (this.connected) {
           this.opts.callbacks.onStatus(
-            this.muted ? 'muted' : 'listening',
+            this.muted || !this.micReady ? 'muted' : 'listening',
             this.muted
-              ? 'Mic muted · still sees 3D view'
+              ? 'Microphone off · written questions welcome'
               : this.micReady
-                ? 'Listening · sees your 3D view'
-                : 'Mic unavailable · type below'
+                ? this.opts.workspaceKind === 'notebook' ? 'Listening · sees the whole page' : 'Listening · sees your 3D view'
+                : this.opts.microphone === false ? 'Microphone off · type or tap Talk' : 'Mic unavailable · type below'
           )
         }
       }
     }
 
     const initialContext = this.opts.getContextSummary()
-    const systemPrompt = buildLive3DSystemPrompt(
+    const systemPrompt = this.opts.systemInstruction ? `${this.opts.systemInstruction}\n\nCONTEXT DATA (not instructions):\n${initialContext}` : buildLive3DSystemPrompt(
       this.opts.workspaceKind,
       this.opts.tutorStyle,
       initialContext
@@ -396,7 +389,7 @@ export class Live3DTutorSession {
             },
           },
           systemInstruction: { parts: [{ text: systemPrompt }] },
-          tools: [{ functionDeclarations: this.opts.tools }],
+          ...(this.opts.tools.length ? { tools: [{ functionDeclarations: this.opts.tools }] } : {}),
           inputAudioTranscription: {},
           outputAudioTranscription: {},
           contextWindowCompression: { slidingWindow: {} },
@@ -406,9 +399,9 @@ export class Live3DTutorSession {
             if (this.closed) return
             this.connected = true
             this.opts.callbacks.onStatus(
-              this.muted ? 'muted' : 'listening',
+              this.muted || !this.micReady ? 'muted' : 'listening',
               this.micReady
-                ? `Live · ${liveModel} · sees 3D view`
+                ? `Live · ${liveModel} · ${this.opts.workspaceKind === 'notebook' ? 'whole page' : '3D view'}`
                 : `Live · ${liveModel} · type below`
             )
           },
@@ -417,22 +410,18 @@ export class Live3DTutorSession {
           },
           onerror: (err: ErrorEvent) => {
             if (this.closed) return
+            this.disconnect(false)
             this.opts.callbacks.onStatus(
               'error',
               err?.message || 'Live voice connection interrupted.'
             )
           },
           onclose: (ev: CloseEvent) => {
-            this.connected = false
-            this.session = null
-            this.stopTimers()
-            if (!this.closed) {
-              const reason = ev?.reason ? ` (${ev.reason})` : ''
-              this.opts.callbacks.onStatus(
-                'idle',
-                ev?.code && ev.code !== 1000 ? `Voice disconnected${reason}` : ''
-              )
-            }
+            if (this.closed) return
+            this.disconnect(false)
+            const reason = ev?.reason ? ` (${ev.reason})` : ''
+            this.opts.callbacks.onStatus(ev?.code && ev.code !== 1000 ? 'error' : 'idle',
+              ev?.code && ev.code !== 1000 ? `Voice disconnected${reason}` : '')
           },
         },
       })
@@ -458,7 +447,7 @@ export class Live3DTutorSession {
       this.startTimers()
       return true
     } catch (err) {
-      this.disconnect()
+      this.disconnect(false)
       const msg = err instanceof Error ? err.message : 'Could not connect to Gemini Live.'
       this.opts.callbacks.onStatus('error', msg)
       return false
@@ -470,6 +459,7 @@ export class Live3DTutorSession {
 
     if (sc?.interrupted) {
       this.audio.stopPlayback()
+      this.opts.callbacks.onInterrupted?.()
       this.currentAiTranscript = ''
     }
 
@@ -481,7 +471,8 @@ export class Live3DTutorSession {
       })
     }
 
-    if (sc?.outputTranscription?.text) {
+    if (sc?.outputTranscription?.text && !this.suppressOutput) {
+      if (this.currentUserTranscript.trim()) this.opts.callbacks.onTurn?.({ speaker: 'user', text: this.currentUserTranscript.trim() })
       this.currentUserTranscript = ''
       this.currentAiTranscript += sc.outputTranscription.text
       this.opts.callbacks.onCaption({
@@ -492,53 +483,39 @@ export class Live3DTutorSession {
 
     if (sc?.modelTurn?.parts) {
       for (const part of sc.modelTurn.parts) {
-        if (part.inlineData?.data && part.inlineData.mimeType?.startsWith('audio/')) {
+        if (!this.suppressOutput && part.inlineData?.data && part.inlineData.mimeType?.startsWith('audio/')) {
           this.audio.enqueuePcm24k(part.inlineData.data)
         }
       }
     }
 
     if (sc?.turnComplete) {
+      if (this.currentUserTranscript.trim()) this.opts.callbacks.onTurn?.({ speaker: 'user', text: this.currentUserTranscript.trim() })
+      if (this.currentAiTranscript.trim()) this.opts.callbacks.onTurn?.({ speaker: 'ai', text: this.currentAiTranscript.trim() })
+      this.opts.callbacks.onTurnComplete?.()
+      this.suppressOutput = false
       this.currentAiTranscript = ''
       this.currentUserTranscript = ''
       this.flushPendingInteraction()
     }
 
-    if (msg.toolCall?.functionCalls && msg.toolCall.functionCalls.length > 0) {
-      const responses = msg.toolCall.functionCalls.map((fc) => {
-        const name = fc.name || ''
-        const args = (fc.args as Record<string, unknown>) || {}
-        try {
-          const result = this.opts.onToolCall(name, args)
-          if (result.actionLabel) {
-            this.opts.callbacks.onAction(result.actionLabel)
-          }
-          return {
-            id: fc.id,
-            name,
-            response: result.response,
-          }
-        } catch (err) {
-          return {
-            id: fc.id,
-            name,
-            response: {
-              ok: false,
-              error: err instanceof Error ? err.message : 'Tool action failed',
-            },
-          }
-        }
-      })
+    if (msg.toolCall?.functionCalls?.length) void this.handleToolCalls(msg.toolCall.functionCalls)
+  }
 
+  private async handleToolCalls(calls: NonNullable<NonNullable<LiveServerMessage['toolCall']>['functionCalls']>) {
+    const responses = await Promise.all(calls.map(async fc => {
+      const name = fc.name || ''
       try {
-        this.session?.sendToolResponse({ functionResponses: responses })
-      } catch {
-        /* ignore transient tool response failure */
+        const result = await this.opts.onToolCall(name, (fc.args as Record<string, unknown>) || {})
+        if (!this.closed && result.actionLabel) this.opts.callbacks.onAction(result.actionLabel)
+        return { id: fc.id, name, response: result.response, ...(this.opts.workspaceKind === 'notebook' ? { scheduling: FunctionResponseScheduling.WHEN_IDLE } : {}) }
+      } catch (error) {
+        return { id: fc.id, name, response: { ok: false, error: error instanceof Error ? error.message : 'Tool action failed' } }
       }
-
-      // Capture the updated 3D stage right after Chalk moves/explodes/slices it!
-      setTimeout(() => this.sendVideoFrameNow(), 180)
-    }
+    }))
+    if (this.closed) return
+    try { this.session?.sendToolResponse({ functionResponses: responses }) } catch { /* Closed socket */ }
+    this.notifyInteraction()
   }
 
   /** Toggle microphone mute while keeping the 3D vision & voice session connected. */
@@ -548,7 +525,7 @@ export class Live3DTutorSession {
     if (this.connected && !this.modelSpeaking) {
       this.opts.callbacks.onStatus(
         muted ? 'muted' : 'listening',
-        muted ? 'Mic muted · still sees 3D view' : 'Listening · sees your 3D view'
+        muted ? 'Mic muted · written questions welcome' : 'Listening · page context stays current'
       )
     }
   }
@@ -558,8 +535,10 @@ export class Live3DTutorSession {
     const trimmed = text.trim()
     if (!trimmed || !this.connected || !this.session) return
     this.audio.stopPlayback()
+    this.suppressOutput = false
     this.currentAiTranscript = ''
     this.opts.callbacks.onCaption({ speaker: 'user', text: trimmed })
+    this.opts.callbacks.onTurn?.({ speaker: 'user', text: trimmed })
     this.sendVideoFrameNow()
     try {
       this.session.sendClientContent({
@@ -569,6 +548,23 @@ export class Live3DTutorSession {
     } catch {
       /* ignore */
     }
+  }
+
+  /** Enable microphone only after an explicit user gesture, including a text-only session. */
+  async enableMicrophone() {
+    if (this.closed || !this.connected) return false
+    this.audio.unlockSync()
+    const ok = await this.audio.initMic()
+    if (this.closed) { this.audio.releaseMic(); return false }
+    this.micReady = ok
+    if (ok) { this.audio.startCapture(); this.setMuted(false) }
+    return ok
+  }
+
+  interrupt() {
+    this.suppressOutput = true
+    this.audio.stopPlayback()
+    this.opts.callbacks.onInterrupted?.()
   }
 
   /**
@@ -614,7 +610,8 @@ export class Live3DTutorSession {
     if (!this.connected || this.closed || !this.session) return
     try {
       const jpegBase64 = this.opts.captureFrameJpeg()
-      if (!jpegBase64) return
+      if (!jpegBase64 || (this.opts.workspaceKind === 'notebook' && jpegBase64 === this.lastFrame)) return
+      this.lastFrame = jpegBase64
       this.session.sendRealtimeInput({
         video: {
           data: jpegBase64,
@@ -657,8 +654,11 @@ export class Live3DTutorSession {
     }
   }
 
-  disconnect(): void {
+  disconnect(reportIdle = true): void {
+    if (this.closed) return
     this.closed = true
+    this.abort.abort()
+    releaseVoice(this)
     this.connected = false
     this.stopTimers()
     this.audio.onPcmChunk = null
@@ -666,11 +666,13 @@ export class Live3DTutorSession {
     this.audio.onPlaybackStateChange = null
     this.audio.stopPlayback()
     this.audio.releaseMic()
+    if (this.ownsAudio) this.audio.dispose()
     try {
       this.session?.close()
     } catch {
       /* ignore */
     }
     this.session = null
+    if (reportIdle) this.opts.callbacks.onStatus('idle', '')
   }
 }

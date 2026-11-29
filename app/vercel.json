@@ -3,9 +3,6 @@
     "api/gemini.mjs": {
       "maxDuration": 120
     },
-    "api/tts.mjs": {
-      "maxDuration": 60
-    },
     "api/session.mjs": {
       "maxDuration": 20
     },

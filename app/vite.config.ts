@@ -19,11 +19,6 @@ export default defineConfig(({ mode }) => {
         const { handleSession } = await import('./server/session.mjs')
         await handleSession(req, res, env)
       })
-      server.middlewares.use('/api/tts', async (req: any, res: any) => {
-        // @ts-ignore Shared JavaScript server module.
-        const { handleTts } = await import('./server/tts.mjs')
-        await handleTts(req, res, env)
-      })
       server.middlewares.use('/api/gemini', async (req: any, res: any) => {
         // @ts-ignore Shared JavaScript server module.
         const { handleGemini } = await import('./server/gemini.mjs')

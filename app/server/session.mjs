@@ -50,7 +50,7 @@ export async function handleSession(req, res, env = process.env) {
       requiresCode: !auth.local,
       ...(session ? { csrfToken: session.csrfToken } : {}),
       gemini: Boolean(env.GEMINI_API_KEY),
-      tts: Boolean(env.ELEVENLABS_API_KEY),
+      live: Boolean(env.GEMINI_API_KEY),
     })
   } catch (error) {
     failure(res, error)

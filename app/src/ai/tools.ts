@@ -1,4 +1,4 @@
-import { Type, type FunctionDeclaration } from '@google/genai'
+import { Behavior, Type, type FunctionDeclaration } from '@google/genai'
 
 export const CANVAS_TOOLS: FunctionDeclaration[] = [
   {
@@ -213,3 +213,25 @@ STRICT RULES FOR EVERY TURN:
 4. ALWAYS call \`highlight\`, \`draw_arrow\`, or \`add_note\` when pointing out or annotating something drawn on the board.
 5. NEVER say pixel coordinates or tool names aloud.`
 }
+
+/** Page tutoring tools never expose student-content mutation or model-selected annotation colours. */
+export const NOTEBOOK_LIVE_TOOLS: FunctionDeclaration[] = [{
+  name: 'annotate_page',
+  behavior: Behavior.NON_BLOCKING,
+  description: 'Progressively draw 1–6 helpful marks on existing student page content. Batch related marks together. Targets are exact visual descriptions, resolved against the whole page image. Notes go in whitespace. No student content can be changed. Colours are controlled exclusively by the active conversation.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      marks: { type: Type.ARRAY, items: {
+        type: Type.OBJECT,
+        properties: {
+          kind: { type: Type.STRING, enum: ['circle', 'box', 'underline', 'highlight', 'arrow', 'note', 'freehand'] },
+          target: { type: Type.STRING, description: 'Exact existing student content to anchor this mark to.' },
+          toTarget: { type: Type.STRING, description: 'Exact destination content, required for arrows.' },
+          text: { type: Type.STRING, description: 'Short handwritten note or equation, max 180 characters. Prefer readable words and standard mathematical symbols.' },
+          points: { type: Type.ARRAY, items: { type: Type.ARRAY, items: { type: Type.NUMBER } }, description: 'For freehand: 2–100 [x,y] pairs, each 0..1000 relative to the grounded target bounds. Never viewport coordinates.' },
+        }, required: ['kind', 'target'],
+      } },
+    }, required: ['marks'],
+  },
+}]

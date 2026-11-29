@@ -307,6 +307,25 @@ export class AudioEngine {
     this.onPlaybackStateChange?.(false)
   }
 
+  /** Release a finished Live session's WebAudio resources (important for Safari's context limit). */
+  dispose(): void {
+    this.onPlaybackStateChange = null
+    this.onPcmChunk = null
+    this.onMicRms = null
+    this.stopPlayback()
+    this.releaseMic()
+    this.gainNode?.disconnect()
+    this.analyser?.disconnect()
+    if (this.ctx) {
+      this.ctx.onstatechange = null
+      void this.ctx.close().catch(() => {})
+    }
+    this.ctx = null
+    this.gainNode = null
+    this.analyser = null
+    this.workletLoaded = false
+  }
+
   getPlaybackLevel(): number {
     if (!this.analyser || this.activeSources.size === 0) return 0
     this.analyser.getByteTimeDomainData(this.analyserBuf)

@@ -1,0 +1,124 @@
+import { Box, createShapeId, type Editor, type TLPageId, type TLShapeId } from 'tldraw'
+import { groundTargets, type CanvasSnapshot } from '../../ai/canvasActions'
+import { AI_MODELS, createAIClient } from '../../ai/service'
+import { PAPER, placeAttachment } from '../placement'
+import { handwriting, humanizePaths, pathLength, type PenPath } from './handwriting'
+import { getPageShapes, LAYER_COLORS, ownsLayerMark, pageLayers, type ChalkLayer } from './sessions'
+import type { ChalkMarkShape } from './ChalkMarkShape'
+export type MarkKind = 'circle' | 'box' | 'underline' | 'highlight' | 'arrow' | 'note' | 'freehand'
+export interface LayerMark { kind: MarkKind; target: string; toTarget?: string; text?: string; points?: [number, number][] }
+export function validateMarks(raw: unknown): LayerMark[] {
+  if (!Array.isArray(raw) || !raw.length || raw.length > 6) throw new Error('Request 1–6 precise marks at a time.')
+  return raw.map(value => {
+    if (!value || typeof value !== 'object') throw new Error('Invalid mark.')
+    const v = value as Record<string, unknown>
+    if (Object.keys(v).some(k => !['kind', 'target', 'toTarget', 'text', 'points'].includes(k))) throw new Error('Unsupported mark property.')
+    if (!['circle', 'box', 'underline', 'highlight', 'arrow', 'note', 'freehand'].includes(String(v.kind))) throw new Error('Unsupported annotation.')
+    if (typeof v.target !== 'string' || !v.target.trim() || v.target.length > 400) throw new Error('Describe the exact existing page target.')
+    if (v.kind === 'arrow' && (typeof v.toTarget !== 'string' || !v.toTarget.trim() || v.toTarget.length > 400)) throw new Error('An arrow needs two existing targets.')
+    if (v.kind === 'note' && (typeof v.text !== 'string' || !v.text.trim() || v.text.length > 180)) throw new Error('Keep handwritten notes to 180 characters.')
+    if (v.kind === 'freehand' && (!Array.isArray(v.points) || v.points.length < 2 || v.points.length > 100 || v.points.some(p => !Array.isArray(p) || p.length !== 2 || p.some(n => typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1000)))) throw new Error('Freehand needs 2–100 bounded coordinate pairs.')
+    return v as unknown as LayerMark
+  })
+}
+export function markPaths(mark: LayerMark, box: Box, to?: Box, noteBox?: Box): PenPath[] {
+  const x = box.x, y = box.y, w = box.w, h = box.h
+  switch (mark.kind) {
+    case 'circle': return [Array.from({ length: 81 }, (_, i) => {
+      const t = i / 80 * Math.PI * 2
+      return [x + w / 2 + Math.cos(t) * (w / 2 + 3) * (1 + Math.sin(t * 3 + .4) * .015), y + h / 2 + Math.sin(t) * (h / 2 + 4) * (1 + Math.cos(t * 4 + .8) * .019)]
+    })]
+    case 'box': return [[[x, y], [x + w, y + 1], [x + w - 1, y + h], [x, y + h - 1], [x, y]]]
+    case 'underline': return [[[x, y + h], [x + w * .4, y + h + 1], [x + w, y + h - 1]]]
+    case 'highlight': return [[[x, y + h * .7], [x + w, y + h * .7]]]
+    case 'arrow': {
+      if (!to) throw new Error('Arrow endpoint was not grounded.')
+      const a: [number, number] = [box.midX, box.midY], b: [number, number] = [to.midX, to.midY]
+      const angle = Math.atan2(b[1] - a[1], b[0] - a[0]), tip = 12
+      return [[a, b], [[b[0] - tip * Math.cos(angle - .45), b[1] - tip * Math.sin(angle - .45)], b], [[b[0] - tip * Math.cos(angle + .45), b[1] - tip * Math.sin(angle + .45)], b]]
+    }
+    case 'note': { const p = noteBox || box; return handwriting(mark.text!, p.x, p.y, p.w - 12) }
+    case 'freehand': return [mark.points!.map(([px, py]) => [x + px / 1000 * w, y + py / 1000 * h])]
+  }
+}
+export class LayerDrawing {
+  private controller = new AbortController()
+  private pending = new Set<TLShapeId>()
+  private seen = new Set<string>()
+  private count = 0
+  constructor(private editor: Editor, readonly pageId: TLPageId, readonly layer: ChalkLayer) {}
+  cancel() {
+    this.controller.abort()
+    const ids = [...this.pending].filter(id => this.editor.getShape(id))
+    this.editor.run(() => this.editor.deleteShapes(ids), { ignoreShapeLock: true, history: 'ignore' })
+    this.pending.clear()
+  }
+  private check() {
+    this.controller.signal.throwIfAborted()
+    if (this.editor.getCurrentPageId() !== this.pageId || !Object.values(pageLayers(this.editor, this.pageId).sessions).some(s => s.id === this.layer.id && s.visible)) throw new DOMException('Session changed', 'AbortError')
+  }
+  async draw(raw: unknown, snapshot: CanvasSnapshot, tutorStyle: 'tutor' | 'explain') {
+    this.check()
+    const marks = validateMarks(raw)
+    if (this.count + marks.length > 30) throw new Error('Enough marks for now. Start a new conversation turn before adding more.')
+    const targets = [...new Set(marks.flatMap(m => [m.target, ...(m.toTarget ? [m.toTarget] : [])]))]
+    const grounded = await groundTargets(createAIClient(), AI_MODELS.flash, this.editor, snapshot, targets, this.controller.signal)
+    this.check()
+    let added = 0
+    for (const original of marks) {
+      const mark = tutorStyle === 'tutor' && original.kind === 'note' ? { ...original, text: 'Which rule could help here?' } : original
+      const signature = JSON.stringify(mark)
+      if (this.seen.has(signature)) continue
+      const existing = getPageShapes(this.editor, this.pageId).filter(s => ownsLayerMark(s, this.pageId, this.layer.id))
+      if (existing.some(s => s.meta.chalkSignature === signature)) { this.seen.add(signature); continue }
+      let noteBox: Box | undefined
+      if (mark.kind === 'note') {
+        const occupied = this.editor.getCurrentPageShapes().filter(s => !this.editor.isShapeHidden(s)).map(s => this.editor.getShapePageBounds(s)).filter((b): b is Box => !!b)
+        const width = Math.min(330, Math.max(150, mark.text!.length * 10)), height = Math.ceil(mark.text!.length * 15 / width) * 30 + 25
+        const slot = placeAttachment(grounded.get(mark.target)!, occupied, { w: width, h: height })
+        if (!slot) throw new Error('There is no clear space for a handwritten note. Use a circle or underline instead.')
+        noteBox = new Box(slot.x, slot.y, slot.w, slot.h)
+      }
+      const inset = mark.kind === 'highlight' ? 12 : 5
+      const paths = humanizePaths(markPaths(mark, grounded.get(mark.target)!, mark.toTarget ? grounded.get(mark.toTarget) : undefined, noteBox), signature)
+        .map(path => path.map(([x, y]) => [Math.max(inset, Math.min(PAPER.w - inset, x)), Math.max(inset, Math.min(PAPER.h - inset, y))] as [number, number]))
+      this.check()
+      const points = paths.flat(), xs = points.map(p => p[0]), ys = points.map(p => p[1])
+      const x = Math.min(...xs) - 3, y = Math.min(...ys) - 3
+      const id = createShapeId(), color = LAYER_COLORS.find(c => c.id === this.layer.color)!.hex
+      this.pending.add(id)
+      this.editor.run(() => this.editor.createShape<ChalkMarkShape>({
+        id, type: 'chalk-mark', x, y, isLocked: true, opacity: mark.kind === 'highlight' ? .22 : .82,
+        props: { w: Math.max(...xs) - x + 3, h: Math.max(...ys) - y + 3, paths: JSON.stringify(paths.map(p => p.map(([px, py]) => [px - x, py - y]))), color, width: mark.kind === 'highlight' ? Math.min(22, grounded.get(mark.target)!.h * .6) : 1.9, progress: 0 },
+        meta: { ai: true, chalkLayer: { pageId: this.pageId, sessionId: this.layer.id }, chalkSignature: signature, text: mark.text || '', markKind: mark.kind },
+      }), { history: 'ignore' })
+      try {
+        const length = paths.reduce((n, path) => n + pathLength(path), 0)
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        const duration = reduce ? 180 : Math.max(500, Math.min(6500, length * (mark.kind === 'note' ? 3.4 : 1.5)))
+        await new Promise<void>((resolve, reject) => {
+          const started = performance.now(), signal = this.controller.signal
+          let frame = 0, last = 0
+          const abort = () => { cancelAnimationFrame(frame); reject(signal.reason) }
+          signal.addEventListener('abort', abort, { once: true })
+          const tick = (now: number) => {
+            try { this.check() } catch (error) { signal.removeEventListener('abort', abort); reject(error); return }
+            const progress = Math.min(1, (now - started) / duration)
+            if (now - last > 35 || progress === 1) {
+              this.editor.run(() => this.editor.updateShape<ChalkMarkShape>({ id, type: 'chalk-mark', props: { progress } }), { ignoreShapeLock: true, history: 'ignore' })
+              last = now
+            }
+            if (progress < 1) frame = requestAnimationFrame(tick)
+            else { signal.removeEventListener('abort', abort); resolve() }
+          }
+          frame = requestAnimationFrame(tick)
+        })
+      } catch (error) {
+        this.editor.run(() => this.editor.deleteShapes([id]), { ignoreShapeLock: true, history: 'ignore' })
+        throw error
+      } finally { this.pending.delete(id) }
+      this.seen.add(signature); this.count++; added++
+    }
+    return { response: { ok: true, added }, actionLabel: 'Drawing on your page' }
+  }
+}

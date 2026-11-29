@@ -10,6 +10,7 @@ import {
   Highlighter,
   ImagePlus,
   LassoSelect,
+  Sparkle,
   MousePointer2,
   PenLine,
   Type,
@@ -36,11 +37,15 @@ export function Toolbar({
   tool,
   onTool,
   onImage,
+  askOpen,
+  onAsk,
 }: {
   editor: Editor | null
   tool: NotebookTool
   onTool: (tool: NotebookTool) => void
   onImage: () => void
+  askOpen: boolean
+  onAsk: () => void
 }) {
   const current = useValue(
     'drawing options',
@@ -67,6 +72,9 @@ export function Toolbar({
             <span>{label}</span>
           </button>
         ))}
+        <button id="ask-chalk-trigger" aria-expanded={askOpen} className={`drawing-tool ${askOpen ? 'selected' : ''}`} aria-label="Ask Chalk" title="Ask Chalk — talk about the whole page" aria-pressed={askOpen} onClick={onAsk}>
+          <Sparkle size={22} strokeWidth={1.65} /><span>Ask Chalk</span>
+        </button>
         <button
           className="drawing-tool"
           aria-label="Insert image"

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { placeAttachment, overlaps, PAPER } from './placement'
-import { SilenceDetector, captionCues } from './voice'
+import { SilenceDetector } from './voice'
 import { parseInterpretation } from '../worlds/interpretation'
 import { getTextSwipeBounds } from '../worlds/selection'
 
@@ -45,20 +45,6 @@ test('silence detector permits natural pauses, times out silence, and bounds rec
   const long = new SilenceDetector(() => ended++, 0.015, 1800, 0)
   long.sample(0.1, 30001)
   assert.equal(ended, 3)
-})
-test('captions use provider sentence timestamps and retain every character', () => {
-  const text = 'Gravity restores the pendulum. Energy is conserved.'
-  const characters = [...text]
-  const cues = captionCues({
-    characters,
-    character_start_times_seconds: characters.map((_, i) => i * 0.05),
-    character_end_times_seconds: characters.map((_, i) => (i + 1) * 0.05),
-  })
-  assert.equal(cues.length, 2)
-  assert.equal(cues[0].text, 'Gravity restores the pendulum.')
-  assert.equal(cues[1].text, 'Energy is conserved.')
-  assert.equal(cues[1].start, 30 * 0.05)
-  assert.equal(cues[1].end, text.length * 0.05)
 })
 test('inspection, hints, annotations and unsupported merging route semantically without a fake simulation', () => {
   for (const intent of ['inspect', 'advise', 'annotate', 'modify_attachment']) {
