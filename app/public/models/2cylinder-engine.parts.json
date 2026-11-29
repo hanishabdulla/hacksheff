@@ -1,0 +1,331 @@
+{
+  "modelId": "2cylinder-engine",
+  "displayName": "2-Cylinder Engine",
+  "version": 1,
+  "units": "mm",
+  "parts": [
+    {
+      "id": "crankcase",
+      "nodeNames": ["node_72"],
+      "displayName": "Crankcase",
+      "function": "Forms the main central housing that supports the crankshaft and camshaft bearings. It anchors both opposed cylinder banks and encloses the lower reciprocating assembly.",
+      "connectsTo": [
+        "crankshaft",
+        "camshaft",
+        "left-cylinder-barrel",
+        "right-cylinder-barrel",
+        "valve-lifters",
+        "fasteners-and-studs"
+      ],
+      "group": "structure",
+      "synonyms": ["engine block", "crankcase housing", "main block", "housing"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_1 centered at origin (X around 0, spanning Y -181..90, Z -120..113) enclosing the crankshaft and camshaft bores."
+    },
+    {
+      "id": "crankshaft",
+      "nodeNames": ["node_9"],
+      "displayName": "Crankshaft",
+      "function": "Converts the linear reciprocating motion of the connecting rods into continuous rotational torque. Its opposing crank throws keep the two horizontal pistons synchronized.",
+      "connectsTo": [
+        "crankcase",
+        "crankshaft-timing-gear",
+        "left-connecting-rod",
+        "right-connecting-rod"
+      ],
+      "group": "cranktrain",
+      "synonyms": ["crank", "main shaft", "drive shaft"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_22 aligned along the Z axis at Y=0 with opposing throws at Z=-20 and Z=+20 matching the connecting rod big ends."
+    },
+    {
+      "id": "crankshaft-timing-gear",
+      "nodeNames": ["node_8"],
+      "displayName": "Crankshaft Timing Gear",
+      "function": "Drives the valvetrain timing gear train directly from the front end of the crankshaft. Its smaller diameter creates the 2:1 speed reduction needed for four-stroke valve timing.",
+      "connectsTo": ["crankshaft", "camshaft-timing-gear"],
+      "group": "timing",
+      "synonyms": ["crank gear", "drive timing gear", "pinion gear"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_23 (72 mm gear wheel) coaxial with the crankshaft at Y=0, front face Z=-126.5."
+    },
+    {
+      "id": "camshaft",
+      "nodeNames": ["node_12"],
+      "displayName": "Camshaft",
+      "function": "Rotates at half crankshaft speed to actuate the valve lifters with precisely timed lobes. It coordinates intake and exhaust valve opening across each engine cycle.",
+      "connectsTo": ["crankcase", "camshaft-timing-gear", "valve-lifters"],
+      "group": "timing",
+      "synonyms": ["cam", "cam shaft", "valve timing shaft"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_20 running parallel to the crankshaft along the Z axis at Y=-100 beneath the valve lifters."
+    },
+    {
+      "id": "camshaft-timing-gear",
+      "nodeNames": ["node_11"],
+      "displayName": "Camshaft Timing Gear",
+      "function": "Meshes with the crankshaft timing gear to turn the camshaft at half engine speed. Its larger tooth count maintains exact phase alignment between piston stroke and valve lift.",
+      "connectsTo": ["camshaft", "crankshaft-timing-gear"],
+      "group": "timing",
+      "synonyms": ["cam gear", "driven timing gear", "timing wheel"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_21 (138 mm gear wheel, roughly 2x crank gear diameter) coaxial with the camshaft at Y=-100, Z=-126.5."
+    },
+    {
+      "id": "left-cylinder-barrel",
+      "nodeNames": ["node_70"],
+      "displayName": "Left Cylinder Barrel",
+      "function": "Provides the precision bore and cooling fins that guide the left piston during compression and power strokes. It dissipates combustion heat into the surrounding airflow.",
+      "connectsTo": [
+        "crankcase",
+        "left-cylinder-head",
+        "left-piston",
+        "fasteners-and-studs"
+      ],
+      "group": "cylinders",
+      "synonyms": ["left cylinder", "left barrel", "left finned cylinder", "left sleeve"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_3 on the -X bank (X -226..-65, Z=-20) with external cooling fins surrounding the left piston."
+    },
+    {
+      "id": "right-cylinder-barrel",
+      "nodeNames": ["node_71"],
+      "displayName": "Right Cylinder Barrel",
+      "function": "Provides the precision bore and cooling fins that guide the right piston during compression and power strokes. It transfers combustion heat away from the cylinder wall.",
+      "connectsTo": [
+        "crankcase",
+        "right-cylinder-head",
+        "right-piston",
+        "fasteners-and-studs"
+      ],
+      "group": "cylinders",
+      "synonyms": ["right cylinder", "right barrel", "right finned cylinder", "right sleeve"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_2 on the +X bank (X +65..+226, Z=+20) symmetric to body_3."
+    },
+    {
+      "id": "left-cylinder-head",
+      "nodeNames": ["node_62"],
+      "displayName": "Left Cylinder Head",
+      "function": "Seals the outer end of the left cylinder barrel to form the combustion chamber. It houses the intake and exhaust ports, valve guides, spark plug boss, and rocker mountings.",
+      "connectsTo": [
+        "left-cylinder-barrel",
+        "left-valve-cover",
+        "left-valves-and-guides",
+        "left-rocker-assembly",
+        "left-spark-plug",
+        "valve-springs",
+        "fasteners-and-studs"
+      ],
+      "group": "cylinders",
+      "synonyms": ["left head", "left combustion head"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_8 outboard of the left cylinder barrel (X -306.4..-224, Z=-20)."
+    },
+    {
+      "id": "right-cylinder-head",
+      "nodeNames": ["node_67"],
+      "displayName": "Right Cylinder Head",
+      "function": "Seals the outer end of the right cylinder barrel to form its combustion chamber. It carries the gas-exchange ports and cooling fins on the right bank.",
+      "connectsTo": ["right-cylinder-barrel", "right-valve-cover", "fasteners-and-studs"],
+      "group": "cylinders",
+      "synonyms": ["right head", "right combustion head"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_4 outboard of the right cylinder barrel (X +224..+306.4, Z=+20); right-bank valvetrain subparts are omitted or merged in the source CAD."
+    },
+    {
+      "id": "left-valve-cover",
+      "nodeNames": ["node_58"],
+      "displayName": "Left Valve Cover",
+      "function": "Encloses the outer rocker arm and valve spring cavity on the left cylinder head. It retains lubricating oil and shields the exposed valvetrain from debris.",
+      "connectsTo": ["left-cylinder-head"],
+      "group": "cylinders",
+      "synonyms": ["left rocker cover", "left tappet cover", "left head cover"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_12 capping the outer end of the left cylinder head (X -371.7..-299, Z=-20)."
+    },
+    {
+      "id": "right-valve-cover",
+      "nodeNames": ["node_66"],
+      "displayName": "Right Valve Cover",
+      "function": "Encloses the outer valve mechanism cavity on the right cylinder head. It protects the valvetrain hardware and seals the end of the cylinder assembly.",
+      "connectsTo": ["right-cylinder-head"],
+      "group": "cylinders",
+      "synonyms": ["right rocker cover", "right tappet cover", "right head cover"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_5 capping the outer end of the right cylinder head (X +299..+371.7, Z=+20)."
+    },
+    {
+      "id": "left-piston",
+      "nodeNames": ["node_2"],
+      "displayName": "Left Piston",
+      "function": "Reciprocates inside the left cylinder bore to compress the fuel-air charge and capture combustion gas pressure. Compression rings around its crown seal the chamber against blow-by.",
+      "connectsTo": ["left-cylinder-barrel", "left-wrist-pin", "left-connecting-rod"],
+      "group": "reciprocating",
+      "synonyms": ["left piston head", "piston 1"],
+      "verified": true,
+      "notes": "Verified from named glTF mesh Piston_123-844_0_Parts_1 on the -X bank (Z=-20)."
+    },
+    {
+      "id": "right-piston",
+      "nodeNames": ["node_5"],
+      "displayName": "Right Piston",
+      "function": "Reciprocates inside the right cylinder bore to compress the intake charge and transmit combustion force to the connecting rod. Its machined crown and skirt maintain bore alignment under load.",
+      "connectsTo": ["right-cylinder-barrel", "right-wrist-pin", "right-connecting-rod"],
+      "group": "reciprocating",
+      "synonyms": ["right piston head", "piston 2"],
+      "verified": true,
+      "notes": "Verified from named glTF mesh Piston_123-844_0_Parts_1 on the +X bank (Z=+20)."
+    },
+    {
+      "id": "left-wrist-pin",
+      "nodeNames": ["node_3"],
+      "displayName": "Left Wrist Pin",
+      "function": "Forms the cylindrical pivot joint linking the left piston to the small end of the left connecting rod. It allows the rod to articulate as the crank throw swings through its arc.",
+      "connectsTo": ["left-piston", "left-connecting-rod"],
+      "group": "reciprocating",
+      "synonyms": ["left gudgeon pin", "left piston pin", "left wristpin"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_24 (22x22x85 mm pin along Z) nested inside the left piston pin bosses at X=-164.7, Z=-20."
+    },
+    {
+      "id": "right-wrist-pin",
+      "nodeNames": ["node_6"],
+      "displayName": "Right Wrist Pin",
+      "function": "Forms the cylindrical pivot joint linking the right piston to the small end of the right connecting rod. It transfers combustion forces into the connecting rod while permitting angular swing.",
+      "connectsTo": ["right-piston", "right-connecting-rod"],
+      "group": "reciprocating",
+      "synonyms": ["right gudgeon pin", "right piston pin", "right wristpin"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_24 (22x22x85 mm pin along Z) nested inside the right piston pin bosses at X=+164.7, Z=+20."
+    },
+    {
+      "id": "left-connecting-rod",
+      "nodeNames": ["node_73"],
+      "displayName": "Left Connecting Rod",
+      "function": "Links the left piston wrist pin to the crankshaft throw, transmitting axial tension and compression. It converts straight-line piston travel into crank rotation.",
+      "connectsTo": ["left-piston", "left-wrist-pin", "crankshaft"],
+      "group": "reciprocating",
+      "synonyms": ["left conrod", "left con rod", "left rod"],
+      "verified": true,
+      "notes": "Verified from named glTF mesh rod_123-699_0_Parts_1 on the -X bank (Z=-20)."
+    },
+    {
+      "id": "right-connecting-rod",
+      "nodeNames": ["node_74"],
+      "displayName": "Right Connecting Rod",
+      "function": "Links the right piston wrist pin to the opposing crankshaft throw. It carries alternating compressive combustion thrust and inertial tensile loads at engine speed.",
+      "connectsTo": ["right-piston", "right-wrist-pin", "crankshaft"],
+      "group": "reciprocating",
+      "synonyms": ["right conrod", "right con rod", "right rod"],
+      "verified": true,
+      "notes": "Verified from named glTF mesh rod_123-699_0_Parts_1 on the +X bank (Z=+22)."
+    },
+    {
+      "id": "valve-lifters",
+      "nodeNames": ["node_75", "node_76", "node_77", "node_78"],
+      "displayName": "Valve Lifters",
+      "function": "Follow the spinning camshaft lobes and translate rotary cam profiles into linear pushrod motion. Four lifters ride above the camshaft to drive the intake and exhaust valves of both cylinders.",
+      "connectsTo": ["camshaft", "crankcase"],
+      "group": "valvetrain",
+      "synonyms": ["lifters", "tappets", "cam followers"],
+      "verified": true,
+      "notes": "Verified from 4 instances of named glTF mesh Lifter_123-923_0_Parts_1 positioned at Y=-100 directly above the camshaft."
+    },
+    {
+      "id": "valve-springs",
+      "nodeNames": [
+        "node_17",
+        "node_18",
+        "node_19",
+        "node_20",
+        "node_21",
+        "node_22",
+        "node_23",
+        "node_24",
+        "node_25",
+        "node_26",
+        "node_31",
+        "node_32",
+        "node_33",
+        "node_34",
+        "node_35",
+        "node_36",
+        "node_37",
+        "node_38",
+        "node_39",
+        "node_40"
+      ],
+      "displayName": "Valve Springs",
+      "function": "Store mechanical energy when the rocker arms push the valves open and snap them tightly shut against their seats. Two helical coil stacks hold the left intake and exhaust valves closed between lift events.",
+      "connectsTo": ["left-valves-and-guides", "left-cylinder-head"],
+      "group": "valvetrain",
+      "synonyms": ["springs", "valve return springs", "coil springs", "spring links"],
+      "verified": true,
+      "notes": "Verified from 20 helical coil link instances of named glTF mesh Spring_Link__0_Parts_1 forming the two valve spring stacks on the left head."
+    },
+    {
+      "id": "left-valves-and-guides",
+      "nodeNames": ["node_27", "node_28", "node_41", "node_42", "node_56", "node_57"],
+      "displayName": "Left Valves & Guides",
+      "function": "Open and seal the intake and exhaust ports in the left cylinder head. Dual poppet valves slide inside stationary bronze-style guides while upper retainers anchor the valve springs.",
+      "connectsTo": ["left-cylinder-head", "valve-springs", "left-rocker-assembly"],
+      "group": "valvetrain",
+      "synonyms": ["valves", "poppet valves", "intake and exhaust valves", "valve guides", "valve retainers"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from left-head valvetrain meshes: body_19 (flared poppet valve heads/stems), body_18 (spring retainers), and body_13 (valve guides) centered along the two valve axes at Z=+32..60 and Z=-72..-100."
+    },
+    {
+      "id": "left-rocker-assembly",
+      "nodeNames": [
+        "node_45",
+        "node_46",
+        "node_47",
+        "node_48",
+        "node_50",
+        "node_51",
+        "node_52",
+        "node_53",
+        "node_54",
+        "node_55",
+        "node_60",
+        "node_61"
+      ],
+      "displayName": "Left Rocker Arm Assembly",
+      "function": "Pivots on twin rocker shafts to transfer lift force down onto the valve tips. Pedestal brackets, caps, and bolts clamp the shafts rigidly to the left cylinder head.",
+      "connectsTo": ["left-cylinder-head", "left-valves-and-guides"],
+      "group": "valvetrain",
+      "synonyms": ["rocker arms", "rocker shafts", "rocker pedestals", "rocker assembly"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from left-head rocker hardware: body_9 and body_10 (rocker arms), body_14 (vertical rocker shafts), body_17 and body_16 (pedestals/caps), and body_15 (pedestal bolts)."
+    },
+    {
+      "id": "left-spark-plug",
+      "nodeNames": ["node_59"],
+      "displayName": "Left Spark Plug",
+      "function": "Delivers a high-voltage electrical arc into the left combustion chamber near top dead center. It ignites the compressed air-fuel mixture to initiate the power stroke.",
+      "connectsTo": ["left-cylinder-head"],
+      "group": "ignition",
+      "synonyms": ["spark plug", "igniter", "plug"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from mesh body_11 (stepped cylindrical/hexagonal insert 98.8 mm long) seated along the centerline of the left cylinder head at Y=0, Z=-20."
+    },
+    {
+      "id": "fasteners-and-studs",
+      "nodeNames": ["node_63", "node_64", "node_65", "node_68", "node_69", "node_79", "node_80"],
+      "displayName": "Cylinder Studs & Fasteners",
+      "function": "Clamp the cylinder barrels and cylinder heads tightly against the crankcase under peak firing pressure. Long through-studs and hex nuts maintain gasket compression across both banks.",
+      "connectsTo": [
+        "crankcase",
+        "left-cylinder-barrel",
+        "right-cylinder-barrel",
+        "left-cylinder-head",
+        "right-cylinder-head"
+      ],
+      "group": "fasteners",
+      "synonyms": ["studs", "head studs", "tie rods", "nuts", "bolts", "fasteners"],
+      "verified": false,
+      "notes": "UNVERIFIED — guessed from 230 mm long tie-rod cylinders (body on the left bank, 4-stud body_6 on the right bank) and lower left hex nuts (body_7) spanning X=±65..±295."
+    }
+  ]
+}
