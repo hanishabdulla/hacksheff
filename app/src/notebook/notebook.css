@@ -734,7 +734,7 @@ select:focus-visible {
   box-sizing: border-box;
   padding: 13px 15px 13px 19px;
   border-radius: 7px;
-  background: #252a32ed;
+  background: #101010;
   color: #f5f6f8;
   box-shadow: 0 3px 15px #11182712;
   display: flex;

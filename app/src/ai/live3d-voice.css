@@ -277,3 +277,6 @@
   background: #d4963a;
   opacity: 1;
 }
+
+/* Native voice captions share the notebook's high-contrast subtitle treatment. */
+.live3d-bar .live3d-caption, .live3d-bar.is-dark .live3d-caption { background: #101010; color: #f5f6f8; padding: 9px 12px; border-radius: 9px; display: block; -webkit-line-clamp: unset; max-height: 160px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: break-word; line-height: 1.5; }

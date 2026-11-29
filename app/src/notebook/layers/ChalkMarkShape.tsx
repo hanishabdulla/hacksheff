@@ -7,7 +7,7 @@ declare module 'tldraw' {
   }
 }
 export type ChalkMarkShape = TLShape<'chalk-mark'>
-function strokes(shape: ChalkMarkShape) {
+function strokes(shape: ChalkMarkShape, glowing = false) {
   let paths: PenPath[] = []
   try { paths = JSON.parse(shape.props.paths) } catch { return null }
   if (!Array.isArray(paths) || paths.length > 1600 || paths.some(p => !Array.isArray(p) || p.length > 1024 || p.some(point => !Array.isArray(point) || point.length !== 2 || point.some(n => !Number.isFinite(n))))) return null
@@ -22,11 +22,11 @@ function strokes(shape: ChalkMarkShape) {
   }
   const lengths = paths.map(pathLength), total = lengths.reduce((a, b) => a + b, 0)
   let remaining = total * Math.max(0, Math.min(1, shape.props.progress))
-  return <g fill="none" stroke={shape.props.color} strokeWidth={shape.props.width} strokeLinecap="round" strokeLinejoin="round">
+  return <g style={glowing ? { filter: `drop-shadow(0 0 2px ${shape.props.color}66) drop-shadow(0 0 4px ${shape.props.color}33)` } : undefined} fill="none" stroke={shape.props.color} strokeWidth={shape.props.width} strokeLinecap="round" strokeLinejoin="round">
     {paths.map((path, i) => {
       const visible = Math.max(0, Math.min(lengths[i], remaining))
       remaining -= lengths[i]
-      return <path key={i} d={pathData(path)} pathLength={Math.max(.01, lengths[i])} strokeWidth={shape.meta.markKind === 'note' || shape.meta.markKind === 'highlight' ? shape.props.width : Math.max(2.7, shape.props.width)}
+      return <path key={i} d={pathData(path)} pathLength={Math.max(.01, lengths[i])} strokeWidth={shape.meta.markKind === 'highlight' ? Math.max(16, shape.props.width) : shape.meta.markKind === 'note' ? Math.max(1.8, shape.props.width * 1.28) : Math.max(3.5, shape.props.width)}
         strokeDasharray={`${visible} ${Math.max(.01, lengths[i]) + 1}`} visibility={visible > 0 ? 'visible' : 'hidden'} />
     })}
   </g>
@@ -44,7 +44,7 @@ export class ChalkMarkShapeUtil extends BaseBoxShapeUtil<ChalkMarkShape> {
   override hideSelectionBoundsFg() { return true }
   component(shape: ChalkMarkShape) {
     return <SVGContainer style={{ pointerEvents: 'none', overflow: 'visible' }} data-chalk-mark={shape.id}>
-      {strokes(shape)}
+      {strokes(shape, true)}
     </SVGContainer>
   }
   toSvg(shape: ChalkMarkShape) { return strokes(shape) }

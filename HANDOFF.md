@@ -1,3 +1,15 @@
+# AI ink distinction, richer teaching and explanation pointer — 29 November 2026
+
+On **feat/chalk-layers-gemini-live**. User requests thicker/glowing AI ink, black subtitles, more highlights/written notes/drawings, and a transient glowing explanation cursor. Prior preference remains build-only verification; user will test interactions.
+
+`ChalkMarkShape.tsx` applies isolated soft ink glow and heavier strokes to existing/new session marks; new ink has higher opacity. All subtitle surfaces are black with readable light text. `teachingSpace.ts` scans the cached student capture for real blank paper, avoiding the old whole-text/image bounding-box placement failures and visible AI/model obstacles. Notes and freehand now have nearby whitespace placement; validated `sketch` accepts up to12 bounded pen paths for meaningful small explanatory diagrams. Tutor/Explain prompts and tool descriptions favour highlights + notes/sketches rather than repetitive circles, with contextual safe hint notes in Tutor mode.
+
+`TutorPointer.tsx` is a non-interactive page-coordinate overlay: smooth interruptible cursor movement, a soft palette-coloured aura, quick fade-in/slow fade-out with speech, scroll/zoom tracking and reduced-motion support. `point_to` uses existing grounding and spoken cues without adding ink. Drawing/pointing share target validation and cancel on new speech/page/colour/close; cursor is never persisted or included in scientific source tracking. Pointer focus changes independently of lengthy pen animations. No new dependencies/provider credentials.
+
+TypeScript/production build result: `app/artifacts/layers/cursor-build.log`. No new browser, real-provider or physical-device testing for this change. Earlier evidence below is historical. Local feature commit only; do not merge or push main.
+
+---
+
 # Layers readability / speech refinement — 29 November 2026
 
 Current branch **feat/chalk-layers-gemini-live**. User requested smooth, slightly bolder strokes with only gentle oval imperfections, matching notebook handwriting/width, unclipped captions, tighter circles and speech-coordinated drawing. User will do interaction testing; run only the build.
