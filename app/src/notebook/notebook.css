@@ -1676,3 +1676,81 @@ select:focus-visible {
   accent-color: #3d608e;
   flex-shrink: 0;
 }
+.notebook-title-btn {
+  height: 32px !important;
+  min-width: 0 !important;
+  padding: 0 8px;
+  font-size: 14px;
+  font-weight: 500;
+  max-width: 240px;
+}
+.notebook-title-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notebook-title-input {
+  height: 30px;
+  width: 200px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid #ffffff55;
+  background: #ffffff1f;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 500;
+}
+.notebook-menu-btn {
+  height: 30px !important;
+  min-width: 28px !important;
+  padding: 0 4px;
+}
+.settings-account-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  border: 1px solid #e2e6ee;
+  background: #f8f9fb;
+}
+.settings-account-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.settings-account-info strong {
+  font-size: 13px;
+  color: #1f2328;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-account-info small {
+  font-size: 11px;
+  color: #6b7280;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-signout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #d5dbe4;
+  background: #ffffff;
+  color: #30343b;
+  font-size: 12px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+.settings-signout-btn:hover {
+  background: #fef3f2;
+  border-color: #fecdca;
+  color: #b42318;
+}

@@ -18,6 +18,7 @@ export interface DemoSession {
   authenticated: boolean
   configured: boolean
   requiresCode: boolean
+  auth0?: boolean
   csrfToken?: string
   gemini: boolean
   live: boolean
@@ -89,7 +90,7 @@ function endpoint(path: string) {
 }
 async function sessionRequest(
   method: 'GET' | 'POST',
-  code?: string,
+  payload?: { code?: string; idToken?: string },
   transport: typeof fetch = fetch,
   signal?: AbortSignal
 ): Promise<DemoSession> {
@@ -106,7 +107,7 @@ async function sessionRequest(
         redirect: 'error',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        ...(method === 'POST' ? { body: JSON.stringify(code === undefined ? {} : { code }) } : {}),
+        ...(method === 'POST' ? { body: JSON.stringify(payload ?? {}) } : {}),
         signal: local.signal,
       }),
       local.signal
@@ -114,7 +115,11 @@ async function sessionRequest(
     if (!response.ok)
       throw new AIServiceError(
         response.status,
-        response.status === 401 ? 'The demo access code is incorrect.' : safeError(response.status)
+        response.status === 401
+          ? payload?.idToken
+            ? 'Your Auth0 session could not be verified. Please sign in again.'
+            : 'The demo access code is incorrect.'
+          : safeError(response.status)
       )
     const data = (await abortable(response.json(), local.signal)) as DemoSession
     if (
@@ -132,13 +137,16 @@ async function sessionRequest(
   }
 }
 export const getDemoSession = () => sessionRequest('GET')
+export async function exchangeAuth0Session(idToken: string): Promise<DemoSession> {
+  return sessionRequest('POST', { idToken })
+}
 export async function ensureDemoSession(code?: string): Promise<DemoSession> {
-  if (code !== undefined) return sessionRequest('POST', code)
+  if (code !== undefined) return sessionRequest('POST', { code })
   if (session?.authenticated) return session
   if (!pendingSession)
     pendingSession = (async () => {
       const current = await sessionRequest('GET')
-      return current.authenticated || current.requiresCode || !current.configured
+      return current.authenticated || current.requiresCode || current.auth0 || !current.configured
         ? current
         : sessionRequest('POST')
     })().finally(() => {
@@ -156,7 +164,7 @@ async function authorized(
   let current = session
   if (!current?.authenticated) {
     current = await sessionRequest('GET', undefined, transport, signal)
-    if (!current.authenticated && current.configured && !current.requiresCode)
+    if (!current.authenticated && current.configured && !current.requiresCode && !current.auth0)
       current = await sessionRequest('POST', undefined, transport, signal)
   }
   if (!current.authenticated || !current.csrfToken) throw new AIServiceError(401, safeError(401))

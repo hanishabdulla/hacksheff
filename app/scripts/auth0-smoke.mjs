@@ -141,81 +141,50 @@ try {
       json: { error: "Unexpected mock Auth0 endpoint" },
     });
   });
-  await page.goto(base);
-  await page
-    .getByRole("button", { name: "Start with a blank page", exact: true })
-    .click();
-  const login = page.getByRole("button", {
-    name: "Sign in to markr",
-    exact: true,
+  let backendExchanges = 0;
+  await context.route('**/api/session', async route => {
+    if (route.request().method() === 'POST') {
+      const data = route.request().postDataJSON();
+      assert.ok(data.idToken?.split('.').length === 3);
+      backendExchanges++;
+    }
+    await route.fulfill({ json: { authenticated: backendExchanges > 0, configured: true, requiresCode: false, auth0: true, csrfToken: 'mock-csrf', gemini: false, live: false } });
   });
-  await login.waitFor();
-  await page.evaluate(() => history.replaceState({}, '', '/?pearce=1'));
-  await login.click();
-  await page
-    .getByRole("button", { name: "Sign out Test Student", exact: true })
-    .waitFor();
+  await page.goto(`${base}/?pearce=1`);
   await page.locator('.markr-workspace').waitFor();
   await page.waitForFunction(() => window.__pearceCopilot?.getState().partCount === 23);
   assert.equal(new URL(page.url()).searchParams.get('pearce'), '1');
+  assert.equal(authorizations, 1); assert.equal(exchanges, 1);
+  assert.ok(!new URL(page.url()).searchParams.has('code'));
+  await page.waitForFunction(() => document.querySelector('.notebook-app'));
   await page.getByRole('button', { name: 'Close viewer', exact: true }).click();
   await page.locator('.markr-workspace').waitFor({ state: 'detached' });
-  assert.equal(authorizations, 1);
-  assert.equal(exchanges, 1);
-  assert.ok(!new URL(page.url()).searchParams.has("code"));
-  const stored = await page.evaluate(() =>
-    Object.values(localStorage).join(" "),
-  );
-  assert.ok(
-    !stored.includes("test-access-token"),
-    "Tokens stay out of localStorage",
-  );
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByText("student@example.test", { exact: true }).waitFor();
-  await page
-    .getByRole("button", { name: "Close settings", exact: true })
-    .click();
-  const before = requests;
+  await page.getByRole('button', { name: 'Back to notes library', exact: true }).click();
+  await page.locator('.markr-shell').waitFor();
+  assert.ok(backendExchanges > 0, 'Signed-in identity is exchanged for the existing protected backend session');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByText('student@example.test', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Pearce 3D Copilot', exact: false }).click();
+  await page.locator('.markr-workspace').waitFor();
   const marker = await page.evaluate(() => {
-    const el = document.querySelector(".notebook-app");
-    el.dataset.authTestMarker = "same-notebook";
-    return el.dataset.authTestMarker;
+    document.querySelector('.notebook-app').dataset.authTestMarker = 'same-notebook';
+    return 'same-notebook';
   });
-  await page
-    .getByRole("button", { name: "Enable Off-Grid mode", exact: true })
-    .click();
+  await context.setOffline(true);
   await page.waitForTimeout(400);
-  assert.equal(
-    await page.locator(".notebook-app").getAttribute("data-auth-test-marker"),
-    marker,
-    "Offline preserves the mounted notebook",
-  );
-  assert.equal(requests, before, "Off-Grid starts no Auth0 network work");
-  assert.equal(
-    await page
-      .getByRole("button", { name: "Sign out Test Student", exact: true })
-      .isDisabled(),
-    true,
-  );
-  await page.evaluate(() => history.replaceState({}, '', '/'));
-  await context.clearCookies();
-  await page
-    .getByRole("button", { name: "Disable Off-Grid mode", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Sign in to markr", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Sign out Test Student", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Sign in to markr", exact: true })
-    .waitFor();
+  assert.equal(await page.locator('.notebook-app').getAttribute('data-auth-test-marker'), marker);
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Close viewer', exact: true }).click();
+  await page.locator('.markr-workspace').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Back to notes library', exact: true }).click();
+  await page.locator('.markr-profile').click();
+  await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue with Auth0', exact: true }).waitFor();
   assert.equal(logouts, 1);
   assert.deepEqual(errors, []);
-  console.log(
-    "PASS: Auth0 authorization-code + PKCE, callback, profile, memory-only tokens, offline notebook preservation, logout",
-  );
+  console.log('PASS: Auth0 PKCE, callback, backend exchange, profile, Home dashboard, Pearce, offline preservation, logout');
+
 } catch (error) {
   console.error(output.slice(-1500));
   throw error;

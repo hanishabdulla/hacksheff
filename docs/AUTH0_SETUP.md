@@ -9,6 +9,8 @@ Create or select a **Single Page Application** in the Auth0 Dashboard. Copy its 
 ```dotenv
 VITE_AUTH0_DOMAIN=your-tenant.uk.auth0.com
 VITE_AUTH0_CLIENT_ID=your-public-spa-client-id
+AUTH0_DOMAIN=your-tenant.uk.auth0.com
+AUTH0_CLIENT_ID=your-public-spa-client-id
 ```
 
 These two identifiers are public browser configuration. Gemini credentials, demo access codes, session secrets, and database URLs remain server-only. Never add `VITE_AUTH0_CLIENT_SECRET`.
@@ -38,12 +40,12 @@ Restart the development server after changing local configuration. For deploymen
 
 ## Behaviour and scope
 
-- Sign in / sign out is available in the notebook header and Settings → Your markr account.
-- Missing or malformed configuration leaves the local notebook usable and displays a disabled sign-in control with an explanation.
-- Auth0 tokens are held in SDK memory, not localStorage. Auth0's own SSO cookies may restore the account when online; browser third-party cookie policy can affect silent restoration.
-- Explicit Off-Grid mode and browser offline state disable account network work. Switching connectivity never remounts or resets the active notebook.
-- Account login is optional. Notebooks remain in the existing device-local store; this change does not implement account-based cloud sync.
-- Auth0 identity is separate from the existing protected demo/cloud-AI session. Signing in does not grant cloud-AI quota, bypass the demo gate, or remove the existing HTTP-only session, CSRF, origin, and rate-limit checks. A future account-authorized backend requires its own Auth0 API audience and server-side access-token verification.
+- The latest Home dashboard and notebook use one `AppAuthProvider` and `AuthGate`. With valid Auth0 configuration, unauthenticated online visitors are redirected to Universal Login. Explicit logout displays the sign-in screen instead of immediately signing in again.
+- Without Auth0 configuration, the upstream application's local demo mode remains available. This is useful for isolated UI tests; it does not grant access to a configured production backend.
+- Auth0's SDK uses its upstream localStorage/refresh-token settings. A minimal cached user profile allows the upstream offline account flow. This replaces this branch's earlier optional, memory-only account provider.
+- After sign-in, the browser exchanges the ID token at `/api/session`. The backend verifies its RS256 signature, issuer, client audience, expiry and subject against the tenant's JWKS before issuing the existing signed HTTP-only session. Existing CSRF, origin checks and quota limits remain in place.
+- Notebooks remain in the local note-library store. Account sign-in does not imply cloud notebook synchronization.
+- Home → Pearce 3D Copilot and the `?pearce=1` entry point both open the redesigned CAD workspace. Return destinations are constrained to the application origin.
 
 ## Verification
 
@@ -56,6 +58,6 @@ node scripts/auth0-smoke.mjs
 BASE_URL=http://localhost:5175 node scripts/markr-workspace-smoke.mjs
 ```
 
-The Auth0 browser fixture starts a separate development server on port 5187, uses an isolated browser context, and mocks only its test tenant. It exercises the real SDK's authorization-code/PKCE redirect, token exchange, return path, profile, logout, memory-only storage, and offline notebook preservation. It creates no live Auth0 users and does not certify real tenant settings. The real Domain/Client ID and dashboard allowlists must be supplied/configured separately.
+The Auth0 browser fixture starts a separate development server on port 5187, uses an isolated browser context, and mocks only its test tenant. It exercises the real SDK's authorization-code/PKCE redirect, token exchange, return path, profile, backend-session exchange, Home navigation, logout, and offline notebook preservation. It creates no live Auth0 users and does not certify real tenant settings. The real Domain/Client ID and dashboard allowlists must be supplied/configured separately.
 
 References: [Auth0 React SDK](https://auth0.github.io/auth0-react/) and [official React quickstart](https://github.com/auth0/auth0-react).
