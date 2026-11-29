@@ -112,6 +112,8 @@ export interface ParametricPart {
   polygon?: Vec2Tuple[]
   /** Optional circular holes inside extrude polygon. */
   holes?: ParametricHole[]
+  /** Optional engineered disassembly vector [dx, dy, dz] for smooth piece-by-piece teardown. */
+  disassembleOffset?: Vec3Tuple
 }
 
 export interface ParametricAssemblySpec {
@@ -150,6 +152,7 @@ const ALLOWED_PART_KEYS = new Set([
   'profile',
   'polygon',
   'holes',
+  'disassembleOffset',
 ])
 
 export function isAppearanceToken(value: unknown): value is AppearanceToken {
@@ -308,6 +311,9 @@ export function validateParametricSpec(raw: unknown): ParametricAssemblySpec {
         throw new Error(`Part ${i} has invalid rotationDeg`)
       }
       out.rotationDeg = p.rotationDeg
+    }
+    if (p.disassembleOffset !== undefined && p.disassembleOffset !== null) {
+      out.disassembleOffset = readVec3(p.disassembleOffset, `part[${i}].disassembleOffset`)
     }
 
     switch (out.kind) {
@@ -657,6 +663,9 @@ export function buildParametricAssembly(rawSpec: ParametricAssemblySpec): THREE.
       const partGroup = new THREE.Group()
       partGroup.name = part.name
       partGroup.userData.parametricPartId = part.id
+      if (part.disassembleOffset) {
+        partGroup.userData.disassembleOffset = [...part.disassembleOffset]
+      }
       const mesh = buildPartMesh(part)
       partGroup.add(mesh)
       root.add(partGroup)

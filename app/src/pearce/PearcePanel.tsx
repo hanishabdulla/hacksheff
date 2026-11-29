@@ -191,6 +191,13 @@ export function PearcePanel({
   const [tutorNote, setTutorNote] = useState<{ part: string
     text: string
     loading: boolean } | null>(null)
+  const [reassemblyState, setReassemblyState] = useState<{
+    active: boolean
+    total: number
+    fitted: PartSummary[]
+    disassembled: PartSummary[]
+    completed: boolean
+  } | null>(null)
   const tutorReqSeqRef = useRef(0)
   const tutorAbortRef = useRef<AbortController | null>(null)
   const hoverKeepUntilRef = useRef(0)
@@ -324,6 +331,8 @@ export function PearcePanel({
         case 'reset_view': {
           setSelectedPartId(null)
           setInteractionMode('VIEW')
+          v.endReassemblyChallenge(true)
+          setReassemblyState(null)
           v.setInteractionMode('VIEW')
           v.resetView(false)
           refreshParts()
@@ -331,6 +340,90 @@ export function PearcePanel({
           return {
             response: { ok: true },
             actionLabel: 'Reset 3D view',
+          }
+        }
+        case 'disassemble_part': {
+          const query = String(args.partNameOrId ?? '')
+          const distance = typeof args.distance === 'number' ? args.distance : 0.95
+          const pulled = v.disassemblePartByQuery(query, distance)
+          if (!pulled) {
+            return {
+              response: {
+                ok: false,
+                error: `No part matched "${query}".`,
+                availableParts: v.getPartSummaries().map((p) => p.name),
+              },
+            }
+          }
+          setInteractionMode('INSPECT')
+          setSelectedPartId(pulled.id)
+          refreshParts()
+          sfxRef.current?.engage()
+          return {
+            response: {
+              ok: true,
+              disassembledPart: pulled,
+              assemblyStatus: v.getAssemblyStatus(),
+            },
+            actionLabel: `Pulled out: ${pulled.name}`,
+          }
+        }
+        case 'reassemble_part': {
+          const query = String(args.partNameOrId ?? '')
+          const fitted = v.reassemblePartByQuery(query)
+          if (!fitted) {
+            return {
+              response: {
+                ok: false,
+                error: `No part matched "${query}".`,
+                availableParts: v.getPartSummaries().map((p) => p.name),
+              },
+            }
+          }
+          refreshParts()
+          sfxRef.current?.engage()
+          const st = v.getAssemblyStatus()
+          if (st.challengeActive || reassemblyState?.active) {
+            setReassemblyState({
+              active: true,
+              total: st.total,
+              fitted: st.fitted,
+              disassembled: st.disassembled,
+              completed: st.disassembled.length === 0,
+            })
+          }
+          return {
+            response: { ok: true, fittedPart: fitted, assemblyStatus: st },
+            actionLabel: `Fitted: ${fitted.name}`,
+          }
+        }
+        case 'start_reassembly_challenge': {
+          const started = v.startReassemblyChallenge()
+          setInteractionMode('INSPECT')
+          setSelectedPartId(null)
+          refreshParts()
+          sfxRef.current?.modeSwitch()
+          const st = v.getAssemblyStatus()
+          setReassemblyState({
+            active: true,
+            total: st.total,
+            fitted: st.fitted,
+            disassembled: st.disassembled,
+            completed: false,
+          })
+          return {
+            response: {
+              ok: true,
+              challengeStarted: true,
+              totalParts: started.totalParts,
+              disassembledParts: started.partNames,
+            },
+            actionLabel: `Rebuild challenge (${started.totalParts} parts)`,
+          }
+        }
+        case 'get_assembly_status': {
+          return {
+            response: { ok: true, ...v.getAssemblyStatus() },
           }
         }
         default:
@@ -477,6 +570,23 @@ export function PearcePanel({
     })
     viewer.setOnInteraction((reason) => {
       liveVoiceRef.current.notifyInteraction(`Student ${reason}.`)
+    })
+    viewer.setOnPartReassembled((part, st) => {
+      sfxRef.current?.engage()
+      const completed = st.disassembled.length === 0
+      setReassemblyState({
+        active: true,
+        total: st.total,
+        fitted: st.fitted,
+        disassembled: st.disassembled,
+        completed,
+      })
+      const remaining = st.disassembled.map((p) => p.name).join(', ')
+      liveVoiceRef.current.notifyInteraction(
+        completed
+          ? `Student fitted the final piece "${part.name}" (${st.fitted.length}/${st.total} assembled — complete!). Congratulate them and briefly ask them to summarize why the assembly order mattered.`
+          : `Student fitted "${part.name}" back into the assembly (${st.fitted.length}/${st.total} fitted). Remaining disassembled: ${remaining}. Briefly ask them why they fitted "${part.name}" at this step.`
+      )
     })
 
     let rafId = 0
@@ -1432,6 +1542,57 @@ export function PearcePanel({
           </div>
         )}
 
+        {reassemblyState?.active && !stageError && (
+          <div className="pearce-reassembly-card" role="region" aria-label="Reassembly challenge">
+            <div className="pearce-reassembly-head">
+              <span>
+                {reassemblyState.completed
+                  ? `Assembly complete · ${reassemblyState.total}/${reassemblyState.total} fitted`
+                  : `Reassembly challenge · ${reassemblyState.fitted.length}/${reassemblyState.total} fitted`}
+              </span>
+              <button
+                type="button"
+                aria-label="Close reassembly challenge"
+                onClick={() => {
+                  viewerRef.current?.endReassemblyChallenge(false)
+                  setReassemblyState(null)
+                }}
+              >
+                <X size={13} />
+              </button>
+            </div>
+            <p className="pearce-reassembly-sub">
+              {reassemblyState.completed
+                ? 'Every piece is snapped back into place! Tell Chalk why your assembly order worked.'
+                : 'Tap any floating piece in 3D (or click a chip below) to fit it back, and explain your reasoning to Chalk.'}
+            </p>
+            <div className="pearce-reassembly-chips">
+              {reassemblyState.fitted.map((p) => (
+                <button
+                  key={`fit-${p.id}`}
+                  type="button"
+                  disabled
+                  className="pearce-reassembly-chip is-fitted"
+                >
+                  ✓ {p.name}
+                </button>
+              ))}
+              {reassemblyState.disassembled.map((p) => (
+                <button
+                  key={`dis-${p.id}`}
+                  type="button"
+                  className="pearce-reassembly-chip"
+                  onClick={() => {
+                    viewerRef.current?.reassemblePartById(p.id)
+                  }}
+                >
+                  + Fit {p.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <Live3DVoiceBar
           status={liveVoice.status}
           detail={liveVoice.detail}
@@ -1845,9 +2006,46 @@ export function PearcePanel({
 
           <button
             type="button"
+            className={`pearce-btn ${reassemblyState?.active ? 'active' : ''}`}
+            disabled={parts.length < 2}
+            onClick={() => {
+              const v = viewerRef.current
+              if (!v) return
+              if (reassemblyState?.active) {
+                v.endReassemblyChallenge(true)
+                setReassemblyState(null)
+                sfxRef.current?.reset()
+                return
+              }
+              v.startReassemblyChallenge()
+              setInteractionMode('INSPECT')
+              setSelectedPartId(null)
+              const st = v.getAssemblyStatus()
+              setReassemblyState({
+                active: true,
+                total: st.total,
+                fitted: st.fitted,
+                disassembled: st.disassembled,
+                completed: false,
+              })
+              sfxRef.current?.modeSwitch()
+              liveVoiceRef.current.notifyInteraction(
+                `Student started the interactive Reassembly Challenge (${st.total} parts disassembled). Invite them to reassemble the pieces in order and explain their reasoning.`
+              )
+            }}
+            title="Disassemble all pieces so you can put the model back together and explain your reasoning"
+          >
+            <Layers size={13} />
+            <span>{reassemblyState?.active ? 'Assemble all' : 'Rebuild quiz'}</span>
+          </button>
+
+          <button
+            type="button"
             className="pearce-btn"
             onClick={() => {
               setSelectedPartId(null)
+              viewerRef.current?.endReassemblyChallenge(true)
+              setReassemblyState(null)
               viewerRef.current?.resetView(false)
               refreshParts()
               sfxRef.current?.reset()

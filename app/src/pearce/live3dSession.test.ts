@@ -16,6 +16,10 @@ test('PEARCE_LIVE_TOOLS and WORKSHOP_LIVE_TOOLS declare complete bidirectional 3
     'set_render_mode',
     'set_camera_view',
     'reset_view',
+    'disassemble_part',
+    'reassemble_part',
+    'start_reassembly_challenge',
+    'get_assembly_status',
   ])
 
   const workshopNames = WORKSHOP_LIVE_TOOLS.map((t) => t.name)

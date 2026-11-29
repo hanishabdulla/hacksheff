@@ -58,7 +58,12 @@ import { NotebookViewport } from './notebook/NotebookViewport'
 import { usePagePreviews } from './notebook/usePagePreviews'
 import { Toolbar, type NotebookTool } from './notebook/Toolbar'
 import { Pages } from './notebook/Pages'
-import { addDijkstraNotePage, createSampleNotebook, fitPage } from './notebook/sample'
+import {
+  addCadPistonDemoPage,
+  addDijkstraNotePage,
+  createSampleNotebook,
+  fitPage,
+} from './notebook/sample'
 import { TutorVoice, SilenceDetector } from './notebook/voice'
 import { Viewer } from './notebook/Viewer'
 import { Upload, readImage, type UploadedImage } from './notebook/Upload'
@@ -490,6 +495,17 @@ export default function App() {
     setWelcome(false)
     setNotice('Derivative working added. Choose Explore, circle it, then tap Explain, or ask to visualise it.')
   }
+  const cadPistonDemo = () => {
+    setLibrary(false)
+    if (!editor) return
+    worlds.dismiss()
+    generation.current++
+    setExpanded(null)
+    addCadPistonDemoPage(editor)
+    setWelcome(false)
+    setSidebar(true)
+    setNotice('CAD Piston Assembly added. Choose Explore, circle the 2D drawing, and tap 3D!')
+  }
   const dijkstraNote = () => {
     setLibrary(false)
     if (!editor) return
@@ -621,6 +637,9 @@ export default function App() {
             <FlaskConical size={17} /> Add science sample pages
           </button>
           <small>Adds three editable pages. Your notes stay here.</small>
+          <button onClick={cadPistonDemo}>
+            <Boxes size={17} /> CAD Piston Assembly Demo · 3D
+          </button>
           <button onClick={dijkstraNote}>
             <Share2 size={17} /> Dijkstra’s algorithm note · CS
           </button>

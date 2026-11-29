@@ -130,6 +130,57 @@ export const PEARCE_LIVE_TOOLS: FunctionDeclaration[] = [
       properties: {},
     },
   },
+  {
+    name: 'disassemble_part',
+    description:
+      'Pull ONE specific part smoothly out of the 3D assembly along its disassembly axis and highlight it while explaining its function.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        partNameOrId: {
+          type: Type.STRING,
+          description: 'Exact or partial part name (e.g. "Cylinder sleeve", "Piston crown", "Wrist pin") or numeric id.',
+        },
+        distance: {
+          type: Type.NUMBER,
+          description: 'Optional pull distance factor from 0.4 to 1.4 (default 0.95).',
+        },
+      },
+      required: ['partNameOrId'],
+    },
+  },
+  {
+    name: 'reassemble_part',
+    description: 'Smoothly snap one disassembled part back into its assembled home position.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        partNameOrId: {
+          type: Type.STRING,
+          description: 'Exact or partial part name or numeric id to fit back into place.',
+        },
+      },
+      required: ['partNameOrId'],
+    },
+  },
+  {
+    name: 'start_reassembly_challenge',
+    description:
+      'Disassemble all parts into staged positions and start the interactive Reassembly Challenge so the student can put the model back together piece by piece and explain their reasoning.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
+    },
+  },
+  {
+    name: 'get_assembly_status',
+    description:
+      'Check which parts are currently fitted vs still disassembled during a teardown or reassembly challenge.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
+    },
+  },
 ]
 
 export const WORKSHOP_LIVE_TOOLS: FunctionDeclaration[] = [
@@ -211,8 +262,18 @@ function buildLive3DSystemPrompt(
 
   const roleDetails =
     workspaceKind === 'pearce'
-      ? `You are inside Chalk's native 3D CAD workspace (Pearce). You receive live video frames of the 3D viewport AND real-time interaction events whenever the student orbits, zooms, selects/hovers a part, explodes the assembly, cuts a section plane, switches render mode, or uses hand gestures.
-You can ALSO directly drive the 3D model using your tools (focus_part, set_explode, set_section, set_render_mode, set_camera_view, reset_view) whenever it helps illustrate an answer — for example, exploding a gearbox to show internal shafts, switching to xray, slicing a section cut, or focusing a part you are discussing. Always narrate naturally what you just showed.`
+      ? `You are inside Chalk's native 3D CAD workspace (Pearce). You receive live video frames of the 3D viewport AND real-time interaction events whenever the student orbits, zooms, selects/hovers a part, explodes the assembly, cuts a section plane, switches render mode, fits a part back during a reassembly challenge, or uses hand gestures.
+You can ALSO directly drive the 3D model using your tools:
+- focus_part, set_explode, set_section, set_render_mode, set_camera_view, reset_view
+- disassemble_part(partNameOrId): pull ONE piece smoothly out of the assembly and highlight it while explaining what it does!
+- reassemble_part(partNameOrId): snap one piece back into place.
+- start_reassembly_challenge(): lay out all parts disassembled and start the interactive Reassembly Challenge where the student taps or drags parts back together!
+- get_assembly_status(): check which parts are fitted vs remaining.
+
+GUIDED TEARDOWN & REASSEMBLY COACHING:
+- When the student asks you to take a model apart piece by piece, pull out components in logical mechanical disassembly order (outer housing/sleeve first, then inner pins/rods/shafts) using disassemble_part, explaining each part's role concisely.
+- When you finish explaining the parts (or when asked to quiz the student), call start_reassembly_challenge() and invite them to put the assembly back together in a sensible engineering order while explaining WHY they chose each piece.
+- As each [3D INTERACTION] reports that the student fitted a part, react immediately to that specific part: ask them why it belongs at that stage (or gently probe if they enclosed an outer housing before fitting an internal component!), listen to their reasoning, give warm feedback, and celebrate once all parts are assembled.`
       : `You are inside Chalk's live 3D Physics Workshop. You receive live video frames of the running 3D simulation AND real-time updates whenever the student drags objects, changes sliders, pauses, or resets.
 You can ALSO run live experiments with the student using your tools (set_parameter, set_playback, set_camera_view, reset_simulation, get_live_measurements) — for example, slowing time to 0.25x, changing gravity to the Moon (1.62), doubling rod length, or adjusting gear RPM while explaining the physics.`
 
@@ -250,6 +311,7 @@ export class Live3DTutorSession {
   private closed = false
   private muted = false
   private modelSpeaking = false
+  private handlingToolCall = false
   private micReady = false
   private activeModel = ''
 
@@ -405,12 +467,6 @@ export class Live3DTutorSession {
           onopen: () => {
             if (this.closed) return
             this.connected = true
-            this.opts.callbacks.onStatus(
-              this.muted ? 'muted' : 'listening',
-              this.micReady
-                ? `Live · ${liveModel} · sees 3D view`
-                : `Live · ${liveModel} · type below`
-            )
           },
           onmessage: (msg: LiveServerMessage) => {
             if (!this.closed) this.handleServerMessage(msg)
@@ -448,6 +504,12 @@ export class Live3DTutorSession {
 
       this.session = session
       this.connected = true
+      this.opts.callbacks.onStatus(
+        this.muted ? 'muted' : 'listening',
+        this.micReady
+          ? `Live · ${liveModel} · sees 3D view`
+          : `Live · ${liveModel} · type below`
+      )
 
       if (this.micReady) {
         this.audio.startCapture()
@@ -505,39 +567,43 @@ export class Live3DTutorSession {
     }
 
     if (msg.toolCall?.functionCalls && msg.toolCall.functionCalls.length > 0) {
-      const responses = msg.toolCall.functionCalls.map((fc) => {
-        const name = fc.name || ''
-        const args = (fc.args as Record<string, unknown>) || {}
-        try {
-          const result = this.opts.onToolCall(name, args)
-          if (result.actionLabel) {
-            this.opts.callbacks.onAction(result.actionLabel)
-          }
-          return {
-            id: fc.id,
-            name,
-            response: result.response,
-          }
-        } catch (err) {
-          return {
-            id: fc.id,
-            name,
-            response: {
-              ok: false,
-              error: err instanceof Error ? err.message : 'Tool action failed',
-            },
-          }
-        }
-      })
-
+      this.handlingToolCall = true
+      let responses: Array<{ id: string | undefined; name: string; response: Record<string, unknown> }> = []
       try {
+        responses = msg.toolCall.functionCalls.map((fc) => {
+          const name = fc.name || ''
+          const args = (fc.args as Record<string, unknown>) || {}
+          try {
+            const result = this.opts.onToolCall(name, args)
+            if (result.actionLabel) {
+              this.opts.callbacks.onAction(result.actionLabel)
+            }
+            return {
+              id: fc.id,
+              name,
+              response: result.response,
+            }
+          } catch (err) {
+            return {
+              id: fc.id,
+              name,
+              response: {
+                ok: false,
+                error: err instanceof Error ? err.message : 'Tool action failed',
+              },
+            }
+          }
+        })
+
         this.session?.sendToolResponse({ functionResponses: responses })
       } catch {
         /* ignore transient tool response failure */
+      } finally {
+        this.handlingToolCall = false
       }
 
       // Capture the updated 3D stage right after Chalk moves/explodes/slices it!
-      setTimeout(() => this.sendVideoFrameNow(), 180)
+      setTimeout(() => this.sendVideoFrameNow(), 220)
     }
   }
 
@@ -577,7 +643,7 @@ export class Live3DTutorSession {
    * Streams a fresh video frame quickly and sends a non-interrupting state update.
    */
   notifyInteraction(summary?: string): void {
-    if (!this.connected || this.closed || !this.session) return
+    if (!this.connected || this.closed || !this.session || this.handlingToolCall) return
 
     if (this.interactionFrameTimer) clearTimeout(this.interactionFrameTimer)
     this.interactionFrameTimer = setTimeout(() => {

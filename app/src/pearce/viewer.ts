@@ -94,6 +94,18 @@ export class PearceStageViewer {
   private onContextLostCb: ((lost: boolean) => void) | null = null
   private onPartSelectedCb: ((partId: number | null) => void) | null = null
   private onInteractionCb: ((reason: string) => void) | null = null
+  private onPartReassembledCb:
+    | ((
+        part: PartSummary,
+        status: {
+          challengeActive: boolean
+          total: number
+          fitted: PartSummary[]
+          disassembled: PartSummary[]
+        }
+      ) => void)
+    | null = null
+  private reassemblyChallengeActive = false
   private lastNotifiedInteractMs = 0
   private liveFrameCanvas: HTMLCanvasElement | null = null
   private width = 640
@@ -221,6 +233,127 @@ export class PearceStageViewer {
 
   setOnInteraction(cb: ((reason: string) => void) | null): void {
     this.onInteractionCb = cb
+  }
+
+  setOnPartReassembled(
+    cb:
+      | ((
+          part: PartSummary,
+          status: {
+            challengeActive: boolean
+            total: number
+            fitted: PartSummary[]
+            disassembled: PartSummary[]
+          }
+        ) => void)
+      | null
+  ): void {
+    this.onPartReassembledCb = cb
+  }
+
+  private findPartByQuery(query: string): AssemblyPart | null {
+    const q = query.trim().toLowerCase()
+    if (!q) return null
+    const parts = this.exploder.parts
+    const asNum = Number(q)
+    return (
+      (Number.isInteger(asNum) ? parts.find((p) => p.id === asNum) : undefined) ||
+      parts.find((p) => p.name.toLowerCase() === q) ||
+      parts.find((p) => p.name.toLowerCase().includes(q)) ||
+      parts.find((p) => q.includes(p.name.toLowerCase())) ||
+      null
+    )
+  }
+
+  getAssemblyStatus(): {
+    challengeActive: boolean
+    total: number
+    fitted: PartSummary[]
+    disassembled: PartSummary[]
+  } {
+    const fitted: PartSummary[] = []
+    const disassembled: PartSummary[] = []
+    for (const p of this.exploder.parts) {
+      const summary: PartSummary = {
+        id: p.id,
+        name: p.name,
+        visible: p.object.visible,
+        dimensions: this.formatDims(p.size),
+      }
+      if (this.exploder.isPartDisassembled(p.id)) disassembled.push(summary)
+      else fitted.push(summary)
+    }
+    return {
+      challengeActive: this.reassemblyChallengeActive,
+      total: this.exploder.parts.length,
+      fitted,
+      disassembled,
+    }
+  }
+
+  disassemblePartByQuery(query: string, distanceFactor = 0.95): PartSummary | null {
+    const match = this.findPartByQuery(query)
+    if (!match) return null
+    this.exploder.setTarget(0)
+    this.exploder.disassemblePart(match.id, distanceFactor)
+    this.setInteractionMode('INSPECT')
+    this.isolatedPartId = null
+    for (const p of this.exploder.parts) p.object.visible = true
+    this.pinnedPartId = match.id
+    this.refreshMaterialHighlights()
+    this.onPartSelectedCb?.(match.id)
+    this.lastInteractMs = performance.now()
+    return this.getPartSummary(match.id)
+  }
+
+  reassemblePartById(partId: number): PartSummary | null {
+    const wasDisassembled = this.exploder.isPartDisassembled(partId)
+    const part = this.exploder.reassemblePart(partId)
+    if (!part) return null
+    this.pinnedPartId = part.id
+    this.refreshMaterialHighlights()
+    this.onPartSelectedCb?.(part.id)
+    this.lastInteractMs = performance.now()
+    const summary = this.getPartSummary(part.id)
+    if (summary && wasDisassembled) {
+      const status = this.getAssemblyStatus()
+      if (this.reassemblyChallengeActive && status.disassembled.length === 0) {
+        this.reassemblyChallengeActive = false
+      }
+      this.onPartReassembledCb?.(summary, this.getAssemblyStatus())
+    }
+    return summary
+  }
+
+  reassemblePartByQuery(query: string): PartSummary | null {
+    const match = this.findPartByQuery(query)
+    if (!match) return null
+    return this.reassemblePartById(match.id)
+  }
+
+  startReassemblyChallenge(): { totalParts: number; partNames: string[] } {
+    this.reassemblyChallengeActive = true
+    this.isolatedPartId = null
+    this.pinnedPartId = null
+    this.setInteractionMode('INSPECT')
+    this.exploder.disassembleAll(0.95)
+    this.refreshMaterialHighlights()
+    this.onPartSelectedCb?.(null)
+    this.lastInteractMs = performance.now()
+    return {
+      totalParts: this.exploder.parts.length,
+      partNames: this.exploder.parts.map((p) => p.name),
+    }
+  }
+
+  endReassemblyChallenge(reassemble = false): void {
+    this.reassemblyChallengeActive = false
+    if (reassemble) {
+      this.exploder.resetAll()
+      this.pinnedPartId = null
+      this.refreshMaterialHighlights()
+      this.onPartSelectedCb?.(null)
+    }
   }
 
   private emitInteraction(reason: string): void {
@@ -1218,6 +1351,21 @@ export class PearceStageViewer {
 
       if (gestureMode === 'grab' && this.mouseGrabbingPart && this.grabbedPart) {
         this.dragPartByScreenDelta(this.grabbedPart, dx, dy)
+        if (this.reassemblyChallengeActive && this.exploder.snapPartIfNearHome(this.grabbedPart)) {
+          const snapped = this.grabbedPart
+          this.mouseGrabbingPart = false
+          this.grabbedPart = null
+          gestureMode = 'none'
+          this.pinnedPartId = snapped.id
+          this.refreshMaterialHighlights()
+          const summary = this.getPartSummary(snapped.id)
+          if (summary) {
+            const status = this.getAssemblyStatus()
+            if (status.disassembled.length === 0) this.reassemblyChallengeActive = false
+            this.onPartReassembledCb?.(summary, this.getAssemblyStatus())
+          }
+          return
+        }
         this.emitInteraction(`grabbed part ${this.grabbedPart.name}`)
         return
       }
@@ -1261,9 +1409,13 @@ export class PearceStageViewer {
         pendingPart &&
         movedPx < 10
       ) {
-        const nextId = this.pinnedPartId === pendingPart.id ? null : pendingPart.id
-        this.setPinnedPart(nextId)
-        this.onPartSelectedCb?.(nextId)
+        if (this.reassemblyChallengeActive && this.exploder.isPartDisassembled(pendingPart.id)) {
+          this.reassemblePartById(pendingPart.id)
+        } else {
+          const nextId = this.pinnedPartId === pendingPart.id ? null : pendingPart.id
+          this.setPinnedPart(nextId)
+          this.onPartSelectedCb?.(nextId)
+        }
       }
 
       if (activePointers.size >= 2) {

@@ -606,6 +606,93 @@
   cursor: pointer;
 }
 
+.pearce-reassembly-card {
+  position: absolute;
+  left: 14px;
+  top: 56px;
+  z-index: 8;
+  width: min(330px, calc(100% - 28px));
+  background: var(--pc-stage-pill-bg);
+  color: var(--pc-stage-pill-fg);
+  border: 1px solid var(--pc-stage-pill-border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 10px 26px rgba(28, 36, 52, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pearce-reassembly-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pearce-reassembly-head button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pearce-reassembly-head button:hover {
+  opacity: 1;
+}
+
+.pearce-reassembly-sub {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  opacity: 0.8;
+}
+
+.pearce-reassembly-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pearce-reassembly-chip {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--pc-stage-pill-border);
+  background: rgba(52, 66, 92, 0.08);
+  color: inherit;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.pearce-reassembly-chip:hover:not(:disabled) {
+  background: rgba(52, 66, 92, 0.18);
+  transform: translateY(-1px);
+}
+
+.pearce-reassembly-chip.is-fitted {
+  background: rgba(47, 133, 90, 0.16);
+  border-color: rgba(47, 133, 90, 0.38);
+  color: #1f6b45;
+  cursor: default;
+}
+
+.pearce-panel.dark-stage .pearce-reassembly-chip.is-fitted {
+  background: rgba(110, 231, 183, 0.18);
+  border-color: rgba(110, 231, 183, 0.42);
+  color: #9bf3cf;
+}
+
 @media (max-width: 1120px) {
   .pearce-footer {
     flex-wrap: nowrap;

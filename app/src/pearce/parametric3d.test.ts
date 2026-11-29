@@ -505,3 +505,53 @@ test('diagram2d preserveStrokes keeps thin 1px strokes alongside filled shapes',
   })
   assert.equal(legacy.solidMask[84 * w + 84], 1)
 })
+
+test('vectorLift recognizes 2D Piston & Crankshaft CAD drawing as 6-part disassemblable assembly', () => {
+  const records: InkRecord[] = [
+    {
+      id: 'sleeve',
+      kind: 'rectangle',
+      pts: [],
+      bounds: { x: 144, y: 348, w: 164, h: 174 },
+      closed: true,
+      filled: false,
+      color: 'light-blue',
+      dash: 'draw',
+      size: 's',
+    },
+    {
+      id: 'piston',
+      kind: 'rectangle',
+      pts: [],
+      bounds: { x: 164, y: 374, w: 124, h: 102 },
+      closed: true,
+      filled: false,
+      color: 'black',
+      dash: 'draw',
+      size: 's',
+    },
+    ellipseRec('wrist-pin', 211, 424, 30, 30, 'orange', true),
+    lineRec('con-rod', 226, 452, 261, 594, 'red'),
+    ellipseRec('flywheel', 134, 566, 184, 184, 'grey', false),
+    textRec('lbl-1', 370, 342, 'Cylinder sleeve', 'blue'),
+    textRec('lbl-2', 370, 386, 'Piston crown', 'black'),
+    textRec('lbl-3', 370, 432, 'Wrist pin', 'orange'),
+    textRec('lbl-4', 370, 508, 'Connecting rod', 'red'),
+    textRec('lbl-5', 370, 594, 'Crankshaft', 'black'),
+    textRec('lbl-6', 370, 674, 'Flywheel', 'grey'),
+  ]
+
+  assert.equal(shouldUseRaster(records), false)
+  const lifted = liftToSpec(records)
+  assert.ok(lifted)
+  assert.equal(lifted.recognized, 'piston')
+  assert.equal(lifted.spec.parts.length, 6)
+  for (const part of lifted.spec.parts) {
+    assert.ok(part.disassembleOffset, `Part ${part.name} should have engineered disassembleOffset`)
+  }
+  const group = buildParametricAssembly(lifted.spec)
+  assert.equal(group.children.length, 6)
+  for (const child of group.children) {
+    assert.ok(Array.isArray(child.userData.disassembleOffset))
+  }
+})

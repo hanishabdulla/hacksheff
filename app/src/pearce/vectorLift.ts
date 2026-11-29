@@ -32,7 +32,7 @@ export interface InkRecord {
 export interface VectorLiftResult {
   spec: ParametricAssemblySpec
   confidence: number
-  recognized: 'pendulum' | 'gear' | 'molecule' | 'spring' | null
+  recognized: 'pendulum' | 'gear' | 'molecule' | 'spring' | 'piston' | null
 }
 
 const SCALE = 100 // 100 page px = 1.0 world unit
@@ -744,6 +744,188 @@ function tryRecognizeSpring(
 }
 
 /**
+ * Semantic recognizer 5: Single-cylinder Piston & Crankshaft CAD assembly.
+ * Triggered when the circled 2D engineering drawing contains piston/crankshaft/connecting-rod/
+ * cylinder-sleeve/flywheel components, producing a precision 6-part mechanical CAD assembly
+ * with engineered disassembly axes for piece-by-piece teardown and reassembly challenges.
+ */
+function tryRecognizePistonAssembly(
+  geom: InkRecord[],
+  texts: InkRecord[]
+): VectorLiftResult | null {
+  if (geom.length < 4) return null
+  const combinedText = texts
+    .map((t) => t.text || '')
+    .join(' ')
+    .toLowerCase()
+  const keywordHits = [
+    /\bpiston\b/,
+    /\bcrank(?:shaft|pin)?\b/,
+    /\b(?:connecting\s*rod|con-?rod)\b/,
+    /\b(?:wrist\s*pin|gudgeon)\b/,
+    /\bflywheel\b/,
+    /\bcylinder\s*(?:sleeve|barrel|liner|wall)\b/,
+  ].filter((re) => re.test(combinedText)).length
+
+  if (keywordHits < 2) return null
+
+  const parts: ParametricPart[] = [
+    {
+      id: 'flywheel',
+      name: 'Flywheel',
+      kind: 'gear',
+      appearance: 'ink',
+      position: [0, -0.78, -0.34],
+      axis: 'z',
+      teeth: 40,
+      radius: 0.72,
+      depth: 0.16,
+      disassembleOffset: [0, -0.1, -0.82],
+      description: 'Heavy rotational inertia disk with starter ring teeth that smooths power pulses.',
+    },
+    {
+      id: 'crankshaft',
+      name: 'Crankshaft',
+      kind: 'extrude',
+      appearance: 'steel',
+      position: [0, -0.78, -0.02],
+      axis: 'z',
+      depth: 0.24,
+      polygon: [
+        [-0.32, -0.36],
+        [0.0, -0.44],
+        [0.32, -0.36],
+        [0.4, -0.06],
+        [0.39, 0.28],
+        [0.24, 0.44],
+        [0.04, 0.38],
+        [-0.18, 0.12],
+        [-0.36, -0.08],
+      ],
+      holes: [
+        { x: 0, y: 0, radius: 0.1 },
+        { x: 0.22, y: 0.26, radius: 0.07 },
+      ],
+      disassembleOffset: [0, -0.62, 0.42],
+      description: 'Counterweighted crank web and main journal converting connecting-rod thrust into rotary torque.',
+    },
+    {
+      id: 'connecting-rod',
+      name: 'Connecting rod',
+      kind: 'extrude',
+      appearance: 'copper',
+      position: [0.11, 0.01, 0],
+      axis: 'z',
+      rotationDeg: 11.7,
+      depth: 0.16,
+      polygon: [
+        [-0.16, 0.56],
+        [-0.1, 0.7],
+        [0.1, 0.7],
+        [0.16, 0.56],
+        [0.1, 0.4],
+        [0.14, -0.34],
+        [0.25, -0.48],
+        [0.24, -0.66],
+        [0.1, -0.76],
+        [-0.1, -0.76],
+        [-0.24, -0.66],
+        [-0.25, -0.48],
+        [-0.14, -0.34],
+        [-0.1, 0.4],
+      ],
+      holes: [
+        { x: 0, y: 0.54, radius: 0.095 },
+        { x: 0, y: -0.54, radius: 0.145 },
+      ],
+      disassembleOffset: [0.85, 0.04, 0.18],
+      description: 'Tapered rigid link connecting the reciprocating wrist pin to the rotating crankpin.',
+    },
+    {
+      id: 'wrist-pin',
+      name: 'Wrist pin',
+      kind: 'cylinder',
+      appearance: 'brass',
+      from: [0, 0.54, -0.42],
+      to: [0, 0.54, 0.42],
+      radius: 0.092,
+      disassembleOffset: [-0.72, 0.08, 0.72],
+      description: 'Hardened gudgeon pin forming the pivot joint between the piston and connecting rod small end.',
+    },
+    {
+      id: 'piston-crown',
+      name: 'Piston crown',
+      kind: 'lathe',
+      appearance: 'steel',
+      position: [0, 0.68, 0],
+      axis: 'y',
+      profile: [
+        [0.0, -0.32],
+        [0.37, -0.32],
+        [0.45, -0.32],
+        [0.45, 0.1],
+        [0.39, 0.1],
+        [0.39, 0.15],
+        [0.45, 0.15],
+        [0.45, 0.21],
+        [0.39, 0.21],
+        [0.39, 0.26],
+        [0.45, 0.26],
+        [0.45, 0.34],
+        [0.38, 0.36],
+        [0.22, 0.31],
+        [0.0, 0.31],
+      ],
+      disassembleOffset: [-0.75, 0.46, 0.1],
+      description: 'Reciprocating machined piston head with dual compression ring grooves that capture gas pressure.',
+    },
+    {
+      id: 'cylinder-sleeve',
+      name: 'Cylinder sleeve',
+      kind: 'lathe',
+      appearance: 'glass',
+      position: [0, 0.68, 0],
+      axis: 'y',
+      profile: [
+        [0.5, -0.52],
+        [0.62, -0.52],
+        [0.62, -0.42],
+        [0.56, -0.42],
+        [0.56, -0.26],
+        [0.67, -0.26],
+        [0.67, -0.18],
+        [0.56, -0.18],
+        [0.56, -0.02],
+        [0.67, -0.02],
+        [0.67, 0.06],
+        [0.56, 0.06],
+        [0.56, 0.22],
+        [0.67, 0.22],
+        [0.67, 0.3],
+        [0.56, 0.3],
+        [0.56, 0.44],
+        [0.68, 0.44],
+        [0.68, 0.56],
+        [0.5, 0.56],
+        [0.5, -0.52],
+      ],
+      disassembleOffset: [0, 0.82, 0],
+      description: 'Finned outer cylinder barrel that guides linear piston travel and dissipates heat.',
+    },
+  ]
+
+  return {
+    spec: validateParametricSpec({
+      version: 1,
+      title: 'Piston & crankshaft assembly',
+      parts,
+    }),
+    confidence: 0.98,
+    recognized: 'piston',
+  }
+}
+
+/**
  * Decides whether a selection is better served by hardened raster contour extrusion (`diagram2d.ts`)
  * rather than vector lift — specifically when it contains an uploaded `image` shape OR a large
  * nested silhouette blueprint (like a freehand flange with bolt holes).
@@ -787,6 +969,8 @@ export function liftToSpec(records: InkRecord[]): VectorLiftResult | null {
   const origin = centerOf(bounds)
 
   // Semantic recognizers (high precision, textbook-grade multi-part CAD)
+  const piston = tryRecognizePistonAssembly(geom, texts)
+  if (piston) return piston
   const pendulum = tryRecognizePendulum(geom, texts, origin)
   if (pendulum) return pendulum
   const gears = tryRecognizeGears(geom, texts, origin)

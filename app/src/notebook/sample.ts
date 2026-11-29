@@ -343,3 +343,184 @@ export function addDijkstraNotePage(editor: Editor) {
   fitPage(editor)
   return pageId
 }
+
+/**
+ * Adds a mechanical engineering CAD note page featuring an orthographic 2D cross-section
+ * drawing of a 6-part Piston & Crankshaft assembly designed for Chalk's 2D→3D + Live Voice
+ * teardown & interactive reassembly demo.
+ */
+export function addCadPistonDemoPage(editor: Editor) {
+  function text(
+    x: number,
+    y: number,
+    content: string,
+    color: TLDefaultColorStyle = 'black',
+    size: 's' | 'm' | 'l' | 'xl' = 'm',
+    scale = 0.82
+  ) {
+    editor.createShape({
+      id: createShapeId(),
+      type: 'text',
+      x,
+      y,
+      props: { richText: toRichText(content), font: 'draw', color, size, scale, autoSize: true },
+    })
+  }
+  function line(
+    x: number,
+    y: number,
+    x2: number,
+    y2: number,
+    color: TLDefaultColorStyle = 'black',
+    size: 's' | 'm' | 'l' | 'xl' = 's',
+    dash: 'draw' | 'dashed' = 'draw'
+  ) {
+    editor.createShape({
+      id: createShapeId(),
+      type: 'line',
+      x,
+      y,
+      props: {
+        color,
+        size,
+        dash,
+        points: {
+          a: { id: 'a', index: 'a1' as IndexKey, x: 0, y: 0 },
+          b: { id: 'b', index: 'a2' as IndexKey, x: x2 - x, y: y2 - y },
+        },
+      },
+    })
+  }
+  function rect(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: TLDefaultColorStyle = 'black',
+    fill: 'none' | 'solid' = 'none'
+  ) {
+    editor.createShape({
+      type: 'geo',
+      x,
+      y,
+      props: { geo: 'rectangle', w, h, color, fill, size: 's', dash: 'draw' },
+    })
+  }
+  function ellipse(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: TLDefaultColorStyle = 'black',
+    fill: 'none' | 'solid' = 'none',
+    dash: 'draw' | 'dashed' = 'draw'
+  ) {
+    editor.createShape({
+      type: 'geo',
+      x,
+      y,
+      props: { geo: 'ellipse', w, h, color, fill, size: 's', dash },
+    })
+  }
+
+  let pageId = editor.getCurrentPageId()
+  editor.run(() => {
+    if (editor.getCurrentPageShapes().length === 0 && editor.getPages().length === 1) {
+      editor.updatePage({ id: pageId, name: 'CAD · Piston & crankshaft' })
+    } else {
+      pageId = PageRecordType.createId()
+      editor.createPage({ id: pageId, name: 'CAD · Piston & crankshaft' })
+      editor.setCurrentPage(pageId)
+    }
+
+    // Header
+    text(66, 42, 'MECHANICAL ENGINEERING  /  CAD ASSEMBLY', 'grey', 's', 0.68)
+    text(808, 42, 'CAD · 01', 'grey', 's', 0.68)
+    text(64, 91, 'Piston & crankshaft assembly', BLUE, 'xl', 0.94)
+    line(65, 155, 875, 155, 'light-blue')
+
+    // Intro
+    text(67, 189, 'Converts linear combustion pressure into continuous rotary torque.')
+    text(67, 224, 'Six interlocking parts — mechanical assembly order matters!')
+
+    // 2D CAD Orthographic Cross-Section Drawing (x: 92..525, y: 292..778)
+    text(67, 290, '2D CAD cross-section (circle & tap 3D)', BLUE, 'l', 0.85)
+
+    // Center axis line (subtle construction line)
+    line(226, 336, 226, 772, 'grey', 's', 'dashed')
+
+    // 1. Cylinder sleeve (outer finned barrel)
+    rect(144, 348, 164, 174, 'light-blue', 'none')
+    for (const fy of [366, 396, 426, 456, 486]) {
+      line(122, fy, 144, fy, 'light-blue')
+      line(308, fy, 330, fy, 'light-blue')
+    }
+
+    // 2. Piston crown (inside cylinder sleeve with compression ring grooves)
+    rect(164, 374, 124, 102, 'black', 'none')
+    line(166, 392, 286, 392, 'black')
+    line(166, 405, 286, 405, 'black')
+
+    // 3. Wrist pin (gudgeon pin through piston skirt)
+    ellipse(211, 424, 30, 30, 'orange', 'solid')
+
+    // 4. Connecting rod (links wrist pin to offset crankpin)
+    line(218, 452, 248, 594, 'red', 'm')
+    line(234, 452, 274, 592, 'red', 'm')
+
+    // 5. Flywheel (rear inertia wheel concentric with crankshaft)
+    ellipse(134, 566, 184, 184, 'grey', 'none', 'dashed')
+    ellipse(148, 580, 156, 156, 'grey', 'none')
+
+    // 6. Crankshaft (counterweight web + main journal + offset crankpin)
+    ellipse(208, 640, 36, 36, 'black', 'none')
+    ellipse(246, 588, 30, 30, 'black', 'solid')
+    line(226, 658, 261, 603, 'black', 'm')
+    line(192, 692, 260, 692, 'black', 'm')
+
+    // Engineering callout leader lines + part labels (inside lasso envelope)
+    line(330, 366, 364, 354, 'grey')
+    text(370, 342, 'Cylinder sleeve', BLUE, 's', 0.82)
+
+    line(288, 400, 364, 398, 'grey')
+    text(370, 386, 'Piston crown', 'black', 's', 0.82)
+
+    line(242, 439, 364, 444, 'grey')
+    text(370, 432, 'Wrist pin', 'orange', 's', 0.82)
+
+    line(252, 524, 364, 520, 'grey')
+    text(370, 508, 'Connecting rod', 'red', 's', 0.82)
+
+    line(276, 608, 364, 606, 'grey')
+    text(370, 594, 'Crankshaft', 'black', 's', 0.82)
+
+    line(314, 682, 364, 686, 'grey')
+    text(370, 674, 'Flywheel', 'grey', 's', 0.82)
+
+    // Right column: kinematics & assembly reasoning notes
+    text(556, 344, 'Assembly order matters:', 'black')
+    text(556, 386, '1. Mount Flywheel on main axis', 'black', 'm', 0.76)
+    text(556, 422, '2. Seat Crankshaft counterweight', 'black', 'm', 0.76)
+    text(556, 458, '3. Fit Connecting rod on crankpin', 'black', 'm', 0.76)
+    text(556, 494, '4. Pin Piston crown via Wrist pin', BLUE, 'm', 0.76)
+    text(556, 530, '5. Slide Cylinder sleeve on LAST', 'green', 'm', 0.76)
+
+    text(556, 592, 'Why sleeve goes on last:', BLUE, 'm', 0.78)
+    text(556, 628, 'Once the cylinder barrel encloses', 'grey', 'm', 0.74)
+    text(556, 658, 'the piston, you can no longer', 'grey', 'm', 0.74)
+    text(556, 688, 'insert the wrist pin through it!', 'grey', 'm', 0.74)
+
+    // Bottom section: Live interactive voice & 3D demo steps
+    // Keep the bottom-right area (x > 580, y > 820) open so the placed 3D CAD card lands cleanly beside the notes!
+    line(66, 796, 875, 796, 'light-blue')
+    text(68, 830, 'Live 3D teardown & rebuild', BLUE, 'l', 0.86)
+    text(78, 888, '1. Circle the 2D CAD drawing → tap 3D.', 'black', 'm', 0.78)
+    text(78, 926, '2. Open in Pearce → tap Talk to Chalk.', 'black', 'm', 0.78)
+    text(78, 964, '3. Ask Chalk to take it apart piece by piece.', 'black', 'm', 0.78)
+    text(78, 1002, '4. Rebuild it & explain your reasoning!', 'black', 'm', 0.78)
+    text(78, 1062, 'F = P · A      τ = F · r sin(φ)', BLUE, 'l', 0.84)
+    text(78, 1124, 'Tap any floating piece to snap it back in.', 'grey', 'm', 0.76)
+  })
+  fitPage(editor)
+  return pageId
+}

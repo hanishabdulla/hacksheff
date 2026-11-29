@@ -122,37 +122,46 @@ export class AssemblyExploder {
       const center = box.getCenter(new THREE.Vector3())
       const size = box.getSize(new THREE.Vector3())
 
-      worldDir.subVectors(center, rootCenter)
-      const dist = worldDir.length()
-      if (dist < 1e-4) {
-        const theta = idx * 2.39996323
-        worldDir.set(
-          Math.cos(theta) * 0.4,
-          (idx % 2 === 0 ? 1 : -1) * 0.35,
-          Math.sin(theta) * 0.4
-        )
+      const customOffset = node.userData?.disassembleOffset
+      if (
+        Array.isArray(customOffset) &&
+        customOffset.length === 3 &&
+        customOffset.every((n) => typeof n === 'number' && Number.isFinite(n))
+      ) {
+        localDir.set(customOffset[0], customOffset[1], customOffset[2])
       } else {
-        const weight = 0.45 + (dist / rootRadius) * 0.95
-        worldDir.normalize().multiplyScalar(weight * rootRadius * 0.85)
-      }
+        worldDir.subVectors(center, rootCenter)
+        const dist = worldDir.length()
+        if (dist < 1e-4) {
+          const theta = idx * 2.39996323
+          worldDir.set(
+            Math.cos(theta) * 0.4,
+            (idx % 2 === 0 ? 1 : -1) * 0.35,
+            Math.sin(theta) * 0.4
+          )
+        } else {
+          const weight = 0.45 + (dist / rootRadius) * 0.95
+          worldDir.normalize().multiplyScalar(weight * rootRadius * 0.85)
+        }
 
-      if (node.parent) {
-        node.parent.updateMatrixWorld(true)
-        invParent.copy(node.parent.matrixWorld).invert()
-        localDir.copy(worldDir).transformDirection(invParent)
-        const parentScale = new THREE.Vector3()
-        node.parent.matrixWorld.decompose(
-          new THREE.Vector3(),
-          new THREE.Quaternion(),
-          parentScale
-        )
-        const avgScale = Math.max(
-          (Math.abs(parentScale.x) + Math.abs(parentScale.y) + Math.abs(parentScale.z)) / 3,
-          1e-4
-        )
-        localDir.multiplyScalar(worldDir.length() / avgScale)
-      } else {
-        localDir.copy(worldDir)
+        if (node.parent) {
+          node.parent.updateMatrixWorld(true)
+          invParent.copy(node.parent.matrixWorld).invert()
+          localDir.copy(worldDir).transformDirection(invParent)
+          const parentScale = new THREE.Vector3()
+          node.parent.matrixWorld.decompose(
+            new THREE.Vector3(),
+            new THREE.Quaternion(),
+            parentScale
+          )
+          const avgScale = Math.max(
+            (Math.abs(parentScale.x) + Math.abs(parentScale.y) + Math.abs(parentScale.z)) / 3,
+            1e-4
+          )
+          localDir.multiplyScalar(worldDir.length() / avgScale)
+        } else {
+          localDir.copy(worldDir)
+        }
       }
 
       const path: number[] = []
@@ -250,6 +259,56 @@ export class AssemblyExploder {
   resetAll(): void {
     this.targetFactor = 0
     for (const part of this.parts) part.pullTarget.set(0, 0, 0)
+  }
+
+  /** Pull one specific part out along its disassembly vector without disturbing other parts. */
+  disassemblePart(partId: number, distanceFactor = 0.95): AssemblyPart | null {
+    const part = this.parts.find((p) => p.id === partId)
+    if (!part) return null
+    const clamped = Math.max(0.25, Math.min(1.6, Number.isFinite(distanceFactor) ? distanceFactor : 0.95))
+    part.object.visible = true
+    part.pullTarget.copy(part.explodeOffset).multiplyScalar(clamped)
+    return part
+  }
+
+  /** Smoothly snap one specific part back to its assembled home position. */
+  reassemblePart(partId: number): AssemblyPart | null {
+    const part = this.parts.find((p) => p.id === partId)
+    if (!part) return null
+    part.object.visible = true
+    part.pullTarget.set(0, 0, 0)
+    return part
+  }
+
+  /** Disassemble every part individually into its staged position (global factor = 0 so parts snap back independently). */
+  disassembleAll(distanceFactor = 0.95): void {
+    this.targetFactor = 0
+    const clamped = Math.max(0.35, Math.min(1.5, Number.isFinite(distanceFactor) ? distanceFactor : 0.95))
+    for (const part of this.parts) {
+      part.object.visible = true
+      part.pullTarget.copy(part.explodeOffset).multiplyScalar(clamped)
+    }
+  }
+
+  isPartDisassembled(partId: number): boolean {
+    const part = this.parts.find((p) => p.id === partId)
+    if (!part) return false
+    return part.pullTarget.length() > 0.06
+  }
+
+  getDisassembledIds(): number[] {
+    return this.parts.filter((p) => p.pullTarget.length() > 0.06).map((p) => p.id)
+  }
+
+  /** If a dragged part is brought close to its home origin, magnetically snap it into place. */
+  snapPartIfNearHome(part: AssemblyPart): boolean {
+    if (part.pullTarget.length() <= 0.06) return false
+    const snapRadius = Math.max(0.26, part.explodeOffset.length() * 0.42)
+    if (part.pullTarget.length() <= snapRadius) {
+      part.pullTarget.set(0, 0, 0)
+      return true
+    }
+    return false
   }
 
   addPart(node: THREE.Object3D, name: string): AssemblyPart {
