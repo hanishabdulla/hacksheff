@@ -1,11 +1,13 @@
 import { LESSON_TARGETS, type LessonRect } from './targets'
 export { LESSON_TARGETS, type LessonRect } from './targets'
-import { Box, PageRecordType, type Editor, type TLPageId, type TLShape, type TLShapeId } from 'tldraw'
-import { addCadPistonDemoPage, addDijkstraNotePage, addTwoCylinderEnginePage, createSampleNotebook } from '../notebook/sample'
+import { Box, PageRecordType, renderPlaintextFromRichText, type Editor, type TLPageId, type TLShape, type TLShapeId } from 'tldraw'
+import { identifyBuiltInLesson, isLessonActivation } from './definitions'
+import { pageLayers, selectLayer } from '../notebook/layers/sessions'
+import { createGuidedLessonPage } from '../notebook/sample'
 
 import { LESSON_IDS as ORDER, LESSON_PAGE_NAMES, type LessonId } from './catalog'
 export { LESSON_PAGE_NAMES, type LessonId } from './catalog'
-export const LESSON_REVISION = 1
+export const LESSON_REVISION = 2
 const isStudent = (shape: TLShape) => !shape.meta.ai && !['chalk-mark', 'attachment', 'widget'].includes(shape.type)
 export function lessonSourceIds(editor: Editor, pageId: TLPageId, bounds?: LessonRect): TLShapeId[] {
   const area = bounds ? new Box(bounds.x, bounds.y, bounds.w, bounds.h) : null
@@ -36,6 +38,35 @@ export function resolveLessonPage(editor: Editor, pageId: TLPageId): { id: Lesso
   if (!meta || !ORDER.includes(meta.id as LessonId) || typeof meta.revision !== 'number') return null
   return { id: meta.id as LessonId, revision: meta.revision, valid: meta.revision === LESSON_REVISION && meta.fingerprint === sourceFingerprint(editor, pageId) }
 }
+/** Older samples and copied pages can predate guidedLesson page metadata. */
+export function lessonForPage(editor: Editor, pageId = editor.getCurrentPageId()): LessonId | null {
+  const identified = resolveLessonPage(editor, pageId)
+  if (identified) return identified.id
+  const texts = lessonSourceIds(editor, pageId).flatMap(id => {
+    const shape = editor.getShape(id)!
+    const props = shape.props as { richText?: Parameters<typeof renderPlaintextFromRichText>[1]; text?: string }
+    return props.richText ? [renderPlaintextFromRichText(editor, props.richText)] : typeof props.text === 'string' ? [props.text] : []
+  })
+  return identifyBuiltInLesson(texts)
+}
+/** Shared by Ask markr and Explore: consume before Live can generate a short ordinary answer. */
+export function requestGuidedLesson(editor: Editor, text: string): boolean {
+  if (!isLessonActivation(text) || !lessonForPage(editor)) return false
+  window.dispatchEvent(new CustomEvent('markr-start-guided-lesson', { detail: { pageId: editor.getCurrentPageId() } }))
+  return true
+}
+/** Explicit lesson requests upgrade by opening a valid copy, never by replacing student content. */
+export function prepareLessonStart(editor: Editor, pageId = editor.getCurrentPageId()) {
+  const id = lessonForPage(editor, pageId)
+  if (!id) return null
+  if (resolveLessonPage(editor, pageId)?.valid) return { id, pageId, copied: false }
+  const existing = editor.getPages().find(page => page.id !== pageId && resolveLessonPage(editor, page.id)?.id === id && resolveLessonPage(editor, page.id)?.valid)
+  const target = existing?.id ?? ensureDemoPages(editor, { only: id, force: true })[0]
+  selectLayer(editor, target, pageLayers(editor, pageId).active)
+  editor.setCurrentPage(target)
+  return { id, pageId: target, copied: true }
+}
+
 function identify(editor: Editor, pageId: TLPageId, id: LessonId) {
   const page = editor.getPage(pageId)!
   const targets = Object.entries(LESSON_TARGETS[id]).map(([key, bounds]) => ({ key, box: new Box(bounds.x, bounds.y, bounds.w, bounds.h) }))
@@ -54,19 +85,16 @@ function addDemoPages(editor: Editor, options: { only?: LessonId; ids?: readonly
     // Sample helpers may reuse a sole empty page. Explicit restore must preserve even
     // that user's blank page; use a temporary new empty page as a non-destructive guard.
     const guard = !reuseInitialBlank && editor.getPages().length === 1 && editor.getCurrentPageShapes().length === 0 ? PageRecordType.createId() : null
-    if (guard) editor.createPage({ id: guard, name: 'Preparing demonstration pages' })
+    if (guard) editor.createPage({ id: guard, name: 'Preparing pages' })
     for (const id of options.only ? [options.only] : options.ids ?? ORDER) {
-      const existing = editor.getPages().find(page => (page.meta.guidedLesson as { id?: unknown } | undefined)?.id === id)
+      const existing = editor.getPages().find(page => {const meta=page.meta.guidedLesson as {id?:unknown;revision?:unknown}|undefined;return meta?.id===id&&meta.revision===LESSON_REVISION})
       if (existing && !options.force) { result.push(existing.id); continue }
-      let pageId: TLPageId
-      if (id === 'pendulum' || id === 'gears') pageId = createSampleNotebook(editor, { only: id })
-      else if (id === 'dijkstra') pageId = addDijkstraNotePage(editor)
-      else if (id === 'piston') pageId = addCadPistonDemoPage(editor)
-      else pageId = addTwoCylinderEnginePage(editor)
+      const pageId = createGuidedLessonPage(editor, id)
       identify(editor, pageId, id)
       result.push(pageId)
     }
     if (guard) editor.deletePage(guard)
+    if(reuseInitialBlank&&editor.getPage(current)&&editor.getPageShapeIds(current).size===0&&!result.includes(current))editor.deletePage(current)
   })
   if (editor.getPage(current)) editor.setCurrentPage(current)
   return result

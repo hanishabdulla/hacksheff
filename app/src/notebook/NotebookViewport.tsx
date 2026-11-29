@@ -224,7 +224,10 @@ export function NotebookViewport({
       const detail = (event as CustomEvent<{ pageId: TLPageId; point: { x: number; y: number } }>).detail
       if (!detail || detail.pageId !== editor.getCurrentPageId() || !Number.isFinite(detail.point.x) || !Number.isFinite(detail.point.y)) return
       const screen = editor.pageToScreen(detail.point), bounds = node.getBoundingClientRect()
-      const top = bounds.top + 60, bottom = bounds.bottom - 125
+      const caption = document.querySelector('.guided-caption')?.getBoundingClientRect()
+      const top = bounds.top + 60
+      // Keep the full line of active handwriting above the floating sentence caption.
+      const bottom = Math.max(top, Math.min(bounds.bottom - 125, caption ? caption.top - 45 : bounds.bottom - 125))
       if (screen.y < top || screen.y > bottom) {
         scrollAllowedUntil.current = 0
         lastAllowedScrollAt.current = Number.NEGATIVE_INFINITY

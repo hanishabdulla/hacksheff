@@ -1,6 +1,6 @@
 # markr prepared guided lessons
 
-Home provides a dedicated **Five guided lessons** notebook with exactly five editable pages: Pendulum notes, Dijkstra’s algorithm, Gear train, Piston assembly and Two-cylinder engine. New and existing libraries receive this notebook once; deleting it is respected. Other notebooks remain unchanged. Existing documents are never replaced. **Notebook tools and demos → Choose prepared pages** lets you select a subset to add to the current notebook. Home’s **Choose prepared pages → Create notebook with selected pages** creates a separate notebook. The toolbar’s **Add page** always adds a blank page. **Notebook tools and demos → Add or restore five demonstration pages** adds missing lesson identities. An edited lesson offers a new original copy; it never overwrites the edited page.
+On a fresh installation, open **My science notebook** from Home for five editable pages, in order: pendulum, Dijkstra, gear train, piston/crankshaft and two-cylinder engine. Existing documents are never replaced. **Notebook tools → Add or restore five demonstration pages** adds missing lesson identities. An edited lesson offers a new original copy; it never overwrites the edited page.
 
 ## Demonstrate
 

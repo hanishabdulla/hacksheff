@@ -76,6 +76,7 @@ export interface HomeShellProps {
   onImportNotebookFile: (file: File) => Promise<void>
   onRunLabIntent: (intent: LabIntent) => void
   onOpenClassLab: () => void
+  onOpenSmokeNotebook: () => void
   onOpenSettings: () => void
   vault: VaultEntry[]
   onOpenVaultEntry: (entry: VaultEntry) => void
@@ -807,6 +808,7 @@ export function HomeShell(props: HomeShellProps) {
     { label: 'Take notes', icon: PenLine, onClick: () => newNote(), accent: true },
     { label: importing ? 'Importing…' : 'Import file', icon: FileUp, onClick: pickImport },
     { label: 'Pearce 3D Copilot', icon: Cog, onClick: () => onRunLabIntent('pearce-2cyl') },
+    { label: 'Smoke notebook', icon: FileText, onClick: props.onOpenSmokeNotebook },
     { label: 'Class Lab', icon: GraduationCap, onClick: onOpenClassLab },
     { label: 'Science samples', icon: FlaskConical, onClick: () => onRunLabIntent('sample') },
   ]

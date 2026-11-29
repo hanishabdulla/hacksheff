@@ -13,7 +13,7 @@ cp .env.example .env.local  # only for a fresh setup; preserve an existing .env.
 npm run dev
 ```
 
-Open http://localhost:5173. Fresh installations open five editable lesson pages: pendulum, Dijkstra, gear train, piston/crankshaft and two-cylinder engine. Existing notebooks remain under the original `chalk-tutor-v1` persistence key; use **Notebook library → Add or restore five demonstration pages** to add the lessons without replacing your work.
+Open http://localhost:5173. On a fresh installation, open **My science notebook** from Home for five editable lesson pages: pendulum, Dijkstra, gear train, piston/crankshaft and two-cylinder engine. Existing notebooks remain under the original `chalk-tutor-v1` persistence key; use **Notebook tools → Add or restore five demonstration pages** to add the lessons without replacing your work.
 
 Choose a page and select **Guided Lesson**, or hold the Ask markr microphone, wait for Recording, say **“Explain this page to me”**, then release. Prepared English narration progressively annotates the page, operates Explore and launches a local interactive experiment. All28 narration clips and models are bundled; production PWA caching supports disconnected playback. See [guided lesson architecture, demo and verification](docs/GUIDED_LESSONS.md).
 

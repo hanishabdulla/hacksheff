@@ -2,6 +2,13 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 
+// Main's Home shell now owns notebook entry; remain compatible with the earlier direct editor shell.
+async function enterNotebookFromHome() {
+  await page.locator('.tl-container, button[aria-label="Open My science notebook"]').first().waitFor({ state: 'visible' })
+  const note = page.getByRole('button', { name: 'Open My science notebook', exact: true })
+  if (await note.isVisible()) await note.click()
+}
+
 const base = process.env.BASE_URL || 'http://localhost:4188'
 const output = process.env.ARTIFACT_DIR || 'artifacts/guided-lessons/offline'
 mkdirSync(output, { recursive: true })
@@ -27,8 +34,11 @@ await page.addInitScript(() => {
   window.addEventListener('pointerdown', event => { if (event.isTrusted) window.pwaTrace.events.push({ at: performance.now(), pointer: event.target?.outerHTML?.slice(0,200) }) }, true)
   document.addEventListener('securitypolicyviolation', event => window.pwaTrace.securityViolations.push({ directive: event.effectiveDirective, blocked: event.blockedURI }))
   const play = HTMLMediaElement.prototype.play
+  const recordedClips = new WeakSet()
   HTMLMediaElement.prototype.play = function (...args) {
     this.playbackRate = 16
+    if (recordedClips.has(this)) return play.apply(this, args)
+    recordedClips.add(this)
     const record = { source: this.currentSrc || this.src, duration: 0, maxTime: 0, ended: false }
     window.pwaTrace.plays.push(record)
     this.addEventListener('loadedmetadata', () => { record.duration = this.duration })
@@ -64,7 +74,7 @@ async function editorReady() {
 let cacheSummary
 try {
   await page.goto(base, { waitUntil: 'networkidle' })
-  await page.getByRole('button', { name: 'Open Five guided lessons', exact: true }).click()
+  await enterNotebookFromHome()
   const blank = page.getByRole('button', { name: 'Start with a blank page', exact: true })
   if (await blank.isVisible()) await blank.click()
   await editorReady()
@@ -101,7 +111,7 @@ try {
   disconnected = true
   await context.setOffline(true)
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 })
-  await page.getByRole('button', { name: 'Open Five guided lessons', exact: true }).click()
+  await enterNotebookFromHome()
   await editorReady()
   const restored = await page.evaluate(() => ({ online: navigator.onLine, offGrid: localStorage.getItem('chalk-off-grid-v1') === '1', lesson: window.pwaEditor.getPage(window.pwaEditor.getCurrentPageId())?.meta.guidedLesson?.id, pages: window.pwaEditor.getPages().map(p => p.meta.guidedLesson?.id) }))
   assert.equal(restored.online, false); assert.equal(restored.offGrid, true)
@@ -169,7 +179,7 @@ try {
   assert(result.trace.clicks.some(c => c.action === 'explore')); assert(result.trace.clicks.some(c => c.action === '3d')); assert(result.trace.clicks.some(c => c.attachment)); assert(result.trace.clicks.some(c => c.mode === 'section'))
   assert(result.trace.inputs.some(input => input.control === 'cad-section' && Math.abs(Number(input.value) - .42) < .01))
   assert.equal(result.trace.plays.length, 5); assert(result.trace.plays.every(p => p.source.startsWith('blob:') && p.duration > 10 && p.maxTime > 0 && p.ended))
-  assert(modes.has('Gemini audio · saved locally')); assert(!modes.has('Local device speech')); assert.equal(result.trace.micRequests, 0); assert.equal(result.trace.websocketRequests, 0)
+  assert(modes.has('Audio explanation')); assert(!modes.has('Device voice')); assert.equal(result.trace.micRequests, 0); assert.equal(result.trace.websocketRequests, 0)
   assert.deepEqual(result.student, source); assert.deepEqual(result.trace.securityViolations, []); assert.deepEqual(apiRequests, []); assert.deepEqual(externalRequests, []); assert.deepEqual(errors, [])
   await page.screenshot({ path: `${output}/engine-workspace-portrait.png`, timeout: 20000 })
   await page.setViewportSize({ width: 1024, height: 768 })

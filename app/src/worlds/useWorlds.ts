@@ -147,8 +147,8 @@ export function useWorlds(options: Options) {
         return
       }
       if (!audio && current.onPreparedLaunch) {
-        try { if (await current.onPreparedLaunch(selection, prompt)) { setBusy(false); setMessage('Prepared local model ready. Open its attachment.'); return } }
-        catch (error) { setBusy(false); setMessage(error instanceof Error ? error.message : 'Prepared model unavailable.'); return }
+        try { if (await current.onPreparedLaunch(selection, prompt)) { setBusy(false); setMessage('Model ready. Open its attachment.'); return } }
+        catch (error) { setBusy(false); setMessage(error instanceof Error ? error.message : 'Model unavailable.'); return }
       }
       if (/3D inspection|Pearce/i.test(prompt) && current.onInspect) {
         gate.current.cancel()

@@ -1,3 +1,94 @@
+# Pointer and control refinement — 29 November 2026
+Cursor now moves once beside each authored note box and stays anchored while ink progresses; removed per-frame nib tracking from player. Existing selection/Explore/UI cursor movement retained. Replaced separate floating button pills/status badges with one centered toolbar: Pause/Resume, Skip, Restart, Cancel icons, accessible labels/tooltips, responsive narrow layout. Phase/count/audio implementation badges hidden; captions remain black. Generic pause banner removed to avoid subtitle overlap; actionable messages reserve caption clearance. Reduced-motion respected.
+
+Actual Chrome proof: cursor transform identical across300ms while note progress increased; toolbar within desktop/390px/320px bounds. Artifacts `app/artifacts/toolbar/{result.json,desktop.png,mobile-390.png,mobile-320.png}`. Mobile screenshot inspection caught pause-message overlap, corrected afterward. Production build run. No push requested for this change.
+
+---
+
+# Concise explanations and reliable Skip — completed locally, 29 November 2026
+
+`concise.ts` retains about70% of sentences, prioritising note/diagram cues and first/final concepts; experiment introductions retain only first2sentences. Genuine saved WAVs are reused with exact sentence cue seeking (not faster speech); omitted sentences are skipped, and all authored ink still completes. Local speech/caption fallbacks use the same concise beats. No asset regeneration/provider call.
+
+Skip race fixed: recheck jump after pause gate, cancel pen waits with segment signal, make manifest/audio reads abortable; jump interrupts current speech and continues at experiment introduction. Browser checks all5 Skip routes including paused/in-progress ink reached actual runtime states and observed launch captions. One full shortened pendulum route retained29marks/8notes and reachedL4. Evidence `app/artifacts/concise/{skip,full}/result.json`. Accelerated routing fixtures, not new live/hardware speech tests. Build5.61s and9 focused tests pass. User did not request a new remote push for this follow-up.
+
+---
+
+# Current local status — Smoke notebook integrated, 29 November 2026
+Smoke notebook is built into App startup, Home and notebook menu, with its own persistent document and five seeded pages. Actual browser confirmed added sixth page/native ink survives reload, menu opens it, and another notebook stays independent. All five voice-callback routes and all five Skip-to-simulation routes reached real workspaces/parameters. Skip narrates launch introduction and works from paused ink. UI mode labels and idle Explain button removed. TypeScript passes;265 tests passed before final copy/button removal. Smoke browser final assertion flagged existing telemetry requests as generation; fixture corrected to handle telemetry separately (not a product failure). Changes remain local/uncommitted. Prior failed scratch voice test is not authoritative. No live microphone/provider claim for these routing fixtures.
+
+---
+
+# Smoke notebook follow-up — in progress, 29 November 2026
+
+User wants a regular “Smoke notebook” containing the five source pages, selectable from markr/Home/menu, editable with added pages and no UI distinction called guided/normal lessons. Implementation: dedicated `markr-smoke-notebook-v1` persistence key, normal library note and one-time install marker (renames/page counts/deletion respected); menu can explicitly reopen/recreate it. Same normal NotebookWorkspace/Tldraw persistence, five pages seeded only in an untouched new Smoke document. Existing notebooks preserved. Player/voice/status/history labels now neutral “Explain this page”/“markr”/“Audio explanation”; no lesson-mode labels. Existing internal schema/IDs preserved for compatibility. Prior activation fix remains: shared registered voice callback recognizes built-in pages and requests full local explanation without short Live fallback.
+
+TypeScript and24 focused library/lesson tests pass. Browser Smoke→add page→nativeink→reload→five phrase callbacks→actual workspace/parameters→independent notebook switching currently running at `app/artifacts/smoke-notebook/browser-final.log`. Fixture accelerates audio16×/reduced motion, bypasses provider/mic transcription and invokes the actual registered Ask markr callback; actual local models/ink/persistence. Earlier full1× evidence remains below. No new physical/live-provider claim.
+
+---
+
+# Voice activation follow-up — in progress, 29 November 2026
+
+User reports “explain this page to me” still gives too few marks/no workspace. Root cause: Ask markr and Explore gated prepared activation only on `guidedLesson` page metadata; untagged older samples fell through to normal Live tutoring. Tagged revision1/edited pages were consumed but player stopped at a manual-copy message. Fix in progress: shared request handler, conservative exact built-in source signatures, automatic non-destructive valid-copy selection on explicit start, polite transcription variants. Valid revision2 pages run in place; unrelated pages keep ordinary tutoring. No storyboard/physics changes. TypeScript,8 focused lesson tests and production build pass. Registered voice callback→all5 legacy source/full route integration check in progress (accelerated; hardware transcription bypassed). Earlier full normal1× storyboards remain verified below.
+
+---
+
+# Guided lessons revision 2 — completed 29 November 2026
+
+## Context and state
+Repository: `/Users/joe/Desktop/shefhack/hacksheff`, branch **feat/markr-guided-lessons**. Parent/latest pre-fix commit **ed1dc82** includes main8b2f7fb and guidedceba068. This checkpoint is committed on the existing feature branch; use `git log -1` for its resulting commit ID. No main merge or remote push in this pass. Latest brief: `/Users/joe/.codex/attachments/338fd53e-2251-4c3b-8ca2-9d53f3c25f87/Pasted text.txt`.
+
+Objective: convincing prepared visual tutors for pendulum, Dijkstra, gears, piston and engine, with20–35 meaningful marks/6–10 notes, exact geometry, sentence narration, real local UI/experiments, safe viewing/pause/editing, and normal1× verification. Completed below; no required implementation remains. Preserve Home/Auth0/per-note persistence, PTT/English policy, normal Gemini, live diagram sync, Workshop/Pearce/Copilot, gestures, offline/PWA and Tiger Data. No dependencies changed.
+
+## Root causes and implementation
+- Prepared annotation and model placement depended on dynamic `teachingSpace`; annotation errors terminated the whole player. `LayerDrawing.drawAuthored(mark,geometry,{actionId,playback,onPoint,signal})` now validates fixed page-space note boxes/paths, progressively writes readable ink, tracks the nib and returns recoverable errors. Stable action IDs prevent duplicates. The prepared route and model destination no longer call whitespace discovery. Normal AI drawing retains its existing grounding/placement path.
+- `storyboards.ts`, `definitions.ts`, `targets.ts` and `sample.ts` supply142 varied authored actions/43 notes, six-part identification, derivations, graph relaxation/traversal and component/force relationships. Eight spacious writing slots plus two compact slots and a reserved transparent model-card destination per page. All5 source layouts checked without wraps or reserved-space clashes.
+- `pages.ts` uses revision2. Fresh legacy default documents get five v2 pages. Existing user/v1 pages are never rewritten; explicit updated-copy/restoration creates new page IDs. Home-created blank notes still remain blank. V1 page and actual native student stroke verified byte-for-byte after UI restoration.
+- `LessonPlayback` supplies one pause-aware clock to narration, pen, cursor and control tweens. `GuidedLessonPlayer` has explicit Pause/Resume/Cancel/Restart; ordinary wheel viewing continues, Follow tutor restores following, conflicting source edits/hidden layers pause, invalid source resume stays blocked. Page changes pause safely. Caption-aware notebook following keeps active handwriting above subtitles.
+- Narration uses sentence beats; each ink batch begins with its concept and completes before the next beat. Reused all28 genuine packaged Gemini Live/Aoede WAVs (33,312,766bytes,693.9903s), unchanged narration hashes and WAV bytes. Added109 notebook sentence cues plus5 result cues;86 boundaries aligned locally to PCM pauses. No new cloud generation. Watchdog/local English speech/explicit Next teaching beat prevent silent audio stalls. Initial status honestly says Loading saved narration.
+- The cursor visibly uses existing Explore, real lasso capture, Simulate/3D, attachment and actual viewer/control handlers. Models prewarm during narration. Failed visual actions recover through validated existing local launch/open handlers, preserving the completed ink. Result narration waits for actual runtime state.
+- Normal playback found a second real termination: CAD explosion settles near.749 while readiness required exactly.75. Readiness now accepts.01 settling tolerance. Final native route reaches.750 and speaks the result. Prepared gear annotation title is now ratio-independent, avoiding a stale “twice the teeth” claim after60 teeth.
+
+## Final normal-speed verification
+Actual Chrome, separate browsers, native1× WAV playback and normal animations, full routes observed to **Your turn**. Desktop1280×960; engine portrait820×1180. Every expected native clip—including result—ended, substantial progressive ink/nib motion observed, source records unchanged. All5 actual workspaces ready; **0 Gemini generation requests,0 microphone acquisitions,0 page errors**. Bootstrap session capability is a fixture; no provider responses/audio or physics were mocked in these5 runs.
+
+| Route | Marks / notes | Full route / native narration | Actual experiment |
+|---|---:|---:|---|
+| pendulum | 29 / 8 | 190.7s / 176.8s | RK4 model, length 1→4 m |
+| dijkstra | 29 / 8 | 178.3s / 157.8s | B–D 5→20, recomputed A→C→E, total12 |
+| gears | 27 / 9 | 144.5s / 121.6s | 120 RPM driver, driven40→60 teeth, output−40 RPM |
+| piston | 28 / 9 | 140.8s / 119.8s | Six-part CAD, explosion75%, Wrist pin inspection |
+| engine | 29 / 9 | 147.4s / 118.0s | Actual23-part CAD, section depth42% |
+
+Evidence: `app/artifacts/guided-lessons/realistic-validated/result.json`; each route directory contains `notebook.png`, `notebook-final.png`, `experiment.png`. All15 screenshots saved; all five completed notebook/workspace pairs visually inspected. Log `app/artifacts/guided/realistic-validated.log`. The gear-title copy correction additionally passed the actual gear route/−40RPM/visible title assertion in `app/artifacts/guided-v2/gear-label/` (accelerated regression, distinct from normal5 runs).
+
+## Focused regression/build evidence
+- `npm test`: **262/262 pass**, `app/artifacts/guided-v2/unit-verified.log`. Includes authored geometry/slots/IDs/beats, shared clock pause/cancel, existing science, notebook, AI, Pearce/Copilot, telemetry and server tests.
+- Production `npm run build`: passes. Final copy-only rebuild log `app/artifacts/guided-v2/build-final-copy.log`; existing large-bundle advisory remains.
+- `npx tsx scripts/check-lesson-audio.mjs`:28 actual PCM WAVs/114 sentence cues/text hashes/durations/English/non-silence pass; no regeneration. Utility `align-lesson-beats.mjs` authors local pause alignment only.
+- `scripts/guided-lessons-regression.mjs`: UI v1/student ink preservation, viewing,550ms pause freeze/resume, native student edit pause/blocked invalid resume/Cancel preservation; forced404 audio/no device voice exposes explicit caption advance (1.48s),0 provider/page errors. Evidence `app/artifacts/guided-lessons-v2/regression/result.json`.
+- Renderer direct proof: normal progressive blue note, nib trajectory, pause freeze, stable dedup/replacement, invalid geometry recovery, next underline, abort cleanup; `app/artifacts/guided/authored-ink-proof.json`.
+- Deliberate one-note failure plus suppressed Simulate UI click still completed real pendulumL4/result via local recovery. Evidence `app/artifacts/guided-v2/recovery/result.json`. Reproduce development fault probe with `INJECT_FAILURES=1 LESSON_IDS=pendulum node scripts/guided-lessons-smoke.mjs`; this is an accelerated regression only.
+- `scripts/push-to-talk-smoke.mjs`: real Chrome fake microphone/AudioWorklet/pointer capture/keyboard; provider token/transcription/WebSocket mocked. Idle/release/cancel/keyboard/English/activation routing pass, no overlapping generated lesson answer. `app/artifacts/guided/ptt/result.json`. No claim of new live provider recognition.
+- Production PWA offline reload: all28 clips/16 lazy chunks cached, actual engine29marks/section.42/5 native clips/result/Your turn, portrait/landscape captures and physical wheel page navigation pass;0 API/external requests/page errors. `app/artifacts/guided-v2/offline-passed/result.json`. Offline probe accelerated; normal playback established separately above.
+- Earlier normal-run failures remain as diagnostic evidence: first verifier restart; false initial loading-label classification; actual piston strict-equality failure. Final `realistic-validated` is authoritative. Offline/PTT checkers updated for sentence audio resume and revised visible labels.
+
+## Demo and boundaries
+Open Home → My science notebook. Existing v1 pages: **Open updated prepared copy**, or Notebook tools → **Add or restore five demonstration pages**. Choose a new v2 page, press Guided Lesson or hold the contextual mic and say “Explain this page to me.” The prepared path needs no cloud generation. Watch the coloured notes, real Explore/model route and experiment; use Pause/Resume/Cancel/Restart, then Dismiss to continue studying. Each route takes roughly2.3–3.2min including audio/ink.
+
+Sentence cue timing is authored and aligned to local PCM pauses, not provider word timestamps. CAD is inspection, not engine physics; gear runtime is ideal kinematics, not contact/torque dynamics. Existing engine verification caveats remain. Actual Chrome rendering tested, including portrait/touch offline context; no physical iPad/Safari/webcam or new live-cloud tutoring claim. Normal live tutoring still requires its existing network/provider configuration. User server5173 was preserved; only owned test servers5188/4188 may be stopped when work completes.
+
+---
+
+# Main merged into guided-lessons branch — 29 November 2026
+
+Branch **feat/markr-guided-lessons** now includes fetched origin/main **8b2f7fb** (Auth0 + Home library + Cloud/LAN/Off-Grid P2P collaboration) alongside guided implementation **ceba068**. This checkpoint is included in the normal merge commit. No force push, main modification or remote push.
+
+Resolved App shell conflicts by retaining main's Home/Auth0/collaboration and per-note persistence, and the feature's guided player, prepared launch/interception, PTT and English guardrails. New Home-created blank notes/imports/shared rooms do not get unsolicited demonstration pages; first empty legacy default notebook still receives5. Existing content is preserved. The5-page restore remains under Notebook tools. Shared settings retain PTT wording without the retired silence detector settings. Node and Vercel CSP combine Auth0 images/connection/frame requirements with the existing self/blob audio permission. Node WAV MIME survives. Guided/PTT/offline smoke bootstrap supports the Home entry point.
+
+Validation: production build/TypeScript pass (`app/artifacts/guided/merge-main-build.log`),41focused client/lesson/library/P2P tests +5Auth0/collaboration server tests pass. Actual local Chrome Home→default notebook5pages, guided start/cancel, PTT control, collaboration control, New note1blankpage, return to default5 passed with0pageerrors. An actual packaged-audio pendulum route then completed through Explore/attachment/Workshop with length4m and0Gemini generation requests. Evidence `merge-main-smoke.json`, `merge-main-route/result.json`. Auth0 login and multi-party network collaboration were not live-tested; their focused server/protocol tests ran. Dependencies restored from incoming lockfile. Preserve user's5173 server; only dedicated4188 merge-check server belongs to this pass. Prior full feature records below remain historical.
+
+---
+
 # markr guided lessons — completed 29 November 2026
 
 Branch **feat/markr-guided-lessons** from latest fetched main **88440c8**. Brief: `/Users/joe/.codex/attachments/401da60b-889a-457d-ae0c-60e8294ce7c8/Pasted text.txt`. Preserve existing notebooks/branding/licensing/Pearce/Copilot/offline/Tiger Data; no main merge/push. Goal:5 source-versioned editable default pages, prepared local narration + progressive coloured ink + real Explore/model launch + deterministic experiments, shared English policy, explicit PTT, stable Workshop labels, matching CAD environment and reliable manual/gesture controls. Commit feature when complete. Focused build +5 route smoke, no comprehensive audit.
