@@ -26,20 +26,23 @@ class ViewerErrorBoundary extends Component<
   }
   render() {
     if (!this.state.error) return this.props.children
+    const moduleLoadFailed = /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Loading chunk/i.test(this.state.error)
     return (
       <div className="viewer-error" role="alert">
         <AlertTriangle size={26} />
         <p>The 3D workspace could not open.</p>
         <small>{this.state.error}</small>
+        {moduleLoadFailed && <p>A workspace file could not load. Check that the app is reachable, then reload. Your saved notebooks stay on this device.</p>}
         <div className="viewer-error-actions">
           <button
             type="button"
             onClick={() => {
+              if (moduleLoadFailed) { window.location.reload(); return }
               this.setState({ error: '' })
               this.props.onRetry()
             }}
           >
-            Try again
+            {moduleLoadFailed ? 'Reload app' : 'Try again'}
           </button>
           <button type="button" onClick={this.props.onClose}>
             Return to notebook
