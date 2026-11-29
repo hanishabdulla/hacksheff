@@ -29,6 +29,7 @@ import {
   WifiOff,
   Boxes,
   Sparkles,
+  Share2,
 } from 'lucide-react'
 import { AI_MODELS, createAIClient, ensureDemoSession, getDemoSession, type DemoSession, subscribeDemoSession } from './ai/service'
 import { AudioEngine } from './ai/audioEngine'
@@ -57,7 +58,7 @@ import { NotebookViewport } from './notebook/NotebookViewport'
 import { usePagePreviews } from './notebook/usePagePreviews'
 import { Toolbar, type NotebookTool } from './notebook/Toolbar'
 import { Pages } from './notebook/Pages'
-import { createSampleNotebook, fitPage } from './notebook/sample'
+import { addDijkstraNotePage, createSampleNotebook, fitPage } from './notebook/sample'
 import { TutorVoice, SilenceDetector } from './notebook/voice'
 import { Viewer } from './notebook/Viewer'
 import { Upload, readImage, type UploadedImage } from './notebook/Upload'
@@ -489,6 +490,16 @@ export default function App() {
     setWelcome(false)
     setNotice('Derivative working added. Choose Explore, circle it, then tap Explain, or ask to visualise it.')
   }
+  const dijkstraNote = () => {
+    setLibrary(false)
+    if (!editor) return
+    worlds.dismiss()
+    generation.current++
+    setExpanded(null)
+    addDijkstraNotePage(editor)
+    setWelcome(false)
+    setSidebar(true)
+  }
   const sample = () => {
     if (!editor) return
     worlds.dismiss()
@@ -610,6 +621,9 @@ export default function App() {
             <FlaskConical size={17} /> Add science sample pages
           </button>
           <small>Adds three editable pages. Your notes stay here.</small>
+          <button onClick={dijkstraNote}>
+            <Share2 size={17} /> Dijkstra’s algorithm note · CS
+          </button>
           <button onClick={derivativeDemo}>
             <Sigma size={17} /> Calculus derivative demo · local
           </button>

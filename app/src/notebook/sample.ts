@@ -195,3 +195,151 @@ export function fitPage(editor: Editor) {
   editor.updateViewportScreenBounds(editor.getContainer())
   editor.zoomToBounds(PAGE_BOUNDS, { inset: 30, animation: { duration: 240 } })
 }
+
+/** Adds a dedicated editable Computer Science note page for Dijkstra's shortest-path algorithm. */
+export function addDijkstraNotePage(editor: Editor) {
+  function text(
+    x: number,
+    y: number,
+    content: string,
+    color: TLDefaultColorStyle = 'black',
+    size: 's' | 'm' | 'l' | 'xl' = 'm',
+    scale = 0.82
+  ) {
+    editor.createShape({
+      id: createShapeId(),
+      type: 'text',
+      x,
+      y,
+      props: { richText: toRichText(content), font: 'draw', color, size, scale, autoSize: true },
+    })
+  }
+  function line(
+    x: number,
+    y: number,
+    x2: number,
+    y2: number,
+    color: TLDefaultColorStyle = 'black',
+    size: 's' | 'm' | 'l' | 'xl' = 's'
+  ) {
+    editor.createShape({
+      id: createShapeId(),
+      type: 'line',
+      x,
+      y,
+      props: {
+        color,
+        size,
+        dash: 'draw',
+        points: {
+          a: { id: 'a', index: 'a1' as IndexKey, x: 0, y: 0 },
+          b: { id: 'b', index: 'a2' as IndexKey, x: x2 - x, y: y2 - y },
+        },
+      },
+    })
+  }
+  function node(
+    cx: number,
+    cy: number,
+    label: string,
+    color: TLDefaultColorStyle = 'black',
+    fill: 'none' | 'solid' = 'none'
+  ) {
+    const r = 28
+    editor.createShape({
+      type: 'geo',
+      x: cx - r,
+      y: cy - r,
+      props: { geo: 'ellipse', w: r * 2, h: r * 2, color, fill, size: 's', dash: 'draw' },
+    })
+    text(cx - 10, cy - 16, label, color === 'black' ? 'black' : color, 'm', 0.92)
+  }
+  function edge(
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    weight: string,
+    lx: number,
+    ly: number,
+    highlight = false
+  ) {
+    const dx = bx - ax
+    const dy = by - ay
+    const len = Math.hypot(dx, dy) || 1
+    const pad = 29
+    const sx = ax + (dx / len) * pad
+    const sy = ay + (dy / len) * pad
+    const ex = bx - (dx / len) * pad
+    const ey = by - (dy / len) * pad
+    line(sx, sy, ex, ey, highlight ? BLUE : 'black', highlight ? 'm' : 's')
+    text(lx, ly, weight, highlight ? BLUE : 'black', 's', 0.82)
+  }
+
+  let pageId = editor.getCurrentPageId()
+  editor.run(() => {
+    if (editor.getCurrentPageShapes().length === 0 && editor.getPages().length === 1) {
+      editor.updatePage({ id: pageId, name: "CS · Dijkstra's algorithm" })
+    } else {
+      pageId = PageRecordType.createId()
+      editor.createPage({ id: pageId, name: "CS · Dijkstra's algorithm" })
+      editor.setCurrentPage(pageId)
+    }
+
+    // Header
+    text(66, 42, 'COMPUTER SCIENCE  /  GRAPHS', 'grey', 's', 0.68)
+    text(810, 42, 'CS · 01', 'grey', 's', 0.68)
+    text(64, 91, "Dijkstra's shortest path", BLUE, 'xl', 0.94)
+    line(65, 155, 875, 155, 'light-blue')
+
+    // Intro
+    text(67, 189, 'Finds the shortest path from a source node to every reachable')
+    text(67, 224, 'vertex in a weighted graph with non-negative edge weights.')
+
+    // Weighted graph diagram (classic relaxation where A->C->B->D->E beats direct edges)
+    text(67, 294, 'Weighted graph example (source = A)', BLUE, 'l', 0.85)
+    const A: [number, number] = [118, 495]
+    const B: [number, number] = [262, 395]
+    const C: [number, number] = [262, 595]
+    const D: [number, number] = [408, 445]
+    const E: [number, number] = [486, 585]
+
+    edge(A[0], A[1], B[0], B[1], '4', 166, 418, false)
+    edge(A[0], A[1], C[0], C[1], '2', 166, 556, true)
+    edge(C[0], C[1], B[0], B[1], '1', 274, 484, true)
+    edge(B[0], B[1], D[0], D[1], '5', 332, 392, true)
+    edge(C[0], C[1], D[0], D[1], '8', 324, 528, false)
+    edge(C[0], C[1], E[0], E[1], '10', 362, 602, false)
+    edge(D[0], D[1], E[0], E[1], '2', 458, 495, true)
+
+    node(A[0], A[1], 'A', 'red', 'none')
+    node(B[0], B[1], 'B', BLUE, 'none')
+    node(C[0], C[1], 'C', BLUE, 'none')
+    node(D[0], D[1], 'D', BLUE, 'none')
+    node(E[0], E[1], 'E', 'green', 'none')
+
+    text(84, 658, 'Shortest path A → E:  A → C → B → D → E  (cost = 10)', BLUE, 'm', 0.8)
+
+    // Right column: relaxation rule & distance table
+    text(552, 355, 'Edge relaxation rule:', 'black')
+    text(552, 398, 'if dist[u] + w(u, v) < dist[v]:', BLUE, 'm', 0.78)
+    text(572, 434, 'dist[v] = dist[u] + w(u, v)', BLUE, 'm', 0.78)
+    text(552, 496, 'Settled distances from A:', 'black')
+    text(552, 536, 'dist[A] = 0    dist[C] = 2', 'black', 'm', 0.78)
+    text(552, 572, 'dist[B] = 3    dist[D] = 8', 'black', 'm', 0.78)
+    text(552, 608, 'dist[E] = 10  (relaxed via D)', 'green', 'm', 0.78)
+
+    // Bottom section: steps & complexity
+    line(66, 738, 875, 738, 'light-blue')
+    text(68, 774, 'Greedy min-heap procedure', BLUE, 'l', 0.86)
+    text(82, 834, '1. Initialize dist[source] = 0 and all other vertices to ∞.')
+    text(82, 874, '2. Pop the unvisited vertex u with the smallest dist[u].')
+    text(82, 914, '3. Relax every neighbor v of u and push improved distances.')
+    text(82, 954, '4. Once popped, dist[u] is final (greedy choice holds).')
+    text(82, 1022, 'Time: O((V + E) log V)       Space: O(V)', BLUE, 'l', 0.88)
+    text(82, 1094, 'Requires all edge weights w(u, v) ≥ 0.', 'grey')
+    text(82, 1128, 'With negative edges, use Bellman–Ford instead.', 'grey')
+  })
+  fitPage(editor)
+  return pageId
+}
