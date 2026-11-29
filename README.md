@@ -1,4 +1,6 @@
-![Interactive 2-cylinder engine exploded view in markr's Pearce 3D workspace](markr-engine-explode.gif)
+<p align="center">
+  <img src="markr-engine-explode.gif" alt="Interactive 2-cylinder engine exploded view in markr's Pearce 3D workspace" width="760" />
+</p>
 
 # markr.
 
