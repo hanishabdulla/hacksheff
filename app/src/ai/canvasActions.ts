@@ -1,4 +1,5 @@
 import { FunctionCallingConfigMode, type Part } from '@google/genai'
+import { occupiedInk } from '../notebook/occupied'
 import {
   Box,
   createShapeId,
@@ -610,14 +611,9 @@ export async function retryWidgetIfNeeded(
 }
 
 /** Page-space rectangles of everything already on the sheet (ink, text, cards and AI marks). */
+/** Occupied page areas; text counts by its words, not its (often page-wide) box. */
 export function occupiedRects(editor: Editor, exclude: Iterable<string> = []): Rect[] {
-  const skip = new Set(exclude)
-  return editor
-    .getCurrentPageShapes()
-    .filter((shape) => !skip.has(shape.id) && shape.type !== 'group')
-    .map((shape) => editor.getShapePageBounds(shape))
-    .filter((b): b is Box => Boolean(b))
-    .map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }))
+  return occupiedInk(editor, exclude)
 }
 
 async function computeCardPosition(

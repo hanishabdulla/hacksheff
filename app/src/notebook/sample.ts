@@ -24,8 +24,10 @@ function sampleTextProps(editor: Editor, x: number, content: string, color: TLDe
   const natural = Math.max(sampleMeasureContext.measureText(content).width * 1.35, content.length * theme.fontSize * factors[size] * .75) + 28
   const available = Math.max(32, 920 - x)
   const fittedScale = Math.min(scale, available / Math.max(1, natural))
+  // Boxes hug their words (with the generous measuring margin above) instead of stretching to the
+  // paper edge, so the empty paper beside short lines stays free for 3D models and notes.
   return { richText: toRichText(content), font: 'draw' as const, color, size, scale: fittedScale,
-    w: content.length < 8 ? Math.min(Math.max(40, natural), available / fittedScale) : available / fittedScale, autoSize: false }
+    w: Math.min(Math.max(40, natural), available / fittedScale), autoSize: false }
 }
 /** Explicit sample creation adds pages and never clears or modifies an existing page. */
 export function createSampleNotebook(editor: Editor, options: { only?: 'pendulum' | 'gears' } = {}) {
@@ -206,10 +208,14 @@ export function createSampleNotebook(editor: Editor, options: { only?: 'pendulum
       text(568, 616, 'and compress the H–O–H angle.')
       line(67, 834, 875, 834, 'light-blue')
       text(68, 873, 'Shape determines properties', BLUE, 'l', 0.85)
-      text(84, 939, 'Oxygen attracts shared electrons more strongly than H.')
-      text(84, 981, 'The bond dipoles do not cancel → water is polar.')
-      text(84, 1053, 'δ− on O       δ+ on each H', BLUE, 'l', 0.85)
-      text(84, 1141, 'A 3D model makes bond angles easier to understand.', 'grey')
+      // Short lines keep the right of this section clear for a 3D model of the molecule.
+      text(84, 935, 'Oxygen attracts shared electrons')
+      text(84, 971, 'more strongly than H.')
+      text(84, 1019, 'The bond dipoles do not cancel,')
+      text(84, 1055, 'so water is polar.')
+      text(84, 1119, 'δ− on O    δ+ on each H', BLUE, 'l', 0.8)
+      text(84, 1191, 'A 3D model makes bond angles', 'grey')
+      text(84, 1225, 'easier to understand.', 'grey')
     }
   })
   editor.setCurrentPage(first)
@@ -361,14 +367,16 @@ export function addDijkstraNotePage(editor: Editor) {
     // Bottom section: steps & complexity
     line(66, 738, 875, 738, 'light-blue')
     text(68, 774, 'Greedy min-heap procedure', BLUE, 'l', 0.86)
-    text(82, 834, '1. Initialize dist[source] = 0 and all other vertices to ∞.')
-    text(82, 874, '2. Pop the unvisited vertex u with the smallest dist[u].')
-    text(82, 914, '3. Relax every neighbor v of u and push improved distances.')
-    text(82, 954, '4. Once popped, dist[u] is final (greedy choice holds).')
-    text(82, 1022, 'Time: O((V + E) log V)', BLUE, 'l', 0.88)
-    text(82, 1063, 'Auxiliary: O(V) with indexed heap; graph: O(V + E).', 'grey', 'm', 0.75)
-    text(82, 1094, 'Requires all edge weights w(u, v) ≥ 0.', 'grey')
-    text(82, 1128, 'With negative edges, use Bellman–Ford instead.', 'grey')
+    // Short steps keep the right of this section clear for a 3D/graph model beside them.
+    text(82, 834, '1. dist[source] = 0; all others = ∞.')
+    text(82, 874, '2. Pop unvisited u with smallest dist[u].')
+    text(82, 914, '3. Relax each neighbour v of u;')
+    text(110, 948, 'push improved distances.')
+    text(82, 988, '4. Once popped, dist[u] is final.')
+    text(82, 1050, 'Time: O((V + E) log V)', BLUE, 'l', 0.88)
+    text(82, 1095, 'Space: O(V) heap; graph O(V + E).', 'grey', 'm', 0.75)
+    text(82, 1128, 'Needs edge weights w(u, v) ≥ 0.', 'grey')
+    text(82, 1162, 'Negative edges → Bellman–Ford.', 'grey')
   })
   fitPage(editor)
   return pageId

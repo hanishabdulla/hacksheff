@@ -14,7 +14,8 @@ import {
 } from '../simulation/associations'
 import type { AttachmentShape } from './AttachmentShape'
 import { isNetworkBlocked } from './offGrid'
-import { placeAttachment, type Rect } from './placement'
+import { placeModelCard, type Rect } from './placement'
+import { occupiedInk } from './occupied'
 export { recordAttachmentParameterOverride }
 export type ModelAssetRequest = PearceSavedAsset
 export interface Sketch3DOptions {
@@ -230,11 +231,8 @@ export async function addAttachment(
     }
   }
   if (page !== editor.getCurrentPageId() || !isCurrent()) return
-  const occupied = editor
-    .getCurrentPageShapes()
-    .map((s) => editor.getShapePageBounds(s))
-    .filter((b) => !!b)
-  const position = preparedPlacement || placeAttachment(
+  const occupied = occupiedInk(editor)
+  const position = preparedPlacement || placeModelCard(
     selection?.bounds || { x: 64, y: 160, w: 240, h: 40 },
     occupied
   )
@@ -550,11 +548,8 @@ export async function addSketch3DAttachment(
   }
 
   if (page !== editor.getCurrentPageId() || !isCurrent()) return
-  const occupied = editor
-    .getCurrentPageShapes()
-    .map((s) => editor.getShapePageBounds(s))
-    .filter((b) => !!b)
-  const position = placeAttachment(selection.bounds, occupied)
+  const occupied = occupiedInk(editor)
+  const position = placeModelCard(selection.bounds, occupied)
   if (!position) {
     throw new Error(
       'There is no clear space for this model. Add a blank page or move some notes, then try again.'
