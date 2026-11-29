@@ -29,6 +29,11 @@ export default defineConfig(({ mode }) => {
         const { handleLiveToken } = await import('./server/liveToken.mjs')
         await handleLiveToken(req, res, env)
       })
+      server.middlewares.use('/api/collab', async (req: any, res: any) => {
+        // @ts-ignore Shared JavaScript server module.
+        const { handleCollab } = await import('./server/collab.mjs')
+        await handleCollab(req, res, env)
+      })
     },
   }
   // Lists every hashed build output so the service worker can precache lazy chunks for offline use.
