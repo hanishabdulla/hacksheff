@@ -45,14 +45,25 @@ export const RadialMenu = forwardRef<RadialMenuHandle>(function RadialMenu(_prop
         dwellEl.classList.toggle('is-dark', isDark)
         menuEl.classList.toggle('is-dark', isDark)
 
-        if (frame.radialDwell && frame.radialDwell.progress > 0.03) {
+        const dwellInfo =
+          frame.radialDwell && frame.radialDwell.progress > 0.03
+            ? { progress: frame.radialDwell.progress, anchor: frame.radialDwell.anchor, label: 'Mode menu' }
+            : frame.dwell && frame.dwell.kind === 'reset' && frame.dwell.progress > 0.03
+              ? { progress: frame.dwell.progress, anchor: frame.dwell.anchor, label: 'Resetting…' }
+              : null
+
+        if (dwellInfo) {
           dwellEl.style.display = 'block'
-          dwellEl.style.left = `${(frame.radialDwell.anchor.x * 100).toFixed(2)}%`
-          dwellEl.style.top = `${(frame.radialDwell.anchor.y * 100).toFixed(2)}%`
+          dwellEl.style.left = `${(dwellInfo.anchor.x * 100).toFixed(2)}%`
+          dwellEl.style.top = `${(dwellInfo.anchor.y * 100).toFixed(2)}%`
           if (dwellCircleRef.current) {
             dwellCircleRef.current.style.strokeDashoffset = String(
-              RING_CIRCUMFERENCE * (1 - frame.radialDwell.progress)
+              RING_CIRCUMFERENCE * (1 - dwellInfo.progress)
             )
+          }
+          const span = dwellEl.querySelector('span')
+          if (span && span.textContent !== dwellInfo.label) {
+            span.textContent = dwellInfo.label
           }
         } else {
           dwellEl.style.display = 'none'

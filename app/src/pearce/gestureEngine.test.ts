@@ -259,3 +259,47 @@ test('SECTION mode slices only on active pinch drag', () => {
   )
   assert.equal(f.sectionDragDeltaY, null)
 })
+
+test('Both palms open facing camera for 1.0s triggers reset without pinch', () => {
+  const engine = new GestureEngine()
+
+  let f = engine.update(
+    snap(
+      1000,
+      makeHand({ id: 1, x: 0.35, y: 0.5, pose: 'open', pinching: false, palmFacing: true, side: 'left' }),
+      makeHand({ id: 2, x: 0.65, y: 0.5, pose: 'open', pinching: false, palmFacing: true, side: 'right' })
+    ),
+    'VIEW',
+    0,
+    false
+  )
+  assert.equal(f.action, 'dwell')
+  assert.equal(f.dwell?.kind, 'reset')
+  assert.equal(f.resetTriggered, false)
+
+  f = engine.update(
+    snap(
+      1520,
+      makeHand({ id: 1, x: 0.35, y: 0.5, pose: 'open', pinching: false, palmFacing: true, side: 'left' }),
+      makeHand({ id: 2, x: 0.65, y: 0.5, pose: 'open', pinching: false, palmFacing: true, side: 'right' })
+    ),
+    'VIEW',
+    0,
+    false
+  )
+  assert.equal(f.dwell?.kind, 'reset')
+  assert.ok(f.dwell && f.dwell.progress >= 0.5)
+  assert.equal(f.resetTriggered, false)
+
+  f = engine.update(
+    snap(
+      2050,
+      makeHand({ id: 1, x: 0.35, y: 0.5, pose: 'open', pinching: false, palmFacing: true, side: 'left' }),
+      makeHand({ id: 2, x: 0.65, y: 0.5, pose: 'open', pinching: false, palmFacing: true, side: 'right' })
+    ),
+    'VIEW',
+    0,
+    false
+  )
+  assert.equal(f.resetTriggered, true)
+})

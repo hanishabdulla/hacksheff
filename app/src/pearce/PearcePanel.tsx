@@ -35,9 +35,25 @@ import {
   MODEL_CATALOG,
   loadModelFromUrl,
   loadModelsFromFiles,
+  mergeLogicalParts,
   synthesizeDiagramFromDataUrl,
   type LoadedModelResult,
 } from './load'
+import { PartManifestDevView } from './PartManifestDevView'
+import {
+  loadPartManifest,
+  buildManifestPromptSummary,
+} from '../copilot/manifest'
+import {
+  CopilotCommandExecutor,
+  COPILOT_LIVE_TOOLS,
+  executeCopilotToolCall,
+} from '../copilot/commands'
+import { CopilotEventBus } from '../copilot/events'
+import { JudgeOnboarding, type OnboardingSteps } from '../copilot/JudgeOnboarding'
+import { CommandCaption } from '../copilot/CommandCaption'
+import type { CopilotSceneAdapter, PartManifest } from '../copilot/types'
+import '../copilot/copilot-ui.css'
 import {
   DEFAULT_DIAGRAM_PARAMS,
   analyzeDiagram,
@@ -250,6 +266,33 @@ function buildSyntheticSnapshot(mode: Exclude<SyntheticGestureMode, 'none'>, now
   }
 }
 
+const EMPTY_MANIFEST: PartManifest = {
+  modelId: 'none',
+  displayName: 'Assembly',
+  version: 1,
+  units: 'mm',
+  parts: [],
+}
+
+function buildCopilotSystemPrompt(
+  manifest: PartManifest,
+  tutorStyle: 'tutor' | 'explain',
+  shareView: boolean
+): string {
+  const privacyNote = shareView
+    ? 'Live viewport thumbnails may arrive when enabled by the user.'
+    : 'CAD geometry and rendered views never leave the device; you receive ONLY the verified text manifest and live state.'
+  const styleNote =
+    tutorStyle === 'tutor'
+      ? 'Act as an engineering CAD tutor: concise, direct, highlight or isolate the exact part you discuss, and ask brief understanding checks.'
+      : 'Act as a precise CAD copilot: answer concisely, call deterministic viewer tools (explode, isolate, show, hide, highlight, focus, section, reset, select, count, measure, get_state) whenever manipulating or inspecting parts, and speak from verified manifest data.'
+  return [
+    privacyNote,
+    styleNote,
+    buildManifestPromptSummary(manifest),
+  ].join('\n\n')
+}
+
 export function PearcePanel({
   title,
   initialPreview,
@@ -277,14 +320,41 @@ export function PearcePanel({
   sfxRef.current ??= new MicroSfx()
   const perfMonitorRef = useRef<PearcePerfMonitor | null>(null)
   perfMonitorRef.current ??= new PearcePerfMonitor()
+  const copilotBusRef = useRef<CopilotEventBus | null>(null)
+  copilotBusRef.current ??= new CopilotEventBus()
+  const copilotAdapterRef = useRef<CopilotSceneAdapter | null>(null)
+  const copilotExecutorRef = useRef<CopilotCommandExecutor | null>(null)
   const syntheticGestureRef = useRef<SyntheticGestureMode>('none')
   const loadSeqRef = useRef(0)
   const savedAssetsRef = useRef<PearceSavedAsset[]>(parseSavedAssets(initialAssetsJson))
+  const modelMetaRef = useRef<{ modelId: string; modelTitle: string }>({
+    modelId: MODEL_CATALOG[0]?.id ?? '2cylinder-engine',
+    modelTitle: title || MODEL_CATALOG[0]?.name || '2-Cylinder engine',
+  })
 
   const initialStateRef = useRef(readCadState(initialCadState))
 
   const [perfHudOpen, setPerfHudOpen] = useState(false)
+  const [devManifestOpen, setDevManifestOpen] = useState(false)
   const [shareViewWithAi, setShareViewWithAi] = useState(false)
+  const [manifest, setManifest] = useState<PartManifest | null>(null)
+  const manifestRef = useRef<PartManifest | null>(null)
+  manifestRef.current = manifest
+  const [selectedManifestPartId, setSelectedManifestPartId] = useState<string | null>(null)
+  const [commandCaption, setCommandCaption] = useState<string | null>(null)
+  const [bargeInPrompt, setBargeInPrompt] = useState(false)
+  const [onboardingVisible, setOnboardingVisible] = useState(true)
+  const [onboardingSteps, setOnboardingSteps] = useState<OnboardingSteps>({
+    grabTurn: false,
+    openMenu: false,
+    pullApart: false,
+  })
+  const onboardingDoneRef = useRef<OnboardingSteps>({
+    grabTurn: false,
+    openMenu: false,
+    pullApart: false,
+  })
+  const [cameraUnavailable, setCameraUnavailable] = useState(false)
   const [renderMode, setRenderMode] = useState<RenderMode>('paper')
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('VIEW')
   const [trackingState, setTrackingState] = useState<'off' | 'loading' | 'live' | 'error'>('off')
@@ -356,10 +426,23 @@ export function PearcePanel({
     tutorStyle,
     workspaceKind: 'pearce',
     shareView: shareViewWithAi,
-    tools: PEARCE_LIVE_TOOLS,
+    systemPromptOverride: manifest
+      ? buildCopilotSystemPrompt(manifest, tutorStyle, shareViewWithAi)
+      : undefined,
+    tools: manifest ? COPILOT_LIVE_TOOLS : PEARCE_LIVE_TOOLS,
     getContextSummary: () => {
       const v = viewerRef.current
       if (!v) return `Model: ${modelTitle} (${modelFormat})`
+      if (copilotExecutorRef.current && manifestRef.current) {
+        const st = copilotExecutorRef.current.getState().result
+        return [
+          `Model: ${modelTitle} (${modelFormat})`,
+          modelMeta ? `Details: ${modelMeta}` : '',
+          `State: ${JSON.stringify(st)}`,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      }
       const t = v.getLiveTelemetry()
       const partList = t.parts
         .slice(0, 32)
@@ -378,9 +461,30 @@ export function PearcePanel({
         .join('\n')
     },
     captureFrameJpegAsync: () => viewerRef.current?.captureLiveFrameJpegAsync() ?? Promise.resolve(null),
+    onBargeIn: () => {
+      if (liveVoiceRef.current.bargeIn() || liveVoiceRef.current.isSpeaking) {
+        setBargeInPrompt(true)
+      }
+    },
     onToolCall: (name, args): Live3DToolResult => {
       const v = viewerRef.current
       if (!v) return { response: { ok: false, error: '3D viewer is not ready.' } }
+
+      const exec = copilotExecutorRef.current
+      if (exec && manifestRef.current !== null) {
+        const res = executeCopilotToolCall(exec, name, args)
+        const state = exec.getState().result
+        if (state) {
+          setInteractionMode(state.interactionMode as InteractionMode)
+          if (state.section.active) setSectionNorm(v.getSectionNormalized())
+        }
+        refreshParts()
+        sfxRef.current?.engage()
+        return {
+          response: { ...res } as Record<string, unknown>,
+          actionLabel: res.caption || (res.ok ? name : res.error),
+        }
+      }
 
       switch (name) {
         case 'focus_part': {
@@ -620,9 +724,24 @@ export function PearcePanel({
           : `Loading ${item.name}…`
       )
       try {
-        const res = await loadModelFromUrl(item.url, item.name)
+        const [rawRes, loadedManifest] = await Promise.all([
+          loadModelFromUrl(item.url, item.name),
+          loadPartManifest(item.id),
+        ])
         if (seq !== loadSeqRef.current) return false
+        let res = rawRes
         res.root.userData.chalkSourceId = `catalog:${item.id}`
+        if (loadedManifest) {
+          res = {
+            ...rawRes,
+            root: mergeLogicalParts(rawRes.root, loadedManifest, true),
+          }
+          res.root.userData.chalkSourceId = `catalog:${item.id}`
+        }
+        modelMetaRef.current = { modelId: item.id, modelTitle: item.name }
+        setManifest(loadedManifest)
+        setSelectedManifestPartId(null)
+        copilotExecutorRef.current?.setManifest(loadedManifest ?? EMPTY_MANIFEST)
         applyLoadedModel(res, item.credit)
         if (persist) {
           const nextRev = (savedAssetsRef.current[0]?.assetsRevision ?? 0) + 1
@@ -693,6 +812,9 @@ export function PearcePanel({
         e.preventDefault()
         viewerRef.current?.toggleExplode()
         sfxRef.current?.engage()
+      } else if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault()
+        setDevManifestOpen((v) => !v)
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault()
         setSelectedPartId(null)
@@ -754,6 +876,30 @@ export function PearcePanel({
     viewerRef.current = viewer
     hudRef.current = hud
     trackerRef.current = tracker
+
+    const copilotAdapter = viewer.createCopilotSceneAdapter(() => modelMetaRef.current)
+    copilotAdapterRef.current = copilotAdapter
+    const copilotBus = copilotBusRef.current!
+    const copilotExecutor = new CopilotCommandExecutor(
+      manifestRef.current ?? EMPTY_MANIFEST,
+      copilotAdapter,
+      copilotBus
+    )
+    copilotExecutorRef.current = copilotExecutor
+
+    const unsubscribeBus = copilotBus.on('commandExecuted', (ev) => {
+      if (ev.result.caption) {
+        setCommandCaption(ev.result.caption)
+      }
+      const st = copilotExecutor.getState().result
+      if (st) {
+        setInteractionMode(st.interactionMode as InteractionMode)
+        if (st.section.active) setSectionNorm(viewer.getSectionNormalized())
+        setSelectedManifestPartId(st.selectedPartId)
+      }
+      refreshParts()
+    })
+
     tracker.setOnFrameProcessed((nowMs, latencyMs, _hands, delegate) => {
       perfMonitorRef.current?.recordTracking(nowMs, latencyMs, delegate)
     })
@@ -811,8 +957,31 @@ export function PearcePanel({
         viewer.hasHoveredPart
       )
 
-      if (g.clutchStarted) sfxRef.current?.engage()
+      if (g.clutchStarted) {
+        sfxRef.current?.engage()
+        if (liveVoiceRef.current.bargeIn()) {
+          setBargeInPrompt(true)
+        }
+      }
       if (g.clutchReleased) sfxRef.current?.release()
+
+      const obs = onboardingDoneRef.current
+      let obsChanged = false
+      if (!obs.grabTurn && g.action === 'rotate' && !g.settling) {
+        obs.grabTurn = true
+        obsChanged = true
+      }
+      if (!obs.openMenu && g.action === 'radial_menu') {
+        obs.openMenu = true
+        obsChanged = true
+      }
+      if (!obs.pullApart && g.action === 'explode') {
+        obs.pullApart = true
+        obsChanged = true
+      }
+      if (obsChanged) {
+        setOnboardingSteps({ ...obs })
+      }
       if (g.radialSelected) {
         if (g.radialSelected === 'RESET') {
           setSelectedPartId(null)
@@ -1238,9 +1407,19 @@ export function PearcePanel({
       },
     }
     perfWin.__pearcePerf = perfBridge
+    perfWin.__pearceCopilot = {
+      getPartScreenAnchors: () => viewer.getPartScreenAnchors(),
+      events: copilotBus,
+      getState: () => copilotExecutor.getState().result ?? copilotAdapter.getState(),
+      getManifest: () => manifestRef.current,
+    }
 
     return () => {
       if (perfWin.__pearcePerf === perfBridge) delete perfWin.__pearcePerf
+      delete perfWin.__pearceCopilot
+      unsubscribeBus()
+      copilotExecutorRef.current = null
+      copilotAdapterRef.current = null
       disposed = true
       loadSeqRef.current++
       tutorReqSeqRef.current++
@@ -1275,10 +1454,12 @@ export function PearcePanel({
       await tracker.start()
       if (trackerRef.current !== tracker) return
       perfMonitorRef.current?.setTrackingDelegate(tracker.delegate)
+      setCameraUnavailable(false)
       setTrackingState('live')
       sfxRef.current?.engage()
     } catch (err) {
       if (trackerRef.current !== tracker) return
+      setCameraUnavailable(true)
       setTrackingState('error')
       setTrackingNote(
         err instanceof Error ? err.message : 'Camera unavailable — mouse & touch active'
@@ -1349,6 +1530,10 @@ export function PearcePanel({
       )
       if (seq !== loadSeqRef.current) return
       res.root.userData.chalkSourceId = `cad:${assets.map((a) => a.id).join('|')}`
+      modelMetaRef.current = { modelId: `cad:${res.name}`, modelTitle: res.name }
+      setManifest(null)
+      setSelectedManifestPartId(null)
+      copilotExecutorRef.current?.setManifest(EMPTY_MANIFEST)
       applyLoadedModel(res, 'Local CAD file')
       savedAssetsRef.current = [
         {
@@ -1746,7 +1931,15 @@ export function PearcePanel({
       </header>
 
       {/* Main 3D Stage */}
-      <div className="pearce-stage" ref={stageRef}>
+      <div
+        className="pearce-stage"
+        ref={stageRef}
+        onPointerDown={() => {
+          if (liveVoiceRef.current.bargeIn()) {
+            setBargeInPrompt(true)
+          }
+        }}
+      >
         <canvas ref={hudCanvasRef} className="pearce-hud-canvas" />
 
         <div className="pearce-stage-top">
@@ -2244,6 +2437,41 @@ export function PearcePanel({
 
         <RadialMenu ref={radialMenuRef} />
 
+        <CommandCaption
+          commandCaption={commandCaption}
+          bargeInPrompt={bargeInPrompt}
+          darkSurface={isDark}
+          onCarryOn={() => {
+            setBargeInPrompt(false)
+            liveVoiceRef.current.sendText('Carry on from where we paused.')
+          }}
+          onDismissBargeIn={() => setBargeInPrompt(false)}
+        />
+
+        <JudgeOnboarding
+          visible={onboardingVisible && !stageError && !contextLost && !partsOpen && !diagramOpen}
+          handsActive={trackingState === 'live'}
+          cameraUnavailable={cameraUnavailable}
+          steps={onboardingSteps}
+          onEnableHands={() => void toggleTracking()}
+          onDismiss={() => setOnboardingVisible(false)}
+        />
+
+        {devManifestOpen && (
+          <PartManifestDevView
+            manifest={manifest}
+            selectedPartId={selectedManifestPartId}
+            onSelectPart={(id) => {
+              setSelectedManifestPartId(id)
+              copilotExecutorRef.current?.select(id)
+            }}
+            onIsolatePart={(id) => {
+              copilotExecutorRef.current?.isolate([id])
+            }}
+            onClose={() => setDevManifestOpen(false)}
+          />
+        )}
+
         {perfHudOpen && perfMonitorRef.current && (
           <PerfHud monitor={perfMonitorRef.current} darkSurface={isDark} />
         )}
@@ -2336,15 +2564,21 @@ export function PearcePanel({
 
           <button
             type="button"
-            className="pearce-btn"
+            className="cp-big-reset"
             onClick={() => {
               setSelectedPartId(null)
+              setSelectedManifestPartId(null)
               viewerRef.current?.endReassemblyChallenge(true)
               setReassemblyState(null)
-              viewerRef.current?.resetView(false)
+              copilotExecutorRef.current?.reset()
+              if (!copilotExecutorRef.current) {
+                viewerRef.current?.resetView(false)
+                handleInteractionModeRef.current('VIEW')
+              }
               refreshParts()
               sfxRef.current?.reset()
             }}
+            title="Reset view, section cut, and assembly (R)"
           >
             <RotateCcw size={13} />
             <span>Reset</span>

@@ -53,3 +53,21 @@
 | `explode` (`EXPLODE` mode) | 60.0 | 16.7 / 16.7 | 1.2 | 16.8 | 20.0 fps · 17.0 ms (GPU) | 231 | 121,498 |
 | `section` | 60.0 | 16.7 / 16.7 | 1.4 | 16.8 | 20.0 fps · 18.2 ms (GPU) | 348 | 242,994 |
 | `while TTS audio plays` | 60.0 | 16.7 / 16.8 | 0.2 | 16.8 | 20.0 fps · 16.5 ms (GPU) | 231 | 121,498 |
+
+---
+
+## Wave 1 Merges & Phase 3 Copilot Integration (Completed)
+- **Merged Wave 1 branches**: `copilot/lane-u-judge-ui` (`da795d5`), `copilot/lane-c-commands` (`8d794f9`), `copilot/lane-m-manifest` (`ad2aec7`), generating `docs/engine-parts.png` (`23` logical parts covering all `67` mesh nodes, `17` marked `UNVERIFIED` pending Sachin's review).
+- **Wired Logical Part Merging + Copilot Core (`PearcePanel.tsx`, `gestureEngine.ts`, `RadialMenu.tsx`, `app/src/copilot/README.md`)**:
+  - Merged `2CylinderEngine.glb` leaf meshes via `mergeLogicalParts`, reducing draw calls from `231` → **`47`** (`348` → **`72`** in section mode) and active JS work p95 down to `0.2–0.9 ms`.
+  - Connected `CopilotCommandExecutor`, `COPILOT_LIVE_TOOLS`, text-only manifest prompt summary (`buildManifestPromptSummary`), `CopilotEventBus`, `CommandCaption` + barge-in, `JudgeOnboarding`, `PartManifestDevView` (`L` key), both-palms-open `1.0s` reset, `.cp-big-reset` Reset button, and `window.__pearceCopilot` hooks (`getPartScreenAnchors`, `events`).
+
+### Phase 3 Verification (`2CylinderEngine.glb` with Logical Part Merging, Apple M2 Metal GPU)
+| Scenario | Render FPS | Frame p50 / p95 (ms) | Work p95 (ms) | Longest 10s (ms) | Track FPS / Lat | Draw Calls | Triangles |
+| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: |
+| `idle` | 60.0 | 16.7 / 16.8 | 0.9 | 33.3 | off | **47** | 121,498 |
+| `one-hand rotate` | 60.0 | 16.7 / 16.7 | 0.4 | 16.8 | 20.0 fps · 15.0 ms (GPU) | **47** | 121,498 |
+| `two-hand scale` | 60.0 | 16.7 / 16.7 | 0.6 | 16.8 | 21.0 fps · 15.4 ms (GPU) | **47** | 121,498 |
+| `explode` (`EXPLODE` mode) | 60.0 | 16.7 / 16.7 | 0.5 | 16.8 | 20.0 fps · 15.1 ms (GPU) | **47** | 121,498 |
+| `section` | 60.0 | 16.7 / 16.8 | 0.5 | 16.8 | 20.0 fps · 15.0 ms (GPU) | **72** | 242,994 |
+| `while TTS audio plays` | 60.0 | 16.7 / 16.8 | 0.2 | 16.8 | 20.0 fps · 14.9 ms (GPU) | **47** | 121,498 |

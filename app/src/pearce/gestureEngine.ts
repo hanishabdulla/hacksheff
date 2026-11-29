@@ -11,6 +11,7 @@ import type {
 const SETTLE_MS = 80
 const DEADZONE = 0.0018
 const RADIAL_DWELL_MS = 600
+const RESET_DWELL_MS = 1000
 const RADIAL_COOLDOWN_MS = 650
 const RADIAL_DWELL_MOVE_MAX = 0.065
 const RADIAL_INNER_DEADZONE = 0.04
@@ -71,6 +72,8 @@ export class GestureEngine {
   private radialDwellHandId: number | null = null
   private radialDwellStartMs = 0
   private radialDwellAnchor: Vec2 = { x: 0.5, y: 0.5 }
+  private resetDwellStartMs: number | null = null
+  private resetDwellAnchor: Vec2 = { x: 0.5, y: 0.5 }
   private radialMenu: {
     handId: number
     anchor: Vec2
@@ -93,6 +96,7 @@ export class GestureEngine {
     this.sectionHandId = null
     this.inspectGrabHandId = null
     this.radialDwellHandId = null
+    this.resetDwellStartMs = null
     this.radialMenu = null
     this.suppressedPinchIds.clear()
   }
@@ -415,7 +419,44 @@ export class GestureEngine {
       }
     }
 
-    // 5. Palm-facing 0.6s dwell to open radial mode menu (VIEW, SECTION, EXPLODE, INSPECT, RESET)
+    // 5. Both palms open facing camera for 1.0s triggers safe reset
+    if (
+      now >= this.radialCooldownUntilMs &&
+      this.presentHands.length === 2 &&
+      this.openHands.length === 2 &&
+      this.pinchingHands.length === 0
+    ) {
+      const a = this.openHands[0]
+      const b = this.openHands[1]
+      const stillA = Math.hypot(a.vx, a.vy) < DWELL_MAX_SPEED
+      const stillB = Math.hypot(b.vx, b.vy) < DWELL_MAX_SPEED
+      if (a.palmFacing && b.palmFacing && stillA && stillB) {
+        const midX = (a.x + b.x) * 0.5
+        const midY = (a.y + b.y) * 0.5
+        if (
+          this.resetDwellStartMs === null ||
+          Math.hypot(midX - this.resetDwellAnchor.x, midY - this.resetDwellAnchor.y) >
+            RADIAL_DWELL_MOVE_MAX
+        ) {
+          this.resetDwellStartMs = now
+          this.resetDwellAnchor = { x: midX, y: midY }
+        }
+        const progress = Math.min(1, (now - this.resetDwellStartMs) / RESET_DWELL_MS)
+        if (progress >= 1) {
+          this.resetDwellStartMs = null
+          this.radialCooldownUntilMs = now + RADIAL_COOLDOWN_MS
+          frame.resetTriggered = true
+          return frame
+        }
+        frame.action = 'dwell'
+        frame.dwell = { kind: 'reset', progress, anchor: this.resetDwellAnchor }
+        this.radialDwellHandId = null
+        return frame
+      }
+    }
+    this.resetDwellStartMs = null
+
+    // 6. Single palm-facing 0.6s dwell to open radial mode menu (VIEW, SECTION, EXPLODE, INSPECT, RESET)
     if (
       now >= this.radialCooldownUntilMs &&
       this.presentHands.length === 1 &&
@@ -470,6 +511,7 @@ export class GestureEngine {
     this.clearSection()
     this.clearInspectGrab()
     this.radialDwellHandId = null
+    this.resetDwellStartMs = null
   }
 
   private clearRotate(frame: GestureFrame, deliberateRelease = false): void {
