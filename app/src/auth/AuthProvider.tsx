@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Auth0Provider, useAuth0 } from '@auth0/auth0-react'
+import { safeReturnPath } from './config'
 import { exchangeAuth0Session } from '../ai/service'
 import { isNetworkBlocked } from '../notebook/offGrid'
 import {
@@ -173,10 +174,7 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
         redirect_uri: window.location.origin,
       }}
       onRedirectCallback={(appState) => {
-        const target =
-          typeof appState?.returnTo === 'string' && appState.returnTo.startsWith('/')
-            ? appState.returnTo
-            : '/'
+        const target = safeReturnPath(appState?.returnTo, window.location.origin)
         window.history.replaceState({}, document.title, target)
       }}
     >

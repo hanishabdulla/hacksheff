@@ -65,6 +65,7 @@ export function Toolbar({
             className={`drawing-tool ${current.tool === id ? 'selected' : ''}`}
             title={id === 'explore' ? 'Explore — circle notes or a diagram' : label}
             aria-label={label}
+            data-lesson-action={id === 'explore' ? 'explore' : undefined}
             aria-pressed={current.tool === id}
             onClick={() => onTool(id)}
           >

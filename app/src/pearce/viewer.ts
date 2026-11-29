@@ -52,11 +52,14 @@ function measureLayoutSize(el: HTMLElement): { width: number; height: number } {
   return { width: Math.max(1, rect.width), height: Math.max(1, rect.height) }
 }
 
+// Exact colours and tile spacing from WorkshopGrid; surfaces are visual only.
+const WORKSHOP_ENV = { background: 0x101010, floor: 0x111111, grid: 0xe2e5eb, wallGrid: 0xf0f0f2, tile: 0.16 }
 const THEME_BG: Record<RenderMode, number> = {
-  paper: 0xf6f4ee,
+  paper: 0xecebe6,
   machined: 0xedeae3,
   blueprint: 0x34425c,
   xray: 0x0b0e14,
+  graphite: 0x0a0c10,
 }
 
 export class PearceStageViewer {
@@ -67,6 +70,8 @@ export class PearceStageViewer {
   private camera: THREE.PerspectiveCamera
   private resizeObserver: ResizeObserver
 
+  private hemisphere = new THREE.HemisphereLight(0xfffdf8, 0xb8c0cc, 1.35)
+  private graphiteRim = new THREE.DirectionalLight(0xa9bfff, 1.6)
   private materials: ChalkCadMaterials
   private removedParts = new Map<string, SavedCadPart>()
   private exploder = new AssemblyExploder()
@@ -77,6 +82,7 @@ export class PearceStageViewer {
   private styledRecords: StyledMeshRecord[] = []
   private floorGridMesh: THREE.Mesh
   private floorGrid: THREE.ShaderMaterial
+  private workshopWall: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
 
   private targetQuat = new THREE.Quaternion()
   private targetPos = new THREE.Vector3(0, 0, 0)
@@ -207,26 +213,43 @@ export class PearceStageViewer {
       canvas.removeEventListener('webglcontextrestored', onContextRestored, false)
     }
 
-    const hemi = new THREE.HemisphereLight(0xfffdf8, 0xb8c0cc, 1.35)
-    this.scene.add(hemi)
+    this.scene.add(this.hemisphere)
+    this.graphiteRim.position.set(3, 1.75, 3.5)
+    this.graphiteRim.visible = false
+    this.scene.add(this.graphiteRim)
 
     const keyLight = new THREE.DirectionalLight(0xffffff, 2.35)
     keyLight.position.set(-3.5, 4.5, 4.0)
     this.scene.add(keyLight)
 
-    const rimLight = new THREE.DirectionalLight(0xe4ecf8, 1.45)
+    const fillLight = new THREE.DirectionalLight(0xd5dce6, 0.7)
+    fillLight.position.set(4, 1, 3)
+    this.scene.add(fillLight)
+
+    const rimLight = new THREE.DirectionalLight(0xf5f7ff, 1.45)
     rimLight.position.set(3.8, 2.2, -4.5)
     this.scene.add(rimLight)
 
     this.materials = new ChalkCadMaterials(this.section.plane)
     this.materials.syncClipPlane(this.section.plane, false)
+    this.section.setDarkTheme(true)
 
     this.floorGrid = this.createFloorGrid()
     this.floorGridMesh = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), this.floorGrid)
     this.floorGridMesh.rotation.x = -Math.PI / 2
     this.floorGridMesh.position.y = -1.25
     this.floorGridMesh.raycast = () => {}
+    this.floorGridMesh.renderOrder = -101
     this.scene.add(this.floorGridMesh)
+    const wallMaterial = this.createFloorGrid()
+    wallMaterial.uniforms.uBase.value.setHex(WORKSHOP_ENV.background)
+    wallMaterial.uniforms.uColor.value.setHex(WORKSHOP_ENV.wallGrid)
+    wallMaterial.uniforms.uOpacity.value = 0.038
+    this.workshopWall = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), wallMaterial)
+    this.workshopWall.position.z = -1.8
+    this.workshopWall.raycast = () => {}
+    this.workshopWall.renderOrder = -102
+    this.scene.add(this.workshopWall)
 
     this.pivot.add(this.modelContainer)
     this.scene.add(this.pivot)
@@ -467,7 +490,7 @@ export class PearceStageViewer {
   }
 
   get isDarkTheme(): boolean {
-    return this.renderMode === 'blueprint' || this.renderMode === 'xray'
+    return this.renderMode === 'blueprint' || this.renderMode === 'xray' || this.renderMode === 'graphite'
   }
 
   getRenderStats(): { drawCalls: number; triangles: number; pixelRatio: number } {
@@ -487,33 +510,47 @@ export class PearceStageViewer {
   private createFloorGrid(): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
       uniforms: {
-        uColor: { value: new THREE.Color(0x465675) },
-        uOpacity: { value: 0.11 },
+        uColor: { value: new THREE.Color(WORKSHOP_ENV.grid) },
+        uBase: { value: new THREE.Color(WORKSHOP_ENV.floor) },
+        uOpacity: { value: 0.085 },
+        uSolid: { value: 1 },
+        uDensity: { value: 1 / WORKSHOP_ENV.tile },
       },
       vertexShader: /* glsl */ `
-        varying vec2 vWorldXZ;
+        varying vec2 vGridCoord;
         void main() {
           vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldXZ = wp.xz;
+          vGridCoord = position.xy;
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
       fragmentShader: /* glsl */ `
         uniform vec3 uColor;
         uniform float uOpacity;
-        varying vec2 vWorldXZ;
+        uniform float uSolid;
+        uniform float uDensity;
+        uniform vec3 uBase;
+        varying vec2 vGridCoord;
         void main() {
-          vec2 coord = vWorldXZ * 2.5;
+          vec2 coord = vGridCoord * uDensity;
           vec2 grid = abs(fract(coord - 0.5) - 0.5) / fwidth(coord);
           float line = 1.0 - min(min(grid.x, grid.y), 1.0);
-          float dist = length(vWorldXZ);
-          float fade = smoothstep(5.5, 0.8, dist);
-          float a = line * fade * uOpacity;
-          if (a < 0.002) discard;
-          gl_FragColor = vec4(uColor, a);
+          float dist = length(vGridCoord);
+          float fade = 1.0 - smoothstep(0.8, 5.5, dist);
+          float a = line * mix(fade, 1.0, uSolid) * uOpacity;
+          // Match the standard Workshop line material's display-space alpha blend.
+          vec3 base = linearToOutputTexel(vec4(uBase, 1.0)).rgb;
+          vec3 ink = linearToOutputTexel(vec4(uColor, 1.0)).rgb;
+          if (uSolid > 0.5) gl_FragColor = vec4(mix(base, ink, a), 1.0);
+          else {
+            if (a < 0.002) discard;
+            gl_FragColor = vec4(ink, a);
+          }
         }
       `,
-      transparent: true,
+      transparent: false,
+      toneMapped: false,
+      depthTest: false,
       depthWrite: false,
     })
   }
@@ -661,6 +698,7 @@ export class PearceStageViewer {
   getPartSummaries(): PartSummary[] {
     return this.exploder.parts.map((p) => ({
       id: p.id,
+      manifestPartId: p.manifestPartId,
       name: p.name,
       visible: p.object.visible,
       dimensions: this.formatDims(p.size),
@@ -775,6 +813,8 @@ export class PearceStageViewer {
     this.renderMode = mode
     this.scene.background = new THREE.Color(THEME_BG[mode])
     const dark = this.isDarkTheme
+    this.hemisphere.intensity = mode === 'graphite' ? 1.35 * 0.65 : 1.35
+    this.graphiteRim.visible = mode === 'graphite'
     this.floorGrid.uniforms.uColor.value.setHex(dark ? 0xe6edf8 : 0x465675)
     this.floorGrid.uniforms.uOpacity.value = dark ? 0.08 : 0.11
     this.section.setDarkTheme(dark)
@@ -1042,6 +1082,7 @@ export class PearceStageViewer {
     if (!part) return null
     return {
       id: part.id,
+      manifestPartId: part.manifestPartId,
       name: part.name,
       visible: part.object.visible,
       dimensions: this.formatDims(part.size),
@@ -1252,9 +1293,11 @@ export class PearceStageViewer {
   captureTransparentSnapshot(): string {
     const prevBg = this.scene.background
     const prevGrid = this.floorGridMesh.visible
+    const prevWall = this.workshopWall.visible
     const prevFrame = this.section.frameGroup.visible
     this.scene.background = null
     this.floorGridMesh.visible = false
+    this.workshopWall.visible = false
     this.section.frameGroup.visible = false
     this.renderer.setClearColor(0x000000, 0)
     this.renderer.clear()
@@ -1282,6 +1325,7 @@ export class PearceStageViewer {
 
     this.scene.background = prevBg
     this.floorGridMesh.visible = prevGrid
+    this.workshopWall.visible = prevWall
     this.section.frameGroup.visible = prevFrame
     this.renderer.render(this.scene, this.camera)
     return dataUrl
@@ -2002,6 +2046,12 @@ export class PearceStageViewer {
     this.width = measured.width
     this.height = measured.height
     this.camera.aspect = this.width / this.height
+    // Reserve the inspector column while keeping HUD projections in camera coordinates.
+    const wide = this.width >= 960
+    this.camera.fov = wide ? 22 : this.camera.aspect < 1
+      ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(28) / 2) / this.camera.aspect))
+      : 28
+    this.camera.setViewOffset(this.width, this.height, wide ? 110 : 0, 0, this.width, this.height)
     this.camera.updateProjectionMatrix()
     this.renderer.setPixelRatio(this.effectiveDpr())
     this.renderer.setSize(this.width, this.height, false)
@@ -2021,6 +2071,8 @@ export class PearceStageViewer {
     this.section.dispose()
     this.floorGridMesh.geometry.dispose()
     this.floorGrid.dispose()
+    this.workshopWall.geometry.dispose()
+    this.workshopWall.material.dispose()
     this.renderer.dispose()
     try {
       this.renderer.forceContextLoss()

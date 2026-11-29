@@ -236,6 +236,12 @@ try {
   await page.locator('.pearce-loading-scrim').waitFor({ state: 'hidden', timeout: 30000 })
   await page.waitForFunction(() => Boolean(window.__pearcePerf))
 
+  if (process.env.BENCH_RENDER_MODE) {
+    await page.getByRole('button', { name: 'Display style', exact: true }).click()
+    await page.getByRole('button', { name: process.env.BENCH_RENDER_MODE, exact: true }).click()
+    await page.keyboard.press('Escape')
+  }
+
   // Verify P-key perf HUD toggle (hidden by default)
   assert.equal(await page.locator('.pearce-perf-hud').count(), 0, 'Perf HUD must be hidden by default')
   await page.keyboard.press('p')

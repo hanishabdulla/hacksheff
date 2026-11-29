@@ -1,3 +1,4 @@
+import { HoldToTalk } from "../ai/HoldToTalk";
 import { recordStage } from '../ai/diagnostics';
 import { annotationText } from './annotation-text';
 import {
@@ -66,6 +67,7 @@ import {
   annotationCurve,
   formatMeasurement,
   type ProjectedAnnotation,
+  type LabelRect,
 } from "./annotation-layout";
 import "./workshop.css";
 
@@ -368,6 +370,9 @@ export function Workshop({
   return (
     <section
       className="world-panel workshop"
+      data-lesson-workspace="physics"
+      data-ready={ready && !contextLost ? "true" : "false"}
+      data-scene-title={scene.title}
       aria-label="Interactive scientific workshop"
       onWheel={(e) => e.stopPropagation()}
       onTouchMove={(e) => e.stopPropagation()}
@@ -383,25 +388,7 @@ export function Workshop({
               <LoaderCircle size={13} />
             </span>
           )}
-          <button
-            className={`live3d-trigger-btn ${liveVoice.isActive ? "is-active" : ""}`}
-            aria-label={liveVoice.isActive ? "End live 3D voice" : "Talk to markr in 3D"}
-            title="Live back-and-forth voice with markr while it sees your 3D simulation"
-            onClick={liveVoice.toggle}
-          >
-            <span
-              className={`live3d-trigger-dot ${
-                liveVoice.status === "listening" ||
-                liveVoice.status === "speaking" ||
-                liveVoice.status === "muted"
-                  ? "is-live"
-                  : liveVoice.status === "connecting"
-                    ? "is-connecting"
-                    : ""
-              }`}
-            />
-            <Mic size={16} />
-          </button>
+
           <button
             className={annotations ? "is-active" : ""}
             aria-label={annotations ? "Hide annotations" : "Show annotations"}
@@ -470,7 +457,6 @@ export function Workshop({
             }}
             onCreated={({ gl }) => {
               recordStage({ stage: "viewer-loading", ms: performance.now() - viewerStarted.current, outcome: "ok", count: scene.objects.length });
-              setReady(true);
               const dom = gl.domElement;
               const onLost = (event: Event) => {
                 event.preventDefault();
@@ -501,6 +487,7 @@ export function Workshop({
               captureFrameRef={captureFrameRef}
               onUserInteract={(summary) => liveVoiceRef.current.notifyInteraction(summary)}
               onFrame={frame}
+              onReady={() => setReady(true)}
             />
           </Canvas>
         </WorkshopBoundary>
@@ -587,7 +574,7 @@ export function Workshop({
                   aria-label={`Explain ${a.title}`}
                   title={onAnnotationSpeak ? "Hear this explanation" : a.text}
                 >
-                  <span className="annotation-ink">
+                  <span className="annotation-ink" style={{ animation: "none", transform: "none" }}>
                     <strong>{a.title}</strong>
                     <span data-annotation-text>{annotationText(a, scene, runtime.snapshot())}</span>
                     {a.measurementId && (
@@ -631,7 +618,7 @@ export function Workshop({
                 {scene.parameters.length ? (
                   scene.parameters.map((p) => (
                     <label
-                      className="workshop-parameter"
+                      className="workshop-parameter" data-parameter-id={p.id}
                       key={p.id}
                       title={p.description}
                     >
@@ -773,6 +760,25 @@ export function Workshop({
           onSendText={liveVoice.sendText}
         />
         <div className="workshop-playback" aria-label="Playback">
+          <HoldToTalk
+            className={`live3d-trigger-btn ${liveVoice.isActive ? "is-active" : ""}`}
+            label="Hold to talk in Workshop"
+            title="Live back-and-forth voice with markr while it sees your 3D simulation"
+            recording={liveVoice.recording} onPress={liveVoice.pressToTalk} onRelease={liveVoice.releaseToTalk} onCancel={liveVoice.cancelTalk}
+          >
+            <span
+              className={`live3d-trigger-dot ${
+                liveVoice.status === "listening" ||
+                liveVoice.status === "speaking" ||
+                liveVoice.status === "muted"
+                  ? "is-live"
+                  : liveVoice.status === "connecting"
+                    ? "is-connecting"
+                    : ""
+              }`}
+            />
+            <Mic size={16} />
+          </HoldToTalk>
           <button
             onClick={() => {
               setPaused((v) => {
@@ -853,6 +859,7 @@ interface StageProps {
   captureFrameRef: React.MutableRefObject<(() => string | null) | null>;
   onUserInteract?: (summary: string) => void;
   onFrame: (snapshot: SimulationSnapshot, now: number) => void;
+  onReady: () => void;
 }
 function WorkshopStage({
   scene,
@@ -867,6 +874,7 @@ function WorkshopStage({
   captureFrameRef,
   onUserInteract,
   onFrame,
+  onReady,
 }: StageProps) {
   const { camera, gl, scene: threeScene, size } = useThree();
   const liveCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1268,12 +1276,34 @@ function WorkshopStage({
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [camera, gl, model, runtime]);
+  const stageReady = useRef(false);
   const projected = useMemo(() => new THREE.Vector3(), []);
+  const annotationLayout = useRef<{
+    scene: ScientificScene;
+    width: number;
+    height: number;
+    rightInset: number;
+    measuredHeights: string;
+    camera: number[];
+    placements: Map<string, LabelRect>;
+  } | null>(null);
+  const authoredTarget = (a: SimulationAnnotation): Vector3 | undefined => {
+    if (!a.targetId) return a.position;
+    const source = latest.current.scene;
+    const object = source.objects.find((o) => o.id === a.targetId);
+    if (object) return object.position;
+    const connection = source.connections.find((c) => c.id === a.targetId);
+    if (!connection) return a.position;
+    const from = source.objects.find((o) => o.id === connection.from)?.position;
+    const to = source.objects.find((o) => o.id === connection.to)?.position;
+    return from && to ? [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2] : a.position;
+  };
   useFrame((_, delta) => {
     runtime.step(Math.min(delta, 0.05));
     const snapshot = runtime.snapshot(),
       now = performance.now();
     applyModelSnapshot(model, snapshot, Math.min(delta, 0.05));
+    if (!stageReady.current) { stageReady.current = true; onReady(); }
     if (fit.current && controls.current && !drag.current) {
       const goal = fit.current,
         alpha = reduced.current ? 1 : 1 - Math.exp(-Math.min(delta, 0.05) * 9);
@@ -1330,111 +1360,70 @@ function WorkshopStage({
       }
     }
     if (latest.current.annotations) {
-      const items: ProjectedAnnotation[] = [],
-        targets = new Map<string, { x: number; y: number }>();
-      for (const a of latest.current.scene.annotations) {
+      const source = latest.current.scene;
+      const measuredHeights = source.annotations.map((a) => `${a.id}:${labelHeights.get(a.id) || 0}`).join("|");
+      const previous = annotationLayout.current;
+      const needsLayout = !previous || previous.scene !== source || previous.width !== size.width || previous.height !== size.height || previous.rightInset !== latest.current.reservedRight || previous.measuredHeights !== measuredHeights || camera.matrixWorld.elements.some((v, i) => Math.abs(v - previous.camera[i]) > 1e-5) || camera.projectionMatrix.elements.some((v, i) => Math.abs(v - previous.camera[i + 16]) > 1e-5);
+      if (needsLayout) {
+        const items: ProjectedAnnotation[] = [];
+        for (const a of source.annotations) {
+          // Text placement follows the authored experiment, never the instantaneous bob/rod pose.
+          const target = authoredTarget(a);
+          if (!target) continue;
+          projected.fromArray(target).project(camera);
+          if (projected.z < -1 || projected.z > 1) continue;
+          const targetX = ((projected.x + 1) * size.width) / 2;
+          const targetY = ((1 - projected.y) * size.height) / 2;
+          projected.set(target[0] + a.offset[0], target[1] + a.offset[1], target[2] + a.offset[2]).project(camera);
+          items.push({ id: a.id, targetX, targetY, x: ((projected.x + 1) * size.width) / 2, y: ((1 - projected.y) * size.height) / 2, priority: a.priority, height: labelHeights.get(a.id) });
+        }
+        // Reserve the whole motion envelope. Avoiding only the current pose made labels
+        // jump between sides and allowed the moving object to pass through the prose.
+        const envelope = modelBounds(source, true);
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const x of [envelope.min[0], envelope.max[0]])
+          for (const y of [envelope.min[1], envelope.max[1]])
+            for (const z of [envelope.min[2], envelope.max[2]]) {
+              projected.set(x, y, z).project(camera);
+              const screenX = ((projected.x + 1) * size.width) / 2;
+              const screenY = ((1 - projected.y) * size.height) / 2;
+              minX = Math.min(minX, screenX); maxX = Math.max(maxX, screenX);
+              minY = Math.min(minY, screenY); maxY = Math.max(maxY, screenY);
+            }
+        annotationLayout.current = {
+          scene: source, width: size.width, height: size.height,
+          rightInset: latest.current.reservedRight, measuredHeights,
+          camera: [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements],
+          placements: layoutAnnotations(items, size.width, size.height, { x: minX - 18, y: minY - 18, w: maxX - minX + 36, h: maxY - minY + 36 }, latest.current.reservedRight),
+        };
+      }
+      const placements = annotationLayout.current!.placements;
+      const targets = new Map<string, { x: number; y: number }>();
+      for (const a of source.annotations) {
         let target: Vector3 | undefined = a.position;
         if (a.targetId) {
           target = snapshot.positions[a.targetId];
           if (!target) {
-            const c = latest.current.scene.connections.find(
-              (c) => c.id === a.targetId,
-            );
-            if (c) {
-              const p = snapshot.positions[c.from],
-                q = snapshot.positions[c.to];
-              if (p && q)
-                target = [
-                  (p[0] + q[0]) / 2,
-                  (p[1] + q[1]) / 2,
-                  (p[2] + q[2]) / 2,
-                ];
+            const connection = source.connections.find((c) => c.id === a.targetId);
+            if (connection) {
+              const from = snapshot.positions[connection.from], to = snapshot.positions[connection.to];
+              if (from && to) target = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2];
             }
           }
         }
-        if (!target) continue;
-        projected.fromArray(target).project(camera);
-        if (projected.z < -1 || projected.z > 1) continue;
-        const targetX = ((projected.x + 1) * size.width) / 2,
-          targetY = ((1 - projected.y) * size.height) / 2;
-        projected
-          .set(
-            target[0] + a.offset[0],
-            target[1] + a.offset[1],
-            target[2] + a.offset[2],
-          )
-          .project(camera);
-        items.push({
-          id: a.id,
-          targetX,
-          targetY,
-          x: ((projected.x + 1) * size.width) / 2,
-          y: ((1 - projected.y) * size.height) / 2,
-          priority: a.priority,
-          height: labelHeights.get(a.id),
-        });
-        targets.set(a.id, { x: targetX, y: targetY });
+        if (target) {
+          projected.fromArray(target).project(camera);
+          if (projected.z >= -1 && projected.z <= 1) targets.set(a.id, { x: ((projected.x + 1) * size.width) / 2, y: ((1 - projected.y) * size.height) / 2 });
+        }
         const prose = labels.get(a.id)?.querySelector('[data-annotation-text]');
-        const text = annotationText(a, latest.current.scene, snapshot);
+        const text = annotationText(a, source, snapshot);
         if (prose && prose.textContent !== text) prose.textContent = text;
         if (a.measurementId) {
-          const m = latest.current.scene.measurements.find(
-              (m) => m.id === a.measurementId,
-            ),
-            node = values.get(a.id);
-          if (node)
-            node.textContent = formatMeasurement(
-              snapshot.measurements[a.measurementId],
-              m?.unit,
-            );
+          const measurement = source.measurements.find((m) => m.id === a.measurementId);
+          const node = values.get(a.id);
+          if (node) node.textContent = formatMeasurement(snapshot.measurements[a.measurementId], measurement?.unit);
         }
       }
-      let minX = Infinity,
-        minY = Infinity,
-        maxX = -Infinity,
-        maxY = -Infinity;
-      for (const o of latest.current.scene.objects) {
-        const p = snapshot.positions[o.id] || o.position,
-          radius = o.kind === "gear" ? o.radius + (2 * o.radius) / o.teeth : 0,
-          half: Vector3 =
-            o.kind === "bob"
-              ? [o.radius, o.radius, o.radius]
-              : o.kind === "gear"
-                ? [radius, radius, o.thickness / 2]
-                : o.kind === "block"
-                  ? [o.size[0] / 2, o.size[1] / 2, o.size[2] / 2]
-                  : [0.325, 0.06, 0.08];
-        // Actual geometry bounds, including depth; center-only avoidance let labels cover teeth.
-        for (const sx of [-1, 1])
-          for (const sy of [-1, 1])
-            for (const sz of [-1, 1]) {
-              projected
-                .set(
-                  p[0] + sx * half[0],
-                  p[1] + sy * half[1],
-                  p[2] + sz * half[2],
-                )
-                .project(camera);
-              const x = ((projected.x + 1) * size.width) / 2,
-                y = ((1 - projected.y) * size.height) / 2;
-              minX = Math.min(minX, x);
-              maxX = Math.max(maxX, x);
-              minY = Math.min(minY, y);
-              maxY = Math.max(maxY, y);
-            }
-      }
-      const placements = layoutAnnotations(
-        items,
-        size.width,
-        size.height,
-        {
-          x: minX - 24,
-          y: minY - 24,
-          w: maxX - minX + 48,
-          h: maxY - minY + 48,
-        },
-        latest.current.reservedRight,
-      );
       for (const a of latest.current.scene.annotations) {
         const node = labels.get(a.id),
           arrow = arrows.get(a.id),
@@ -1454,7 +1443,7 @@ function WorkshopStage({
               rect,
               target.x,
               target.y,
-              reduced.current ? 0 : Math.sin(now / 1100) * 1.2,
+              0,
             ),
           );
         }

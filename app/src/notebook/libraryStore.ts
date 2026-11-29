@@ -1,3 +1,4 @@
+import { LESSON_IDS, type LessonId } from '../lessons/catalog'
 /**
  * markr library: folders + notes metadata, stored in localStorage.
  *
@@ -64,12 +65,14 @@ export interface NotebookNote {
   updatedAt: number
   createdAt: number
   thumbnail?: string
+  initialLessons?: LessonId[]
 }
 
 export interface LibraryState {
   version: 1
   folders: NotebookFolder[]
   notes: NotebookNote[]
+  guidedNotebookSeeded?: boolean
   lastOpenedNoteId?: string | null
 }
 
@@ -166,6 +169,7 @@ function toNote(value: unknown, folderIds: Set<string>, now: number): NotebookNo
     updatedAt: finiteTime(raw.updatedAt, createdAt),
     createdAt,
   }
+  if (Array.isArray(raw.initialLessons)) note.initialLessons = [...new Set(raw.initialLessons.filter((id): id is LessonId => LESSON_IDS.includes(id as LessonId)))]
   const thumbnail = cleanThumbnail(raw.thumbnail)
   if (thumbnail) note.thumbnail = thumbnail
   return note
@@ -198,6 +202,7 @@ function normalize(value: unknown, now = Date.now()): LibraryState | null {
     version: 1,
     folders,
     notes,
+    guidedNotebookSeeded: raw.guidedNotebookSeeded === true,
     lastOpenedNoteId: typeof last === 'string' && noteIds.has(last) ? last : null,
   }
 }
@@ -359,15 +364,16 @@ export function deleteFolder(id: string): void {
 // ---------------------------------------------------------------------------
 // Notes
 
-export function createNote(opts: { title?: string; folderId?: string | null } = {}): NotebookNote {
+export function createNote(opts: { title?: string; folderId?: string | null; initialLessons?: LessonId[] } = {}): NotebookNote {
   const id = randomId('note')
   const now = Date.now()
   let note: NotebookNote = {
     id,
+    ...(opts.initialLessons ? { initialLessons: opts.initialLessons } : {}),
     title: cleanText(opts.title, DEFAULT_NOTE_TITLE, MAX_TITLE_LENGTH),
     folderId: null,
     persistenceKey: NOTE_PERSISTENCE_PREFIX + id,
-    pageCount: 1,
+    pageCount: Math.max(1, opts.initialLessons?.length ?? 1),
     updatedAt: now,
     createdAt: now,
   }

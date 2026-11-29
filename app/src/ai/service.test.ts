@@ -1,3 +1,4 @@
+import { ENGLISH_ONLY } from './language'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -65,7 +66,7 @@ test('shared client obtains a loopback session, sends CSRF without any provider 
     })
     const body = JSON.parse(requests.at(-1)!.init.body as string)
     assert.deepEqual(body.contents, [{ role: 'user', parts: [{ text: 'Explain this.' }] }])
-    assert.deepEqual(body.systemInstruction, { parts: [{ text: 'You are Chalk.' }] })
+    assert.deepEqual(body.systemInstruction, { parts: [{ text: 'You are Chalk.' }, { text: ENGLISH_ONLY }] })
     assert.equal(body.tools[0].functionDeclarations[0].name, 'highlight')
     const headers = new Headers(requests.at(-1)!.init.headers)
     assert.equal(headers.get('X-Chalk-CSRF'), unlocked.csrfToken)
@@ -241,4 +242,17 @@ test('a stale unauthorized reply cannot invalidate a newly unlocked session', as
     unsubscribe()
     globalThis.fetch = original
   }
+})
+
+test('English policy survives custom prompts and retries clearly non-English generated prose once', async () => {
+  await unlock()
+  const bodies: any[] = []
+  const client = createAIClient({ fetch: async (_path, init) => {
+    bodies.push(JSON.parse(String(init?.body)))
+    return Response.json({candidates:[{content:{parts:[{text:bodies.length===1?'これは日本語の長い説明であり英語ではありません。':'The force points towards equilibrium.'}]}}]})
+  } })
+  const response = await client.models.generateContent({model:AI_MODELS.flash,contents:'Explain',config:{systemInstruction:'Custom workspace role.'}})
+  assert.equal(bodies.length,2)
+  assert(bodies[0].systemInstruction.parts.some((p:any)=>p.text===ENGLISH_ONLY))
+  assert.equal(response.text,'The force points towards equilibrium.')
 })

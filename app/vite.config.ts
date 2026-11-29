@@ -10,6 +10,8 @@ export default defineConfig(({ mode }) => {
       process.env.GEMINI_API_KEY || loaded.GEMINI_API_KEY || loaded.VITE_GEMINI_API_KEY || '',
     CHALK_DEV: 'true',
   }
+  const portIndex = process.argv.indexOf('--port')
+  const devPort = portIndex >= 0 && /^\d+$/.test(process.argv[portIndex + 1] || '') ? process.argv[portIndex + 1] : 'default'
   const buildId = mode === 'development' ? 'dev' : Date.now().toString(36)
   const tts = {
     name: 'chalk-tts',
@@ -66,8 +68,11 @@ export default defineConfig(({ mode }) => {
     },
   }
   return {
+    cacheDir: process.env.MARKR_VITE_CACHE_DIR || `node_modules/.vite-${devPort}`,
     define: { __CHALK_BUILD_ID__: JSON.stringify(buildId) },
     plugins: [react(), tts, telemetry, offlineManifest],
+    // Prebundle lazy model dependencies before a lesson starts to prevent a mid-lesson reload.
+    optimizeDeps: { include: ['@react-three/fiber', '@react-three/drei'] },
     server: {
       host: true,
       port: 5173,

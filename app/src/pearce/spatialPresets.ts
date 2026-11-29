@@ -72,7 +72,7 @@ const CATALOG_DESCRIPTORS: CatalogDescriptor[] = [
 ]
 
 const INTERACTION_MODES: readonly InteractionMode[] = ['VIEW', 'SECTION', 'INSPECT']
-const RENDER_MODES: readonly RenderMode[] = ['paper', 'machined', 'blueprint', 'xray']
+const RENDER_MODES: readonly RenderMode[] = ['paper', 'machined', 'blueprint', 'xray', 'graphite']
 const CONVERT_MODES: readonly SpatialConvertMode[] = ['extrude', 'revolve', 'relief']
 
 export function isSpatialCatalogId(value: unknown): value is SpatialCatalogId {

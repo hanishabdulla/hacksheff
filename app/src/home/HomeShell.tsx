@@ -1,3 +1,5 @@
+import { LessonPicker } from '../lessons/LessonPicker'
+import type { LessonId } from '../lessons/catalog'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   Boxes,
@@ -69,6 +71,7 @@ export interface HomeShellProps {
   library: LibraryState
   onLibraryChange: (next: LibraryState) => void
   onOpenNote: (noteId: string) => void
+  onCreateLessonNotebook: (ids: LessonId[]) => void
   onCreateNote: (folderId: string | null) => void
   onImportNotebookFile: (file: File) => Promise<void>
   onRunLabIntent: (intent: LabIntent) => void
@@ -308,6 +311,7 @@ export function HomeShell(props: HomeShellProps) {
     onLibraryChange,
     onOpenNote,
     onCreateNote,
+    onCreateLessonNotebook,
     onImportNotebookFile,
     onRunLabIntent,
     onOpenClassLab,
@@ -1146,6 +1150,11 @@ export function HomeShell(props: HomeShellProps) {
         </header>
 
         <div className="markr-main-scroll">
+          <section className="markr-section" aria-label="Prepared lesson notebooks">
+            <h2>Guided lessons</h2>
+            <p>Five editable pages with prepared explanations and local experiments. Open “Five guided lessons” below, or choose pages for a new notebook.</p>
+            <LessonPicker label="Create notebook with selected pages" onAdd={onCreateLessonNotebook} />
+          </section>
           {(notice || importError) && (
             <div className="markr-notice" role="status">
               <span>{importError ?? notice}</span>

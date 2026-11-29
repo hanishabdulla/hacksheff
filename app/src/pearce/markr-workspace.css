@@ -1,0 +1,1128 @@
+@font-face {
+  font-family: Markr;
+  src: url("/fonts/markr-inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: MarkrDisplay;
+  src: url("/fonts/markr-space.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: MarkrMono;
+  src: url("/fonts/markr-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+.expanded-viewer:has(.markr-workspace) {
+  border-radius: 20px;
+  overflow: hidden;
+}
+.markr-workspace {
+  font-family:
+    Markr,
+    -apple-system,
+    sans-serif;
+  isolation: isolate;
+  color-scheme: light;
+}
+.markr-workspace[data-theme="dark"] {
+  color-scheme: dark;
+}
+.markr-workspace *,
+.markr-workspace *::before,
+.markr-workspace *::after {
+  box-sizing: border-box;
+}
+.markr-workspace button,
+.markr-workspace select {
+  font: inherit;
+  cursor: pointer;
+}
+.markr-workspace button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.markr-workspace button:focus-visible,
+.markr-workspace select:focus-visible,
+.markr-workspace [role="button"]:focus-visible {
+  outline: 2px solid var(--cp-ember);
+  outline-offset: 3px;
+}
+.markr-workspace input[type="range"] {
+  accent-color: var(--cp-ink);
+}
+.markr-workspace .pearce-stage {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  background: var(--cp-stage);
+}
+.markr-workspace .pearce-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(var(--cp-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--cp-grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+.markr-workspace .markr-header {
+  position: absolute;
+  inset: 16px 24px auto 16px;
+  height: 52px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  z-index: 20;
+  pointer-events: none;
+}
+.markr-workspace .markr-header button {
+  pointer-events: auto;
+}
+.markr-workspace .markr-heading,
+.markr-workspace .markr-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.markr-workspace .markr-heading {
+  flex: 1;
+}
+.markr-workspace .markr-model-heading {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  row-gap: 3px;
+  min-width: 0;
+}
+.markr-workspace .markr-model-heading small {
+  flex-basis: 100%;
+  font:
+    10px/1.4 MarkrMono,
+    monospace;
+  letter-spacing: 0.07em;
+  color: var(--cp-subtle);
+}
+.markr-workspace .markr-model-heading strong {
+  font-size: 15px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.markr-workspace .markr-model-heading > span {
+  font:
+    11px/1.7 MarkrMono,
+    monospace;
+  color: var(--cp-subtle);
+}
+.markr-workspace .markr-pill,
+.markr-workspace .markr-primary {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: 24px;
+  padding: 0 15px;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  white-space: nowrap;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-bg);
+  color: var(--cp-ink);
+  transition:
+    background 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease;
+}
+.markr-workspace .markr-pill:hover:not(:disabled) {
+  background: var(--cp-bg-solid);
+}
+.markr-workspace .markr-pill:active:not(:disabled),
+.markr-workspace .markr-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.markr-workspace .markr-ink {
+  background: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+  border-color: var(--cp-inv-edge);
+}
+.markr-workspace .markr-ink:hover:not(:disabled) {
+  background: var(--cp-inv-bg);
+  box-shadow: inset 0 0 0 1px var(--cp-border-strong);
+}
+.markr-workspace .markr-primary {
+  background: var(--cp-ember);
+  color: var(--cp-on-ember);
+  border-color: transparent;
+  box-shadow: 0 12px 30px -18px var(--cp-ember);
+}
+.markr-workspace .markr-primary:hover:not(:disabled) {
+  box-shadow: 0 10px 24px -12px var(--cp-ember);
+}
+.markr-workspace .markr-connectivity {
+  pointer-events: auto;
+}
+.markr-workspace .markr-connectivity i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cp-idle);
+}
+.markr-workspace .markr-connectivity i[data-online="true"] {
+  background: var(--cp-status);
+}
+.markr-workspace .markr-rail {
+  position: absolute;
+  z-index: 20;
+  left: 16px;
+  top: 84px;
+  width: 64px;
+  padding: 8px 3px;
+  border-radius: 20px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-height: calc(100% - 112px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.markr-workspace .markr-rail > button {
+  width: 56px;
+  min-height: 54px;
+  border: 0;
+  border-radius: 14px;
+  color: var(--cp-muted);
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 550;
+  flex-shrink: 0;
+}
+.markr-workspace .markr-rail > button:hover {
+  background: var(--cp-hover-bg);
+  color: var(--cp-ink);
+}
+.markr-workspace .markr-rail > button[aria-pressed="true"],
+.markr-workspace .markr-rail > button[aria-expanded="true"] {
+  color: var(--cp-ink);
+  background: var(--cp-bg-solid);
+  box-shadow: inset 0 0 0 1px var(--cp-border-strong);
+}
+.markr-workspace .markr-brand {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  background: var(--cp-inv-bg);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+.markr-workspace .markr-brand span {
+  height: 2px;
+  background: var(--cp-inv-fg);
+  border-radius: 2px;
+}
+.markr-workspace .markr-brand span:last-of-type {
+  width: 11px;
+}
+.markr-workspace .markr-brand i {
+  position: absolute;
+  bottom: 8px;
+  right: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cp-ember);
+}
+.markr-workspace .markr-tools-popover {
+  position: absolute;
+  z-index: 25;
+  left: 92px;
+  top: 84px;
+  width: 304px;
+  max-height: calc(100% - 108px);
+  overflow-y: auto;
+  padding: 20px;
+  border: 1px solid var(--cp-border);
+  border-radius: 20px;
+  background: var(--cp-surface);
+  box-shadow: var(--cp-shadow);
+  color: var(--cp-ink);
+}
+.markr-workspace .markr-section-label {
+  color: var(--cp-subtle);
+  font:
+    10px/1.5 MarkrMono,
+    monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.markr-workspace .markr-menu-row {
+  border: 0;
+  background: transparent;
+  color: var(--cp-ink);
+  width: 100%;
+  min-height: 46px;
+  padding: 8px;
+  margin-top: 5px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px !important;
+  text-align: left;
+  gap: 10px;
+}
+.markr-workspace .markr-menu-row > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.markr-workspace .markr-menu-row:hover,
+.markr-workspace .markr-menu-row[aria-pressed="true"] {
+  background: var(--cp-bg-solid);
+}
+.markr-workspace .markr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 18px 0;
+  font-size: 12px;
+  color: var(--cp-muted);
+  position: relative;
+}
+.markr-workspace .markr-field select {
+  max-width: 100%;
+  min-height: 42px;
+  background: var(--cp-bg-solid);
+  border: 1px solid var(--cp-border);
+  border-radius: 10px;
+  color: var(--cp-ink);
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.markr-workspace .markr-appearance-icons {
+  display: none;
+}
+.markr-workspace .markr-switch {
+  display: inline-block;
+  width: 32px;
+  height: 19px;
+  flex-shrink: 0;
+  background: var(--cp-switch-off);
+  border-radius: 12px;
+  padding: 3px;
+}
+.markr-workspace .markr-switch::after {
+  content: "";
+  display: block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--cp-knob);
+  transition: transform 160ms ease;
+}
+.markr-workspace .markr-switch[data-on="true"] {
+  background: var(--cp-switch-on);
+}
+.markr-workspace .markr-switch[data-on="true"]::after {
+  transform: translateX(13px);
+}
+.markr-workspace .markr-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cp-muted);
+  margin: 4px 8px 14px;
+}
+.markr-workspace .markr-privacy svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.markr-workspace .markr-stage-notice {
+  position: absolute;
+  left: 96px;
+  top: 82px;
+  z-index: 8;
+  max-width: calc(100% - 120px);
+  font-size: 12px;
+  color: var(--cp-muted);
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
+}
+.markr-workspace .markr-stage-metadata {
+  position: absolute;
+  z-index: 3;
+  left: 96px;
+  bottom: 24px;
+  max-width: 230px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--cp-subtle);
+  font:
+    10px/1.5 MarkrMono,
+    monospace;
+  pointer-events: none;
+}
+.markr-workspace .cp-onboarding {
+  left: auto;
+  right: 24px;
+  top: 88px;
+  width: 316px;
+  max-height: calc(100% - 206px);
+  overflow-y: auto;
+  padding: 22px;
+  gap: 18px;
+  border-radius: 24px;
+  background: var(--cp-surface);
+  border-color: var(--cp-border);
+  box-shadow: var(--cp-shadow);
+  backdrop-filter: none;
+}
+.markr-workspace .cp-onboarding-title strong {
+  font:
+    700 30px/1.05 MarkrDisplay,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.markr-workspace .cp-onboarding-title > svg {
+  display: none;
+}
+.markr-workspace .cp-onboarding-head {
+  align-items: flex-start;
+}
+.markr-workspace .cp-onboarding-meta {
+  flex-direction: column-reverse;
+  gap: 6px;
+}
+.markr-workspace .cp-onboarding-progress {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 10px;
+}
+.markr-workspace .cp-onboarding-sub {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.markr-workspace .cp-onboarding-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+.markr-workspace .cp-onboarding-actions .cp-chip {
+  min-height: 46px;
+  background: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+  border-color: var(--cp-inv-edge);
+  font-size: 13px;
+}
+.markr-workspace .cp-step-list {
+  gap: 12px;
+}
+.markr-workspace .cp-step-item {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 12px;
+}
+.markr-workspace .cp-step-copy small {
+  font:
+    10px/1.4 MarkrMono,
+    monospace;
+}
+.markr-workspace .cp-step-check {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--cp-border-strong);
+}
+.markr-workspace .cp-step-check svg {
+  width: 12px;
+}
+.markr-workspace .cp-step-check > .lucide-circle {
+  display: none;
+}
+.markr-workspace .cp-step-item[data-active="true"] .cp-step-check {
+  border-color: var(--cp-ink);
+}
+.markr-workspace .cp-onboarding-fallback {
+  background: var(--cp-bg-solid);
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 12px;
+}
+.markr-workspace .cp-onboarding-dismiss {
+  border: none;
+  background: transparent;
+  color: var(--cp-muted);
+}
+.markr-workspace .markr-hand-privacy {
+  font-size: 11px;
+  color: var(--cp-muted);
+  line-height: 1.5;
+  margin: 0;
+  display: flex;
+  gap: 8px;
+}
+.markr-workspace .markr-hand-privacy svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.markr-workspace .markr-touch-guide {
+  border-top: 1px solid var(--cp-border);
+  padding-top: 14px;
+}
+.markr-workspace .markr-touch-guide strong {
+  font-size: 12px;
+}
+.markr-workspace .markr-touch-guide > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-top: 10px;
+}
+.markr-workspace .markr-touch-guide span {
+  padding: 9px 3px;
+  border-radius: 9px;
+  background: var(--cp-bg-solid);
+  border: 1px solid var(--cp-border);
+  text-align: center;
+  font:
+    10px/1.5 MarkrMono,
+    monospace;
+}
+.markr-workspace .markr-dock-anchor {
+  position: absolute;
+  z-index: 14;
+  bottom: 20px;
+  left: 96px;
+  right: 24px;
+  pointer-events: none;
+}
+.markr-workspace .markr-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 880px;
+  margin: 0 auto;
+}
+.markr-workspace .markr-dock button,
+.markr-workspace .markr-narration {
+  pointer-events: auto;
+}
+.markr-workspace .markr-start-controls,
+.markr-workspace .markr-tour-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.markr-workspace .markr-start-controls > button {
+  min-height: 60px;
+  padding: 0 20px;
+  border-radius: 32px;
+  font-size: 15px !important;
+}
+.markr-workspace .markr-start-controls > .markr-primary {
+  font:
+    700 21px/1 MarkrDisplay,
+    sans-serif !important;
+  gap: 20px;
+  padding-right: 8px;
+}
+.markr-workspace .markr-play {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--cp-on-ember);
+  color: var(--cp-ember);
+}
+.markr-workspace .markr-talk {
+  background: var(--cp-surface);
+  border-color: var(--cp-border-strong);
+}
+.markr-workspace .markr-talk kbd {
+  padding: 4px 6px;
+  border: 1px solid var(--cp-border);
+  border-radius: 5px;
+  font:
+    10px MarkrMono,
+    monospace;
+}
+.markr-workspace .markr-tour-controls {
+  padding: 8px;
+  border: 1px solid var(--cp-border);
+  border-radius: 34px;
+  background: var(--cp-surface);
+  box-shadow: var(--cp-shadow);
+}
+.markr-workspace .markr-tour-controls button {
+  min-height: 44px;
+  border-color: transparent;
+}
+.markr-workspace .markr-tour-count {
+  padding: 0 12px;
+  font:
+    600 16px MarkrMono,
+    monospace;
+}
+.markr-workspace .markr-tour-count small {
+  color: var(--cp-subtle);
+  font-size: 11px;
+}
+.markr-workspace .markr-narration {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: var(--cp-scrim);
+  color: var(--cp-inv-fg);
+  box-shadow: inset 0 0 0 1px var(--cp-inv-edge);
+}
+.markr-workspace .markr-narration > div {
+  min-width: 0;
+}
+.markr-workspace .markr-narration p {
+  margin: 5px 0 0;
+  font-size: 15px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.markr-workspace .markr-narration .markr-section-label {
+  color: var(--cp-inv-fg);
+  opacity: 0.8;
+}
+.markr-workspace .markr-narration.is-interrupted {
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-ink);
+  color: var(--cp-ink);
+  align-items: center;
+}
+.markr-workspace .markr-narration.is-interrupted > div:first-of-type {
+  flex: 1;
+}
+.markr-workspace .markr-narration.is-interrupted strong {
+  font:
+    600 19px MarkrDisplay,
+    sans-serif;
+}
+.markr-workspace .markr-narration.is-interrupted p {
+  color: var(--cp-muted);
+  font-size: 12px;
+}
+.markr-workspace .markr-interrupt-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.markr-workspace .markr-orb {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffc4a8, #ff5b1f 55%, #b8360a);
+}
+.markr-workspace .markr-narration > .markr-orb {
+  margin-top: 6px;
+  width: 22px;
+  height: 22px;
+}
+.markr-workspace .cp-caption-stack {
+  left: 96px;
+  top: 84px;
+  align-items: flex-start;
+  transform: none;
+  max-width: min(530px, calc(100% - 450px));
+}
+.markr-workspace .cp-command-caption {
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+  border-color: var(--cp-inv-edge);
+  font:
+    11px/1.4 MarkrMono,
+    monospace;
+  box-shadow: var(--cp-shadow);
+}
+.markr-workspace .markr-command-name {
+  color: var(--cp-inv-fg);
+  font-weight: 650;
+}
+.markr-workspace .markr-offline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 760px;
+}
+.markr-workspace .markr-offline-actions .markr-pill {
+  min-height: 36px;
+  font-size: 11px !important;
+  background: var(--cp-surface);
+}
+.markr-workspace .pearce-drawer,
+.markr-workspace .pearce-reassembly-card {
+  top: 88px;
+  right: 24px;
+  bottom: 110px;
+  width: 336px;
+  border-radius: 24px;
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
+  color: var(--cp-ink);
+  box-shadow: var(--cp-shadow);
+}
+.markr-workspace .pearce-drawer {
+  overflow-y: auto;
+}
+.markr-workspace .pearce-drawer.left {
+  left: 96px;
+}
+.markr-workspace .pearce-drawer-body {
+  flex: 1 0 180px;
+}
+.markr-workspace .pearce-drawer-head {
+  background: var(--cp-surface);
+  padding: 14px 18px;
+  color: var(--cp-ink);
+  flex-shrink: 0;
+}
+.markr-workspace .pearce-drawer-head button,
+.markr-workspace .pearce-drawer-foot button {
+  background: var(--cp-bg-solid);
+  color: var(--cp-ink);
+  min-height: 34px;
+}
+.markr-workspace .pearce-part-row {
+  background: transparent;
+  color: var(--cp-ink);
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.markr-workspace .pearce-part-row.selected {
+  background: var(--cp-bg-solid);
+  outline: 2px solid var(--cp-ember);
+  outline-offset: -2px;
+}
+.markr-workspace .pearce-part-row button {
+  color: var(--cp-muted);
+}
+.markr-workspace .pearce-part-dim {
+  color: var(--cp-subtle);
+}
+.markr-workspace .pearce-ask-part-btn {
+  background: var(--cp-inv-bg) !important;
+  color: var(--cp-inv-fg) !important;
+  min-height: 44px;
+  border-radius: 22px;
+}
+.markr-workspace .markr-inspector {
+  padding: 20px;
+  border-bottom: 1px solid var(--cp-border);
+}
+.markr-workspace .markr-inspector h2 {
+  font:
+    700 30px/1.1 MarkrDisplay,
+    sans-serif;
+  letter-spacing: -0.04em;
+  margin: 14px 0;
+}
+.markr-workspace .markr-inspector h3 {
+  font:
+    10px MarkrMono,
+    monospace;
+  letter-spacing: 0.1em;
+  color: var(--cp-subtle);
+  margin: 20px 0 8px;
+}
+.markr-workspace .markr-inspector p {
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0;
+}
+.markr-workspace .markr-mapping {
+  padding: 5px 9px;
+  border-radius: 12px;
+  background: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+  font-size: 10px;
+}
+.markr-workspace .markr-connections {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.markr-workspace .markr-connections button,
+.markr-workspace .markr-inspector-actions button {
+  min-height: 44px;
+  background: var(--cp-bg-solid);
+  border: 1px solid var(--cp-border);
+  border-radius: 10px;
+  color: var(--cp-ink);
+  font-size: 12px;
+  padding: 8px 10px;
+}
+.markr-workspace .markr-connections button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  gap: 6px;
+}
+.markr-workspace .markr-connections small {
+  font:
+    9px MarkrMono,
+    monospace;
+  color: var(--cp-subtle);
+}
+.markr-workspace .markr-inspector-actions {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.markr-workspace .pearce-section-slider {
+  bottom: 106px;
+  left: 50%;
+  color: var(--cp-ink);
+  background: var(--cp-surface);
+  border-color: var(--cp-border);
+}
+.markr-workspace .pearce-reassembly-card {
+  bottom: auto;
+  max-height: calc(100% - 210px);
+  overflow-y: auto;
+  padding: 20px;
+}
+.markr-workspace .pearce-reassembly-chip {
+  color: var(--cp-ink);
+  border-color: var(--cp-border);
+  background: var(--cp-bg-solid);
+}
+.markr-workspace .pearce-reassembly-chip.is-fitted {
+  color: var(--cp-muted);
+  background: var(--cp-hover-bg);
+}
+.markr-workspace .pearce-reassembly-sub {
+  color: var(--cp-muted);
+}
+.markr-workspace .live3d-bar {
+  bottom: 20px;
+  width: min(720px, calc(100% - 144px));
+  border-radius: 24px;
+  padding: 16px 20px;
+  background: var(--cp-scrim);
+  color: var(--cp-inv-fg);
+  border-color: var(--cp-inv-edge);
+  box-shadow: var(--cp-shadow);
+}
+.markr-workspace .live3d-bar .live3d-detail,
+.markr-workspace .live3d-bar .live3d-caption {
+  color: var(--cp-inv-fg);
+  white-space: normal;
+  font-size: 13px;
+}
+.markr-workspace .live3d-bar .live3d-badge {
+  background: transparent;
+  color: var(--cp-inv-fg);
+}
+.markr-workspace .live3d-bar .live3d-wave span {
+  background: var(--cp-ember);
+}
+.markr-workspace .live3d-bar .live3d-ctl {
+  background: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+  border-color: var(--cp-inv-edge);
+  width: 40px;
+  height: 40px;
+}
+.markr-workspace .live3d-bar input {
+  background: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+  border-color: var(--cp-inv-edge);
+}
+.markr-workspace .live3d-bar input::placeholder {
+  color: var(--cp-inv-fg);
+  opacity: 0.7;
+}
+.markr-workspace .live3d-bar.status-error {
+  background: var(--cp-surface);
+  border-color: var(--cp-border-strong);
+  color: var(--cp-ink);
+}
+.markr-workspace .live3d-bar.status-error .live3d-detail,
+.markr-workspace .live3d-bar.status-error .live3d-badge {
+  color: var(--cp-ink);
+}
+.markr-workspace .pearce-loading-scrim,
+.markr-workspace .pearce-error-scrim {
+  background: var(--cp-stage);
+  color: var(--cp-ink);
+}
+.markr-workspace .pearce-perf-hud {
+  background: var(--cp-surface);
+  color: var(--cp-ink);
+  border-color: var(--cp-border);
+}
+.markr-workspace .pearce-2d-preview {
+  background: var(--cp-bg-solid);
+}
+.markr-workspace .pearce-slider-row,
+.markr-workspace .pearce-check-row {
+  color: var(--cp-muted);
+}
+@media (max-width: 1100px) {
+  .markr-model-heading > span {
+    display: none;
+  }
+  .markr-workspace .markr-stage-metadata {
+    max-width: 180px;
+    font-size: 9px;
+  }
+  .markr-workspace .cp-onboarding {
+    width: 290px;
+    padding: 18px;
+  }
+  .markr-workspace .cp-onboarding-title strong {
+    font-size: 27px;
+  }
+  .markr-workspace .markr-dock {
+    max-width: 700px;
+  }
+}
+@media (max-width: 760px) {
+  .markr-workspace .markr-header {
+    inset: 10px 12px auto;
+    height: 44px;
+    gap: 8px;
+  }
+  .markr-workspace .markr-back {
+    width: 40px;
+    padding: 0;
+    min-height: 40px;
+  }
+  .markr-workspace .markr-back span,
+  .markr-workspace .markr-model-heading small,
+  .markr-workspace .markr-header-actions .markr-pill > span,
+  .markr-workspace .markr-connectivity {
+    display: none;
+  }
+  .markr-workspace .markr-model-heading strong {
+    font-size: 13px;
+    max-width: 180px;
+  }
+  .markr-workspace .markr-header-actions {
+    gap: 5px;
+  }
+  .markr-workspace .markr-header-actions button {
+    padding: 0;
+    min-height: 40px;
+    width: 40px;
+  }
+  .markr-workspace .markr-rail {
+    left: 10px;
+    top: 68px;
+    width: 52px;
+    border-radius: 17px;
+    max-height: calc(100% - 170px);
+  }
+  .markr-workspace .markr-rail > button {
+    width: 44px;
+    min-height: 48px;
+    font-size: 9px;
+  }
+  .markr-workspace .markr-rail > button svg {
+    width: 18px;
+  }
+  .markr-workspace .markr-tools-popover {
+    left: 72px;
+    top: 68px;
+    width: min(300px, calc(100% - 84px));
+  }
+  .markr-workspace .cp-onboarding {
+    top: 68px;
+    right: 12px;
+    width: min(270px, calc(100% - 88px));
+    padding: 16px;
+    max-height: calc(100% - 176px);
+    gap: 12px;
+  }
+  .markr-workspace .cp-onboarding-title strong {
+    font-size: 25px;
+  }
+  .markr-workspace .markr-touch-guide,
+  .markr-workspace .markr-hand-privacy {
+    display: none;
+  }
+  .markr-workspace .cp-step-list {
+    gap: 10px;
+  }
+  .markr-workspace .markr-dock-anchor {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
+  .markr-workspace .markr-start-controls {
+    gap: 6px;
+  }
+  .markr-workspace .markr-start-controls > button {
+    min-height: 48px;
+    padding: 0 13px;
+    font-size: 12px !important;
+  }
+  .markr-workspace .markr-start-controls > .markr-primary {
+    font-size: 16px !important;
+    padding-right: 6px;
+    gap: 10px;
+  }
+  .markr-workspace .markr-play {
+    width: 34px;
+    height: 34px;
+  }
+  .markr-workspace .markr-talk kbd,
+  .markr-workspace .markr-stage-metadata {
+    display: none;
+  }
+  .markr-workspace .markr-narration {
+    padding: 12px;
+    gap: 10px;
+  }
+  .markr-workspace .markr-narration p {
+    font-size: 12px;
+    max-height: 100px;
+    overflow-y: auto;
+  }
+  .markr-workspace .markr-narration.is-interrupted {
+    flex-wrap: wrap;
+  }
+  .markr-workspace .markr-narration.is-interrupted strong {
+    font-size: 16px;
+  }
+  .markr-workspace .markr-interrupt-actions {
+    margin-left: 30px;
+  }
+  .markr-workspace .markr-tour-controls {
+    gap: 0;
+    padding: 5px;
+    width: 100%;
+  }
+  .markr-workspace .markr-tour-controls button {
+    padding: 0 9px;
+    font-size: 11px !important;
+  }
+  .markr-workspace .markr-tour-controls button > span {
+    display: none;
+  }
+  .markr-workspace .markr-tour-count {
+    font-size: 12px;
+    padding: 0 8px;
+  }
+  .markr-workspace .cp-caption-stack {
+    top: 68px;
+    left: 72px;
+    max-width: calc(100% - 90px);
+  }
+  .markr-workspace .pearce-drawer,
+  .markr-workspace .pearce-drawer.left,
+  .markr-workspace .pearce-reassembly-card {
+    top: 68px;
+    left: auto;
+    right: 12px;
+    width: calc(100% - 86px);
+    bottom: 90px;
+  }
+  .markr-workspace .live3d-bar {
+    width: calc(100% - 24px);
+    padding: 12px;
+    bottom: 12px;
+  }
+  .markr-workspace .pearce-section-slider {
+    bottom: 80px;
+    max-width: calc(100% - 100px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .markr-workspace *,
+  .markr-workspace *::before,
+  .markr-workspace *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.markr-workspace.is-dark-stage .cp-step-item[data-active="true"] {
+  background: transparent;
+  border-color: transparent;
+}
+.markr-workspace .cp-onboarding-actions {
+  order: 3;
+}
+.markr-workspace .cp-onboarding-fallback {
+  order: 3;
+}
+.markr-workspace .cp-onboarding .markr-hand-privacy {
+  order: 4;
+}
+.markr-workspace .cp-onboarding .markr-touch-guide {
+  order: 5;
+}
+.markr-workspace:has(.live3d-bar) .markr-dock-anchor:has(.is-interrupted) {
+  bottom: 130px;
+}
+.markr-workspace:has(.markr-tour-controls) .pearce-section-slider {
+  bottom: 250px;
+}
+.markr-workspace .cp-onboarding-actions {
+  display: contents;
+}
+.markr-workspace .cp-onboarding-actions .cp-onboarding-sub {
+  order: 0;
+}
+.markr-workspace .cp-step-list {
+  order: 1;
+}
+.markr-workspace .cp-onboarding-actions .cp-chip {
+  order: 2;
+}
+.markr-workspace.is-dark-stage .cp-step-item,
+.markr-workspace:not(.is-dark-stage) .cp-step-item {
+  background: transparent;
+  border-color: transparent;
+}

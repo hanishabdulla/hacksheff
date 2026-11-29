@@ -12,7 +12,7 @@ const MAX_EDGE_TRIANGLES = 180_000
 
 /**
  * Chalk-harmonized technical CAD materials:
- * - paper (default): warm alabaster solids + graphite ink lines matching Chalk's notebook sheet
+ * - paper (default): neutral ceramic solids and graphite edges in the black scientific Workshop
  * - machined: satin anodized aluminum on warm studio stone
  * - blueprint: Chalk's slate-navy (#34425c) architectural drafting view with white CAD lines
  * - xray: dark monochrome Fresnel hologram for deep internal assembly inspection
@@ -21,6 +21,8 @@ export class ChalkCadMaterials {
   readonly clippingPlanes: THREE.Plane[]
 
   readonly paperMat: THREE.MeshLambertMaterial
+  readonly graphiteMat: THREE.MeshLambertMaterial
+  readonly graphiteEdgeMat: THREE.LineBasicMaterial
   readonly machinedMat: THREE.MeshLambertMaterial
   readonly blueprintMat: THREE.MeshLambertMaterial
   readonly xrayMat: THREE.ShaderMaterial
@@ -47,7 +49,7 @@ export class ChalkCadMaterials {
     this.clippingPlanes = [clippingPlane]
 
     this.paperMat = new THREE.MeshLambertMaterial({
-      color: 0xfbf9f4,
+      color: 0xe3e5e8,
       polygonOffset: true,
       polygonOffsetFactor: 1.5,
       polygonOffsetUnits: 1.5,
@@ -65,6 +67,14 @@ export class ChalkCadMaterials {
       side: THREE.FrontSide,
     })
 
+    this.graphiteMat = new THREE.MeshLambertMaterial({
+      color: 0x323944, emissive: 0x0b0f16,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+      clippingPlanes: this.clippingPlanes, side: THREE.FrontSide,
+    })
+    this.graphiteEdgeMat = new THREE.LineBasicMaterial({
+      color: 0xc3ccda, transparent: true, opacity: 0.34, clippingPlanes: this.clippingPlanes,
+    })
     this.blueprintMat = new THREE.MeshLambertMaterial({
       color: 0x3b4c6b,
       polygonOffset: true,
@@ -172,8 +182,8 @@ export class ChalkCadMaterials {
     })
 
     this.highlightLightMat = new THREE.MeshLambertMaterial({
-      color: 0x465675,
-      emissive: 0x101826,
+      color: 0xff5b1f,
+      emissive: 0xff4a10, emissiveIntensity: 0.12,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
@@ -181,8 +191,8 @@ export class ChalkCadMaterials {
     })
 
     this.highlightDarkMat = new THREE.MeshLambertMaterial({
-      color: 0xffffff,
-      emissive: 0x263142,
+      color: 0xff5b1f,
+      emissive: 0xff4a10, emissiveIntensity: 0.32,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
@@ -272,6 +282,8 @@ export class ChalkCadMaterials {
     this.sectionCapMat.uniforms.uClipEnabled.value = flag
 
     const active = enabled ? this.clippingPlanes : []
+    this.graphiteMat.clippingPlanes = active
+    this.graphiteEdgeMat.clippingPlanes = active
     this.paperMat.clippingPlanes = active
     this.machinedMat.clippingPlanes = active
     this.blueprintMat.clippingPlanes = active
@@ -343,10 +355,10 @@ export class ChalkCadMaterials {
     highlightedMeshes: Set<THREE.Mesh> | null,
     sectionActive: boolean
   ): void {
-    const isDark = mode === 'blueprint' || mode === 'xray'
+    const isDark = mode === 'blueprint' || mode === 'xray' || mode === 'graphite'
     this.sectionCapMat.uniforms.uBase.value.setHex(isDark ? 0xe6ecf5 : 0x465675)
     this.sectionCapMat.uniforms.uLine.value.setHex(isDark ? 0x1b2433 : 0xf7f5f0)
-    this.highlightEdgeMat.color.setHex(isDark ? 0xffffff : 0x26344b)
+    this.highlightEdgeMat.color.setHex(isDark ? 0xffc2a6 : 0xc2410c)
 
     const hasFocus = highlightedMeshes !== null && highlightedMeshes.size > 0
 
@@ -394,6 +406,13 @@ export class ChalkCadMaterials {
           }
           break
         }
+        case 'graphite':
+          rec.mesh.material = this.graphiteMat
+          if (rec.edges) {
+            rec.edges.visible = this.edgesEnabled
+            rec.edges.material = this.graphiteEdgeMat
+          }
+          break
         case 'blueprint':
           rec.mesh.material = this.blueprintMat
           if (rec.edges) {
@@ -420,6 +439,8 @@ export class ChalkCadMaterials {
   }
 
   dispose(): void {
+    this.graphiteMat.dispose()
+    this.graphiteEdgeMat.dispose()
     this.paperMat.dispose()
     this.machinedMat.dispose()
     this.blueprintMat.dispose()

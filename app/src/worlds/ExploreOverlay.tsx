@@ -1,3 +1,4 @@
+import { HoldToTalk } from '../ai/HoldToTalk'
 import {
   useEffect,
   useEffectEvent,
@@ -379,12 +380,12 @@ function ExplorePrompt({
       }}
     >
       <div className="context-main">
-        <button
+        <HoldToTalk
           className={`context-mic ${recording ? 'listening' : ''}`}
-          aria-label={recording ? 'Stop recording' : 'Record a question'}
+          label="Hold to ask about selection"
           aria-pressed={recording}
           disabled={busy || disabled}
-          onClick={() => (recording ? onRecordEnd() : onRecordStart())}
+          recording={recording} onPress={onRecordStart} onRelease={onRecordEnd} onCancel={() => onRecordCancel?.()}
         >
           {recording ? (
             <Square size={16} />
@@ -395,10 +396,10 @@ function ExplorePrompt({
           ) : (
             <Mic size={19} />
           )}
-        </button>
+        </HoldToTalk>
         <span className="context-state" role="status">
           {recording
-            ? 'Listening…'
+            ? 'Recording · release to send'
             : busy
               ? 'Thinking…'
               : speaking
@@ -433,7 +434,7 @@ function ExplorePrompt({
           <MessageCircle size={12} />
           Explain
         </button>
-        <button
+        <button data-lesson-action="simulate"
           disabled={busy || recording}
           onClick={() =>
             onPrompt('Create an interactive simulation faithful to the selected diagram.')
@@ -442,7 +443,7 @@ function ExplorePrompt({
           <Play size={12} />
           Simulate
         </button>
-        <button
+        <button data-lesson-action="3d"
           disabled={busy || recording}
           onClick={() =>
             onPrompt('Open this selection for 3D inspection and component exploration in Pearce.')

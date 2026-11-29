@@ -1,3 +1,4 @@
+import { isNetworkBlocked, OFF_GRID_CHANGE_EVENT } from '../notebook/offGrid'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FunctionDeclaration } from '@google/genai'
 import type { TutorStyle } from './geminiSession'
@@ -25,12 +26,15 @@ export interface UseLive3DVoiceOptions {
   tools: FunctionDeclaration[]
   onToolCall: (name: string, args: Record<string, unknown>) => Live3DToolResult | Promise<Live3DToolResult>
   onBargeIn?: () => void
+  pushToTalk?: boolean
+  onCompletedUtterance?: (text: string) => boolean | Promise<boolean>
 }
 
 export function useLive3DVoice(options: UseLive3DVoiceOptions) {
   const [status, setStatus] = useState<Live3DStatus>('idle')
   const [detail, setDetail] = useState('')
   const [muted, setMuted] = useState(false)
+  const [recording, setRecording] = useState(false)
   const [micLevel, setMicLevel] = useState(0)
   const [aiLevel, setAiLevel] = useState(0)
   const [caption, setCaption] = useState<{ speaker: 'user' | 'ai'; text: string } | null>(null)
@@ -53,6 +57,7 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
     setStatus('idle')
     setDetail('')
     setMuted(false)
+    setRecording(false)
     setMicLevel(0)
     setAiLevel(0)
     setCaption(null)
@@ -60,10 +65,7 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
   }, [])
 
   const start = useCallback((microphone = true, initialText?: string) => {
-    if (sessionRef.current) {
-      stop()
-      return
-    }
+    if (sessionRef.current) return sessionRef.current
     const opts = optsRef.current
     const session = new Live3DTutorSession({
       apiKey: opts.apiKey || '',
@@ -73,6 +75,8 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
       systemPromptOverride: opts.systemPromptOverride,
       shareView: opts.shareView,
       microphone,
+      pushToTalk: opts.pushToTalk !== false,
+      onCompletedUtterance: text => optsRef.current.onCompletedUtterance?.(text) ?? false,
       getContextSummary: () => optsRef.current.getContextSummary(),
       captureFrameJpeg: opts.captureFrameJpeg ? () => optsRef.current.captureFrameJpeg?.() ?? null : undefined,
       captureFrameJpegAsync: opts.captureFrameJpegAsync
@@ -89,12 +93,14 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
           if (next === 'listening') setMuted(false)
           if (info !== undefined) setDetail(info)
           if (next === 'idle' || next === 'error') {
+            session.disconnect(false)
             sessionRef.current = null
             setMicLevel(0)
             setAiLevel(0)
           }
         },
-        onCaption: (next) => setCaption(next),
+        onRecordingChange: next => { if (sessionRef.current === session) setRecording(next) },
+        onCaption: (next) => { if (sessionRef.current === session) setCaption(next) },
         onTurn: turn => opts.onTurn?.(turn),
         onSpeech: text => opts.onSpeech?.(text),
         onInputStart: () => opts.onInputStart?.(),
@@ -121,7 +127,15 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
     void session.start().then(ok => {
       if (ok && sessionRef.current === session && initialText) session.sendTextMessage(initialText)
     })
-  }, [stop])
+    return session
+  }, [])
+
+  const pressToTalk = useCallback(async () => {
+    const session = sessionRef.current || start(true)
+    return session.beginPushToTalk()
+  }, [start])
+  const releaseToTalk = useCallback(async () => { await sessionRef.current?.endPushToTalk() }, [])
+  const cancelTalk = useCallback(() => { void sessionRef.current?.endPushToTalk(true); setRecording(false) }, [])
 
   const toggle = useCallback(() => {
     if (status === 'idle' || status === 'error') {
@@ -164,8 +178,13 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
     const onHidden = () => {
       if (document.hidden && sessionRef.current) stop()
     }
+    const offline = () => { if (isNetworkBlocked()) stop() }
+    window.addEventListener(OFF_GRID_CHANGE_EVENT, offline)
+    window.addEventListener('offline', offline)
     document.addEventListener('visibilitychange', onHidden)
     return () => {
+      window.removeEventListener(OFF_GRID_CHANGE_EVENT, offline)
+      window.removeEventListener('offline', offline)
       document.removeEventListener('visibilitychange', onHidden)
       stop()
     }
@@ -175,6 +194,7 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
     status,
     detail,
     muted,
+    recording,
     micLevel,
     aiLevel,
     caption,
@@ -182,6 +202,9 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
     isActive: status !== 'idle',
     isSpeaking: status === 'speaking',
     start,
+    pressToTalk,
+    releaseToTalk,
+    cancelTalk,
     stop,
     toggle,
     toggleMute,
