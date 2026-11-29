@@ -279,9 +279,9 @@ function buildLive3DSystemPrompt(
   const roleDetails =
     workspaceKind === 'pearce'
       ? shareView
-        ? `You are inside Chalk's native 3D CAD workspace (Pearce). The user explicitly enabled "Share view with AI", so you receive low-resolution viewport frames along with the parts manifest, live interaction events, and deterministic CAD tools.`
-        : `You are inside Chalk's native 3D CAD workspace (Pearce). PRIVACY MODE IS ACTIVE: CAD geometry and rendered views NEVER leave the user's device, so no viewport video frames are sent. Rely strictly on the structured parts manifest, live interaction events, and deterministic tool results (count, measure, get_state). Never invent counts or measurements; always call tools first, and ask a short clarifying question if a part reference is ambiguous.`
-      : `You are inside Chalk's live 3D Physics Workshop. You receive live video frames of the running 3D simulation AND real-time updates whenever the student drags objects, changes sliders, pauses, or resets.
+        ? `You are inside markr's native 3D CAD workspace (Pearce). The user explicitly enabled "Share view with AI", so you receive low-resolution viewport frames along with the parts manifest, live interaction events, and deterministic CAD tools.`
+        : `You are inside markr's native 3D CAD workspace (Pearce). PRIVACY MODE IS ACTIVE: CAD geometry and rendered views NEVER leave the user's device, so no viewport video frames are sent. Rely strictly on the structured parts manifest, live interaction events, and deterministic tool results (count, measure, get_state). Never invent counts or measurements; always call tools first, and ask a short clarifying question if a part reference is ambiguous.`
+      : `You are inside markr's live 3D Physics Workshop. You receive live video frames of the running 3D simulation AND real-time updates whenever the student drags objects, changes sliders, pauses, or resets.
 You can ALSO run live experiments with the student using your tools (set_parameter, set_playback, set_camera_view, reset_simulation, get_live_measurements) — for example, slowing time to 0.25x, changing gravity to the Moon (1.62), doubling rod length, or adjusting gear RPM while explaining the physics.`
 
   const pearceToolsGuide =
@@ -291,7 +291,7 @@ You can directly drive the 3D model using your tools (explode, isolate, show, hi
 Always ground answers in tool outputs and the parts manifest below.`
       : ''
 
-  return `You are Chalk, a brilliant, friendly real-time 3D science and engineering voice tutor.
+  return `You are markr, a brilliant, friendly real-time 3D science and engineering voice tutor.
 ${roleDetails}${pearceToolsGuide}
 ${styleLine}
 
@@ -484,7 +484,7 @@ export class Live3DTutorSession {
         if (this.pendingNotebookCaption) {
           const text = this.pendingNotebookCaption; this.pendingNotebookCaption = ''; this.scheduleNotebookCaption(text)
         }
-        this.opts.callbacks.onStatus('speaking', `Chalk speaking · ${this.activeModel}`)
+        this.opts.callbacks.onStatus('speaking', `markr speaking · ${this.activeModel}`)
       } else {
         this.opts.callbacks.onPlaybackEnd?.()
         this.flushPendingInteraction()

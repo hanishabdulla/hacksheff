@@ -75,5 +75,5 @@ createServer(async (req, res) => {
     res.end('Not found')
   }
 }).listen(Number(process.env.PORT || 4173), '0.0.0.0', () =>
-  console.log('Chalk listening on port ' + (process.env.PORT || 4173))
+  console.log('markr listening on port ' + (process.env.PORT || 4173))
 )

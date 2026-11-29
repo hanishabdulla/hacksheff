@@ -444,10 +444,10 @@ test('portable notebook export/import preserves pages, simulation specs, 3D mode
   assert.ok(transferredAudio)
   assert.equal(transferredAudio.audioBase64, Buffer.from('fake-mp3-data').toString('base64'))
 
-  // Rejects corrupt / non-Chalk files cleanly
+  // Rejects corrupt / non-markr files cleanly
   assert.throws(() => parsePortableNotebook(''), /empty/i)
-  assert.throws(() => parsePortableNotebook('{not valid json'), /valid \.chalk\.json/i)
-  assert.throws(() => parsePortableNotebook(JSON.stringify({ format: 'other', version: 1 })), /not a Chalk/i)
+  assert.throws(() => parsePortableNotebook('{not valid json'), /valid \.markr\.json/i)
+  assert.throws(() => parsePortableNotebook(JSON.stringify({ format: 'other', version: 1 })), /not a markr/i)
   assert.throws(
     () => parsePortableNotebook(JSON.stringify({ format: PORTABLE_NOTEBOOK_FORMAT, version: 99 })),
     /Unsupported notebook version/i
