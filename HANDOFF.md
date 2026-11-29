@@ -1,3 +1,13 @@
+# Layers readability / speech refinement — 29 November 2026
+
+Current branch **feat/chalk-layers-gemini-live**. User requested smooth, slightly bolder strokes with only gentle oval imperfections, matching notebook handwriting/width, unclipped captions, tighter circles and speech-coordinated drawing. User will do interaction testing; run only the build.
+
+Straight lines no longer receive noise; circles are smoothly re-rendered with mild asymmetry, including saved circles. New note paths are derived from the locally bundled notebook font at the nearby text size and stroke weight. Completed AI-owned legacy notes upgrade locally on opening Ask Chalk; student ink/IDs/session ownership/history stay intact. Exact quoted text targets use browser-measured notebook word bounds; vision fallback no longer unions neighbouring shapes, and broad/empty/mismatched targets are rejected.
+
+Annotation calls now ground/queue before replying to Live; each mark waits for its spokenCue. Captions/cues are scheduled against queued native PCM playback, and new speech/cancellation clears stale work. This is phrase-level coordination, not provider word alignment. Ask Chalk captions are larger/wider/scrollable and only auto-scroll on text changes. Explore's two-line speaking clamp is removed too. No new dependencies, API keys or cloud/provider checks. Prior test evidence below predates these changes. See app/artifacts/layers/refinement-build.log for the build result.
+
+---
+
 # Chalk Layers + Gemini Live — completed 29 November 2026
 
 Working branch **feat/chalk-layers-gemini-live**, based on main **aee4248**. Implementation is the feature commit containing this checkpoint. User authorizes commit on this feature branch only; **do not merge or push main**. Original brief: `/Users/joe/.codex/attachments/015ac3cd-fb14-45fe-980d-7b00e7f99e6e/Pasted text.txt`. Latest steering overrides the original typed Ask Chalk UI: it is **voice-only**, a minimal pill anchored beneath a four-point star, with only colours/mic and conditional per-colour visibility controls.

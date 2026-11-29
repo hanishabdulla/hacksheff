@@ -1,23 +1,25 @@
 import { Box, createShapeId, type Editor, type TLPageId, type TLShapeId } from 'tldraw'
-import { groundTargets, type CanvasSnapshot } from '../../ai/canvasActions'
-import { AI_MODELS, createAIClient } from '../../ai/service'
+import { type CanvasSnapshot } from '../../ai/canvasActions'
+import { groundLayerMarks } from './grounding'
+import { notebookHandwriting, notebookPen } from './notebookHandwriting'
 import { PAPER, placeAttachment } from '../placement'
-import { handwriting, humanizePaths, pathLength, type PenPath } from './handwriting'
+import { handwriting, pathLength, type PenPath } from './handwriting'
 import { getPageShapes, LAYER_COLORS, ownsLayerMark, pageLayers, type ChalkLayer } from './sessions'
 import type { ChalkMarkShape } from './ChalkMarkShape'
 export type MarkKind = 'circle' | 'box' | 'underline' | 'highlight' | 'arrow' | 'note' | 'freehand'
-export interface LayerMark { kind: MarkKind; target: string; toTarget?: string; text?: string; points?: [number, number][] }
+export interface LayerMark { kind: MarkKind; target: string; toTarget?: string; text?: string; points?: [number, number][]; spokenCue?: string; quote?: string; targetId?: string }
 export function validateMarks(raw: unknown): LayerMark[] {
   if (!Array.isArray(raw) || !raw.length || raw.length > 6) throw new Error('Request 1–6 precise marks at a time.')
   return raw.map(value => {
     if (!value || typeof value !== 'object') throw new Error('Invalid mark.')
     const v = value as Record<string, unknown>
-    if (Object.keys(v).some(k => !['kind', 'target', 'toTarget', 'text', 'points'].includes(k))) throw new Error('Unsupported mark property.')
+    if (Object.keys(v).some(k => !['kind', 'target', 'toTarget', 'text', 'points', 'spokenCue', 'quote', 'targetId'].includes(k))) throw new Error('Unsupported mark property.')
     if (!['circle', 'box', 'underline', 'highlight', 'arrow', 'note', 'freehand'].includes(String(v.kind))) throw new Error('Unsupported annotation.')
     if (typeof v.target !== 'string' || !v.target.trim() || v.target.length > 400) throw new Error('Describe the exact existing page target.')
     if (v.kind === 'arrow' && (typeof v.toTarget !== 'string' || !v.toTarget.trim() || v.toTarget.length > 400)) throw new Error('An arrow needs two existing targets.')
     if (v.kind === 'note' && (typeof v.text !== 'string' || !v.text.trim() || v.text.length > 180)) throw new Error('Keep handwritten notes to 180 characters.')
     if (v.kind === 'freehand' && (!Array.isArray(v.points) || v.points.length < 2 || v.points.length > 100 || v.points.some(p => !Array.isArray(p) || p.length !== 2 || p.some(n => typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1000)))) throw new Error('Freehand needs 2–100 bounded coordinate pairs.')
+    for (const key of ['spokenCue', 'quote', 'targetId']) if (v[key] !== undefined && (typeof v[key] !== 'string' || !(v[key] as string).trim() || (v[key] as string).length > 180)) throw new Error(`Invalid ${key}.`)
     return v as unknown as LayerMark
   })
 }
@@ -28,8 +30,8 @@ export function markPaths(mark: LayerMark, box: Box, to?: Box, noteBox?: Box): P
       const t = i / 80 * Math.PI * 2
       return [x + w / 2 + Math.cos(t) * (w / 2 + 3) * (1 + Math.sin(t * 3 + .4) * .015), y + h / 2 + Math.sin(t) * (h / 2 + 4) * (1 + Math.cos(t * 4 + .8) * .019)]
     })]
-    case 'box': return [[[x, y], [x + w, y + 1], [x + w - 1, y + h], [x, y + h - 1], [x, y]]]
-    case 'underline': return [[[x, y + h], [x + w * .4, y + h + 1], [x + w, y + h - 1]]]
+    case 'box': return [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]]
+    case 'underline': return [[[x, y + h], [x + w, y + h]]]
     case 'highlight': return [[[x, y + h * .7], [x + w, y + h * .7]]]
     case 'arrow': {
       if (!to) throw new Error('Arrow endpoint was not grounded.')
@@ -57,30 +59,41 @@ export class LayerDrawing {
     this.controller.signal.throwIfAborted()
     if (this.editor.getCurrentPageId() !== this.pageId || !Object.values(pageLayers(this.editor, this.pageId).sessions).some(s => s.id === this.layer.id && s.visible)) throw new DOMException('Session changed', 'AbortError')
   }
-  async draw(raw: unknown, snapshot: CanvasSnapshot, tutorStyle: 'tutor' | 'explain') {
+  async prepare(raw: unknown, snapshot: CanvasSnapshot) {
     this.check()
     const marks = validateMarks(raw)
-    if (this.count + marks.length > 30) throw new Error('Enough marks for now. Start a new conversation turn before adding more.')
-    const targets = [...new Set(marks.flatMap(m => [m.target, ...(m.toTarget ? [m.toTarget] : [])]))]
-    const grounded = await groundTargets(createAIClient(), AI_MODELS.flash, this.editor, snapshot, targets, this.controller.signal)
+    if (this.count + marks.length > 30) throw new Error('Enough marks for now. Review the existing marks before continuing.')
+    const grounded = await groundLayerMarks(this.editor, snapshot, marks, this.controller.signal)
+    this.check()
+    return { marks, grounded }
+  }
+  async draw(raw: unknown, snapshot: CanvasSnapshot, tutorStyle: 'tutor' | 'explain') {
+    return this.drawPrepared(await this.prepare(raw, snapshot), tutorStyle)
+  }
+  async drawPrepared({ marks, grounded }: Awaited<ReturnType<LayerDrawing['prepare']>>, tutorStyle: 'tutor' | 'explain', whenSpoken?: (cue: string, signal: AbortSignal) => Promise<void>) {
     this.check()
     let added = 0
     for (const original of marks) {
       const mark = tutorStyle === 'tutor' && original.kind === 'note' ? { ...original, text: 'Which rule could help here?' } : original
-      const signature = JSON.stringify(mark)
+      const { spokenCue: _cue, quote: _quote, targetId: _target, ...identity } = mark
+      const signature = JSON.stringify(identity)
       if (this.seen.has(signature)) continue
       const existing = getPageShapes(this.editor, this.pageId).filter(s => ownsLayerMark(s, this.pageId, this.layer.id))
       if (existing.some(s => s.meta.chalkSignature === signature)) { this.seen.add(signature); continue }
+      const pen = notebookPen(this.editor, grounded.get(mark.target)!)
       let noteBox: Box | undefined
       if (mark.kind === 'note') {
         const occupied = this.editor.getCurrentPageShapes().filter(s => !this.editor.isShapeHidden(s)).map(s => this.editor.getShapePageBounds(s)).filter((b): b is Box => !!b)
-        const width = Math.min(330, Math.max(150, mark.text!.length * 10)), height = Math.ceil(mark.text!.length * 15 / width) * 30 + 25
+        const width = Math.min(360, Math.max(180, mark.text!.length * pen.size * .5)), height = Math.ceil(mark.text!.length * pen.size * .6 / width) * pen.size * pen.lineHeight + pen.size * .6
         const slot = placeAttachment(grounded.get(mark.target)!, occupied, { w: width, h: height })
         if (!slot) throw new Error('There is no clear space for a handwritten note. Use a circle or underline instead.')
         noteBox = new Box(slot.x, slot.y, slot.w, slot.h)
       }
+      const lettering = mark.kind === 'note' ? await notebookHandwriting(mark.text!, noteBox!.x, noteBox!.y, noteBox!.w - 12, pen) : null
+      if (whenSpoken) await whenSpoken(mark.spokenCue || mark.target, this.controller.signal)
       const inset = mark.kind === 'highlight' ? 12 : 5
-      const paths = humanizePaths(markPaths(mark, grounded.get(mark.target)!, mark.toTarget ? grounded.get(mark.toTarget) : undefined, noteBox), signature)
+      // Straight strokes stay straight. Only the overall oval has a gentle hand-drawn asymmetry.
+      const paths = (lettering?.paths || markPaths(mark, grounded.get(mark.target)!, mark.toTarget ? grounded.get(mark.toTarget) : undefined, noteBox))
         .map(path => path.map(([x, y]) => [Math.max(inset, Math.min(PAPER.w - inset, x)), Math.max(inset, Math.min(PAPER.h - inset, y))] as [number, number]))
       this.check()
       const points = paths.flat(), xs = points.map(p => p[0]), ys = points.map(p => p[1])
@@ -89,13 +102,13 @@ export class LayerDrawing {
       this.pending.add(id)
       this.editor.run(() => this.editor.createShape<ChalkMarkShape>({
         id, type: 'chalk-mark', x, y, isLocked: true, opacity: mark.kind === 'highlight' ? .22 : .82,
-        props: { w: Math.max(...xs) - x + 3, h: Math.max(...ys) - y + 3, paths: JSON.stringify(paths.map(p => p.map(([px, py]) => [px - x, py - y]))), color, width: mark.kind === 'highlight' ? Math.min(22, grounded.get(mark.target)!.h * .6) : 1.9, progress: 0 },
-        meta: { ai: true, chalkLayer: { pageId: this.pageId, sessionId: this.layer.id }, chalkSignature: signature, text: mark.text || '', markKind: mark.kind },
+        props: { w: Math.max(...xs) - x + 3, h: Math.max(...ys) - y + 3, paths: JSON.stringify(paths.map(p => p.map(([px, py]) => [px - x, py - y]))), color, width: mark.kind === 'highlight' ? Math.min(22, grounded.get(mark.target)!.h * .6) : lettering?.width || 2.7, progress: 0 },
+        meta: { ai: true, chalkLayer: { pageId: this.pageId, sessionId: this.layer.id }, chalkSignature: signature, text: mark.text || '', markKind: mark.kind, chalkPenVersion: 2 },
       }), { history: 'ignore' })
       try {
         const length = paths.reduce((n, path) => n + pathLength(path), 0)
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        const duration = reduce ? 180 : Math.max(500, Math.min(6500, length * (mark.kind === 'note' ? 3.4 : 1.5)))
+        const duration = reduce ? 180 : Math.max(500, Math.min(mark.kind === 'note' ? 4500 : 1200, length * (mark.kind === 'note' ? 2.8 : 1.25)))
         await new Promise<void>((resolve, reject) => {
           const started = performance.now(), signal = this.controller.signal
           let frame = 0, last = 0

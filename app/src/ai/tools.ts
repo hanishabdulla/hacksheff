@@ -218,7 +218,7 @@ STRICT RULES FOR EVERY TURN:
 export const NOTEBOOK_LIVE_TOOLS: FunctionDeclaration[] = [{
   name: 'annotate_page',
   behavior: Behavior.NON_BLOCKING,
-  description: 'Progressively draw 1–6 helpful marks on existing student page content. Batch related marks together. Targets are exact visual descriptions, resolved against the whole page image. Notes go in whitespace. No student content can be changed. Colours are controlled exclusively by the active conversation.',
+  description: 'Progressively draw 1–6 helpful marks on existing student page content. Batch related marks together. Each mark needs spokenCue: the exact short phrase you will say while explaining this target. The tool grounds and queues marks, then returns so you can speak; drawing waits for each phrase in audio playback. Targets are exact visual descriptions, resolved against the whole page image. Notes go in whitespace. No student content can be changed. Colours are controlled exclusively by the active conversation.',
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -226,11 +226,14 @@ export const NOTEBOOK_LIVE_TOOLS: FunctionDeclaration[] = [{
         type: Type.OBJECT,
         properties: {
           kind: { type: Type.STRING, enum: ['circle', 'box', 'underline', 'highlight', 'arrow', 'note', 'freehand'] },
-          target: { type: Type.STRING, description: 'Exact existing student content to anchor this mark to.' },
+          target: { type: Type.STRING, description: 'Exact existing student content and its location, without ambiguity.' },
+          spokenCue: { type: Type.STRING, description: 'Short phrase you will say verbatim in the sentence explaining this target. Required for timing the pen with speech.' },
+          quote: { type: Type.STRING, description: 'For typed/handwritten-font text: exact verbatim expression or words on the page, preserving spacing.' },
+          targetId: { type: Type.STRING, description: 'The existing student text shape ID from page context, when known.' },
           toTarget: { type: Type.STRING, description: 'Exact destination content, required for arrows.' },
           text: { type: Type.STRING, description: 'Short handwritten note or equation, max 180 characters. Prefer readable words and standard mathematical symbols.' },
           points: { type: Type.ARRAY, items: { type: Type.ARRAY, items: { type: Type.NUMBER } }, description: 'For freehand: 2–100 [x,y] pairs, each 0..1000 relative to the grounded target bounds. Never viewport coordinates.' },
-        }, required: ['kind', 'target'],
+        }, required: ['kind', 'target', 'spokenCue'],
       } },
     }, required: ['marks'],
   },

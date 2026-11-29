@@ -32,7 +32,7 @@ await context.routeWebSocket(/wss:\/\/generativelanguage\.googleapis\.com\//,soc
    connection.texts.push(text)
    socket.send(JSON.stringify({serverContent:{inputTranscription:{text}}}))
    socket.send(JSON.stringify({serverContent:{modelTurn:{parts:[{inlineData:{data:pcm,mimeType:'audio/pcm;rate=24000'}}]},outputTranscription:{text:turn>1?'Let’s look at the next step.':'Let’s connect the top idea to the bottom equation.'},turnComplete:true}}))
-   if(!text.includes('no marks'))socket.send(JSON.stringify({toolCall:{functionCalls:[{id:`mark-${connections.length}-${turn}`,name:'annotate_page',args:{marks:text.includes('something new')?[{kind:'box',target:'bottom equation'}]:[{kind:'circle',target:turn>1?'bottom equation':'top equation'},{kind:'note',target:turn>1?'bottom equation':'top equation',text:turn>1?'Which rule applies?':'Force = mass x acceleration'}]}}]}}))
+   if(!text.includes('no marks'))socket.send(JSON.stringify({toolCall:{functionCalls:[{id:`mark-${connections.length}-${turn}`,name:'annotate_page',args:{marks:text.includes('something new')?[{kind:'box',target:'bottom equation',spokenCue:'top idea'}]:[{kind:'circle',target:turn>1?'bottom equation':'top equation',spokenCue:turn>1?'next step':'top idea'},{kind:'note',target:turn>1?'bottom equation':'top equation',spokenCue:turn>1?'next step':'top idea',text:turn>1?'Which rule applies?':'Force = mass x acceleration'}]}}]}}))
  }
  socket.onMessage(raw=>{
   const msg=JSON.parse(String(raw))

@@ -10,14 +10,23 @@ export type ChalkMarkShape = TLShape<'chalk-mark'>
 function strokes(shape: ChalkMarkShape) {
   let paths: PenPath[] = []
   try { paths = JSON.parse(shape.props.paths) } catch { return null }
-  if (!Array.isArray(paths) || paths.length > 800 || paths.some(p => !Array.isArray(p) || p.length > 1024 || p.some(point => !Array.isArray(point) || point.length !== 2 || point.some(n => !Number.isFinite(n))))) return null
+  if (!Array.isArray(paths) || paths.length > 1600 || paths.some(p => !Array.isArray(p) || p.length > 1024 || p.some(point => !Array.isArray(point) || point.length !== 2 || point.some(n => !Number.isFinite(n))))) return null
+  if (['underline', 'highlight', 'arrow'].includes(String(shape.meta.markKind))) paths = paths.map(p => p.length > 1 ? [p[0], p[p.length - 1]] : p)
+  if (shape.meta.markKind === 'box') paths = [[[3, 3], [shape.props.w - 3, 3], [shape.props.w - 3, shape.props.h - 3], [3, shape.props.h - 3], [3, 3]]]
+  if (shape.meta.markKind === 'circle') {
+    const rx = (shape.props.w - 6) / 2, ry = (shape.props.h - 6) / 2
+    paths = [Array.from({ length: 81 }, (_, i) => {
+      const t = i / 80 * Math.PI * 2
+      return [3 + rx + Math.cos(t) * rx * (1 + Math.sin(3 * t + .4) * .008), 3 + ry + Math.sin(t) * ry * (1 + Math.cos(4 * t + .8) * .008)]
+    })]
+  }
   const lengths = paths.map(pathLength), total = lengths.reduce((a, b) => a + b, 0)
   let remaining = total * Math.max(0, Math.min(1, shape.props.progress))
   return <g fill="none" stroke={shape.props.color} strokeWidth={shape.props.width} strokeLinecap="round" strokeLinejoin="round">
     {paths.map((path, i) => {
       const visible = Math.max(0, Math.min(lengths[i], remaining))
       remaining -= lengths[i]
-      return <path key={i} d={pathData(path)} pathLength={Math.max(.01, lengths[i])} strokeWidth={shape.props.width * (.96 + Math.sin(i * 1.7) * .065)}
+      return <path key={i} d={pathData(path)} pathLength={Math.max(.01, lengths[i])} strokeWidth={shape.meta.markKind === 'note' || shape.meta.markKind === 'highlight' ? shape.props.width : Math.max(2.7, shape.props.width)}
         strokeDasharray={`${visible} ${Math.max(.01, lengths[i]) + 1}`} visibility={visible > 0 ? 'visible' : 'hidden'} />
     })}
   </g>

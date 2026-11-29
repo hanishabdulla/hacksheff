@@ -32,6 +32,8 @@ export interface Live3DCallbacks {
   onLevels: (micLevel: number, aiLevel: number) => void
   onTurn?: (turn: { speaker: 'user' | 'ai'; text: string }) => void
   onTurnComplete?: () => void
+  onSpeech?: (text: string) => void
+  onInputStart?: () => void
   onInterrupted?: () => void
   onPlaybackEnd?: () => void
 }
@@ -272,6 +274,8 @@ export class Live3DTutorSession {
   private pendingInteractionSummary: string | null = null
   private lastMicRms = 0
   private currentAiTranscript = ''
+  private speechTimers = new Set<ReturnType<typeof setTimeout>>()
+  private pendingNotebookCaption = ''
   private currentUserTranscript = ''
 
   constructor(opts: Live3DSessionOptions, audio?: AudioEngine) {
@@ -349,6 +353,9 @@ export class Live3DTutorSession {
       if (this.closed) return
       this.modelSpeaking = playing
       if (playing) {
+        if (this.pendingNotebookCaption) {
+          const text = this.pendingNotebookCaption; this.pendingNotebookCaption = ''; this.scheduleNotebookCaption(text)
+        }
         this.opts.callbacks.onStatus('speaking', `Chalk speaking · ${this.activeModel}`)
       } else {
         this.opts.callbacks.onPlaybackEnd?.()
@@ -458,26 +465,18 @@ export class Live3DTutorSession {
     const sc = msg.serverContent
 
     if (sc?.interrupted) {
+      this.cancelSpeechCaptions()
       this.audio.stopPlayback()
       this.opts.callbacks.onInterrupted?.()
       this.currentAiTranscript = ''
     }
 
     if (sc?.inputTranscription?.text) {
+      if (!this.currentUserTranscript) this.opts.callbacks.onInputStart?.()
       this.currentUserTranscript += sc.inputTranscription.text
       this.opts.callbacks.onCaption({
         speaker: 'user',
         text: this.currentUserTranscript.trim(),
-      })
-    }
-
-    if (sc?.outputTranscription?.text && !this.suppressOutput) {
-      if (this.currentUserTranscript.trim()) this.opts.callbacks.onTurn?.({ speaker: 'user', text: this.currentUserTranscript.trim() })
-      this.currentUserTranscript = ''
-      this.currentAiTranscript += sc.outputTranscription.text
-      this.opts.callbacks.onCaption({
-        speaker: 'ai',
-        text: this.currentAiTranscript.trim(),
       })
     }
 
@@ -488,6 +487,15 @@ export class Live3DTutorSession {
         }
       }
     }
+
+    if (sc?.outputTranscription?.text && !this.suppressOutput) {
+      if (this.currentUserTranscript.trim()) this.opts.callbacks.onTurn?.({ speaker: 'user', text: this.currentUserTranscript.trim() })
+      this.currentUserTranscript = ''
+      this.currentAiTranscript += sc.outputTranscription.text
+      if (this.opts.workspaceKind === 'notebook') this.scheduleNotebookCaption(this.currentAiTranscript.trim())
+      else this.opts.callbacks.onCaption({ speaker: 'ai', text: this.currentAiTranscript.trim() })
+    }
+
 
     if (sc?.turnComplete) {
       if (this.currentUserTranscript.trim()) this.opts.callbacks.onTurn?.({ speaker: 'user', text: this.currentUserTranscript.trim() })
@@ -500,6 +508,21 @@ export class Live3DTutorSession {
     }
 
     if (msg.toolCall?.functionCalls?.length) void this.handleToolCalls(msg.toolCall.functionCalls)
+  }
+
+  private scheduleNotebookCaption(text: string) {
+    if (!this.modelSpeaking) { this.pendingNotebookCaption = text; return }
+    const timer = setTimeout(() => {
+      this.speechTimers.delete(timer)
+      if (this.closed || this.suppressOutput) return
+      this.opts.callbacks.onCaption({ speaker: 'ai', text })
+      this.opts.callbacks.onSpeech?.(text)
+    }, this.audio.getPlaybackLeadMs())
+    this.speechTimers.add(timer)
+  }
+  private cancelSpeechCaptions() {
+    for (const timer of this.speechTimers) clearTimeout(timer)
+    this.speechTimers.clear(); this.pendingNotebookCaption = ''
   }
 
   private async handleToolCalls(calls: NonNullable<NonNullable<LiveServerMessage['toolCall']>['functionCalls']>) {
@@ -534,6 +557,7 @@ export class Live3DTutorSession {
   sendTextMessage(text: string): void {
     const trimmed = text.trim()
     if (!trimmed || !this.connected || !this.session) return
+    this.cancelSpeechCaptions()
     this.audio.stopPlayback()
     this.suppressOutput = false
     this.currentAiTranscript = ''
@@ -563,6 +587,7 @@ export class Live3DTutorSession {
 
   interrupt() {
     this.suppressOutput = true
+    this.cancelSpeechCaptions()
     this.audio.stopPlayback()
     this.opts.callbacks.onInterrupted?.()
   }
@@ -657,6 +682,7 @@ export class Live3DTutorSession {
   disconnect(reportIdle = true): void {
     if (this.closed) return
     this.closed = true
+    this.cancelSpeechCaptions()
     this.abort.abort()
     releaseVoice(this)
     this.connected = false

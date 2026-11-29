@@ -144,7 +144,8 @@ export async function groundTargets(
   editor: Editor,
   snap: CanvasSnapshot,
   targets: string[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options: { snapToShapes?: boolean } = {}
 ): Promise<ReadonlyMap<string, Box>> {
   signal?.throwIfAborted()
   const unique = [...new Set(targets.map((target) => target.trim()))]
@@ -214,7 +215,8 @@ export async function groundTargets(
     if (index < 0 || ids.has(item.id!) || item.found !== true)
       throw new Error('An annotation target was missing or uncertain. No marks were added.')
     ids.add(item.id!)
-    result.set(unique[index], snapGroundedTarget(editor, groundedBox(item, snap.bounds)))
+    const box = groundedBox(item, snap.bounds)
+    result.set(unique[index], options.snapToShapes === false ? box.expandBy(5) : snapGroundedTarget(editor, box))
   }
   return result
 }

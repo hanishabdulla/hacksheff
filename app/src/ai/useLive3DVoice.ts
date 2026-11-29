@@ -12,6 +12,8 @@ export interface UseLive3DVoiceOptions {
   tutorStyle?: TutorStyle
   workspaceKind: 'pearce' | 'workshop' | 'notebook'
   systemInstruction?: string
+  onSpeech?: (text: string) => void
+  onInputStart?: () => void
   onTurn?: (turn: { speaker: 'user' | 'ai'; text: string }) => void
   onInterrupted?: () => void
   onStop?: () => void
@@ -85,6 +87,8 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
         },
         onCaption: (next) => setCaption(next),
         onTurn: turn => opts.onTurn?.(turn),
+        onSpeech: text => opts.onSpeech?.(text),
+        onInputStart: () => opts.onInputStart?.(),
         onInterrupted: () => optsRef.current.onInterrupted?.(),
         onAction: (label) => {
           setActionChip(label)
