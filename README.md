@@ -8,6 +8,8 @@
 
 Built for **HackSheffield11**.
 
+![Interactive 2-cylinder engine exploded view in markr's Pearce 3D workspace](markr-engine-explode.gif)
+
 ## Why Markr?
 
 A student can write down the equations governing a pendulum without ever having the opportunity to experiment with one. They can memorise the components of an engine without seeing how they fit together. And when connectivity disappears, many AI-powered learning tools disappear with it.
