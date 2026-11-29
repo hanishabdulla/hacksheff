@@ -1,10 +1,10 @@
-<p align="center">
-  <img src="markr-engine-explode.gif" alt="Interactive 2-cylinder engine exploded view in markr's Pearce 3D workspace" width="760" />
-</p>
-
 # markr.
 
 ### Knowledge shouldn't need a connection.
+
+<p align="center">
+  <img src="markr-engine-explode.gif" alt="Interactive 2-cylinder engine exploded view in markr's Pearce 3D workspace" width="760" />
+</p>
 
 **An AI-powered executable notebook that turns handwritten science into interactive simulations, brings complex structures to life, and lets students learn and share knowledge even off the grid.**
 
