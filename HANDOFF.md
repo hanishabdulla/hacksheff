@@ -1,3 +1,11 @@
+# Concise explanations and reliable Skip — completed locally, 29 November 2026
+
+`concise.ts` retains about70% of sentences, prioritising note/diagram cues and first/final concepts; experiment introductions retain only first2sentences. Genuine saved WAVs are reused with exact sentence cue seeking (not faster speech); omitted sentences are skipped, and all authored ink still completes. Local speech/caption fallbacks use the same concise beats. No asset regeneration/provider call.
+
+Skip race fixed: recheck jump after pause gate, cancel pen waits with segment signal, make manifest/audio reads abortable; jump interrupts current speech and continues at experiment introduction. Browser checks all5 Skip routes including paused/in-progress ink reached actual runtime states and observed launch captions. One full shortened pendulum route retained29marks/8notes and reachedL4. Evidence `app/artifacts/concise/{skip,full}/result.json`. Accelerated routing fixtures, not new live/hardware speech tests. Build5.61s and9 focused tests pass. User did not request a new remote push for this follow-up.
+
+---
+
 # Current local status — Smoke notebook integrated, 29 November 2026
 Smoke notebook is built into App startup, Home and notebook menu, with its own persistent document and five seeded pages. Actual browser confirmed added sixth page/native ink survives reload, menu opens it, and another notebook stays independent. All five voice-callback routes and all five Skip-to-simulation routes reached real workspaces/parameters. Skip narrates launch introduction and works from paused ink. UI mode labels and idle Explain button removed. TypeScript passes;265 tests passed before final copy/button removal. Smoke browser final assertion flagged existing telemetry requests as generation; fixture corrected to handle telemetry separately (not a product failure). Changes remain local/uncommitted. Prior failed scratch voice test is not authoritative. No live microphone/provider claim for these routing fixtures.
 

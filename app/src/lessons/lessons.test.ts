@@ -119,3 +119,15 @@ test('legacy lesson recognition requires the built-in source wording, not a topi
  assert.equal(identifyBuiltInLesson(['Simple harmonic motion', 'The simple pendulum']), null)
  assert.equal(identifyBuiltInLesson(['Motion through gears', 'Driver: 20 teeth', 'Driven: 40 teeth', 'Two-cylinder engine', 'Opposed cylinders · conceptual section', 'Rods → crankshaft']), null)
 })
+
+test('concise narration keeps ordered core cues, every final writing cue and the launch introduction', async () => {
+ const {conciseBeats}=await import('./concise')
+ for(const lesson of Object.values(LESSONS))for(const segment of lesson.segments){
+  const brief=conciseBeats(segment)
+  assert.equal(brief[0].text,segment.beats![0].text)
+  assert(brief.length<segment.beats!.length)
+  for(let i=1;i<brief.length;i++)assert(brief[i].index>brief[i-1].index)
+  if(segment.id==='launch')assert.equal(brief.length,2)
+  else assert.equal(brief.at(-1)!.index,segment.beats!.length-1)
+ }
+})

@@ -6,6 +6,7 @@ import { LESSON_REVISION, LESSON_TARGETS, resolveLessonPage, prepareLessonStart 
 import { launchPreparedModel, prepareLessonModel, warmLessonPage } from './models'
 import { playPreparedNarration } from './narration'
 import { GuidedCursor } from './cursor'
+import { conciseBeats } from './concise'
 import { LessonPlayback } from './playback'
 import { LayerDrawing, type LayerMark } from '../notebook/layers/annotations'
 import { LAYER_COLORS, pageLayers, selectLayer, appendLayerTurn } from '../notebook/layers/sessions'
@@ -119,7 +120,9 @@ export function GuidedLessonPlayer({editor,onSelection,onExplore}:{editor:Editor
    for(const segment of lesson.segments){
     if(skipRequested.current&&segment.id!=='launch')continue
     if(segment.id==='launch')setCanSkip(false)
-    await gate();setPhase(segment.id==='launch'?'Preparing the experiment':'Teaching on the page')
+    await gate()
+    if(skipRequested.current&&segment.id!=='launch')continue
+    setPhase(segment.id==='launch'?'Preparing the experiment':'Teaching on the page')
     const part=new AbortController(),partSignal=part.signal
     segmentController.current=part
     const stopPart=()=>part.abort(signal.reason)
@@ -130,7 +133,7 @@ export function GuidedLessonPlayer({editor,onSelection,onExplore}:{editor:Editor
      for(const action of segment.actions){
       const beat=action.beat??0;if(beat>index||started.has(action.id))continue;started.add(action.id)
       ink=ink.then(async()=>{
-       await gate();partSignal.throwIfAborted()
+       await playback.wait(partSignal);partSignal.throwIfAborted();signal.throwIfAborted()
        const target=targets[action.target]||action.geometry.bounds
        if(autoFollow.current)follow(editor,target)
        await cursor.page(center(target))
@@ -145,8 +148,9 @@ export function GuidedLessonPlayer({editor,onSelection,onExplore}:{editor:Editor
       void ink.catch(()=>{})
      }
     }
+    const brief=conciseBeats(segment)
     try{
-     await narrate(segment.id,segment.text,segment.beats,runBeat,async()=>{await ink;setPhase(segment.id==='launch'?'Preparing the experiment':'Teaching on the page')},partSignal)
+     await narrate(segment.id,segment.text,brief,index=>runBeat(brief[index].index),async()=>{await ink;setPhase(segment.id==='launch'?'Preparing the experiment':'Teaching on the page')},partSignal)
      runBeat(Infinity);await ink
      appendLayerTurn(editor,request.pageId,layer.id,{role:'ai',text:segment.text})
     }catch(error){

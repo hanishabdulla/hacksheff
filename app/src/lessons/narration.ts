@@ -98,10 +98,19 @@ async function playClip(blob: Blob, options: PreparedNarrationOptions, signal: A
           const progress=Math.min(1,audio.currentTime/audio.duration)
           if(audio.currentTime!==lastPosition){lastPosition=audio.currentTime;lastMovement=clock()}
           let next=0;for(let index=0;index<beats.length;index++)if(beats[index].at<=progress+.0001)next=index
+          // Concise playback skips omitted sentences using authored PCM cue boundaries.
+          if(currentBeat>=0&&progress>=beats[currentBeat].end-.0001){
+            if(currentBeat===beats.length-1&&beats[currentBeat].end<.9999){
+              holding=true;audio.pause()
+              void Promise.resolve(options.onBeatEnd?.(currentBeat)).then(()=>finish(),finish)
+              return
+            }
+            if(currentBeat<beats.length-1)next=Math.max(next,currentBeat+1)
+          }
           if(next!==currentBeat){
             if(currentBeat>=0&&options.onBeatEnd){
               holding=true;audio.pause()
-              void options.onBeatEnd(currentBeat).then(async()=>{await options.playback?.wait(signal);signal.throwIfAborted();enter(next);holding=false;lastMovement=clock();play()}).catch(finish)
+              void options.onBeatEnd(currentBeat).then(async()=>{await options.playback?.wait(signal);signal.throwIfAborted();if(audio.currentTime<beats[next].at*audio.duration)audio.currentTime=beats[next].at*audio.duration;enter(next);holding=false;lastMovement=clock();play()}).catch(finish)
             }else enter(next)
           }
           options.onProgress(progress)
@@ -162,17 +171,17 @@ export async function playPreparedNarration(lessonId: string, segmentId: string,
   options.onCaption(options.beats?.[0]?.text || text); options.onProgress(0)
   try {
     if (/^[a-z0-9-]+$/.test(lessonId) && /^[a-z0-9-]+$/.test(segmentId)) {
-      const manifest = await localAsset('/lessons/audio/manifest.json', signal)
+      const manifest = await abortable(localAsset('/lessons/audio/manifest.json', signal),signal)
       let clip: { text?: string; url?: string; duration?: number; cues?: Array<{text:string;start:number;end:number}> } | undefined
       if (manifest) {
         try { clip = JSON.parse(await manifest.text()).clips?.[`${lessonId}:${segmentId}`] } catch { /* fall back explicitly */ }
       }
       const expectedUrl = `/lessons/audio/${lessonId}-${segmentId}.wav`
       if (clip?.url === expectedUrl && typeof clip.text === 'string' && clean(clip.text) === clean(text)) {
-        const blob = await localAsset(expectedUrl, signal)
+        const blob = await abortable(localAsset(expectedUrl, signal),signal)
         if (blob) {
           try {
-            const aligned=options.beats?.map((beat,index)=>{const cue=clip?.cues?.[index];return cue&&clean(cue.text)===clean(beat.text)&&clip?.duration?{...beat,at:cue.start/clip.duration,end:cue.end/clip.duration}:beat})
+            const aligned=options.beats?.map((beat,index)=>{const cue=clip?.cues?.find(cue=>clean(cue.text)===clean(beat.text));return cue&&clean(cue.text)===clean(beat.text)&&clip?.duration?{...beat,at:cue.start/clip.duration,end:cue.end/clip.duration}:beat})
             await playClip(blob, {...options,beats:aligned}, signal); return
           } catch { signal.throwIfAborted();options.onWarning?.('Saved audio could not play. Using local speech or readable sentence captions.') }
         }

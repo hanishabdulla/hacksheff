@@ -33,7 +33,7 @@ try{
  assert.equal(await page.evaluate(()=>window.smokeEditor.getPages().length),6)
  assert.deepEqual(await page.evaluate(id=>[...window.smokeEditor.getPageShapeIds(id)].map(s=>window.smokeEditor.getShape(s)).filter(s=>s.type==='draw').map(s=>JSON.stringify(s)),extra.id),ink)
  result.persistence={sixPagesAfterReload:true,nativeInkPreserved:true};console.log('Added page and native ink persisted after reload')
- for(const source of initial.pages){
+ for(const source of initial.pages.filter(p=>!process.env.LESSON_IDS||process.env.LESSON_IDS.split(',').includes(p.subject))){
   await page.evaluate(()=>{window.smokeCaptions=[];new MutationObserver(()=>{const text=document.querySelector('.guided-caption')?.textContent;if(text&&!window.smokeCaptions.includes(text))window.smokeCaptions.push(text)}).observe(document.body,{childList:true,subtree:true,characterData:true})})
   await page.evaluate(id=>{window.smokeEditor.setCurrentPage(id)},source.id)
   await page.getByRole('button',{name:'Ask markr',exact:true}).click();await page.locator('.chalk-pill-mic').waitFor()
