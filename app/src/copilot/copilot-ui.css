@@ -48,8 +48,8 @@
   z-index: 9;
   width: min(304px, calc(100% - 28px));
   padding: 12px 13px;
-  border-radius: 12px;
-  border: 1px solid var(--cp-border-strong);
+  border-radius: 16px;
+  border: 1px solid var(--cp-border);
   background: var(--cp-bg);
   color: var(--cp-ink);
   backdrop-filter: blur(12px);
@@ -189,15 +189,20 @@
 }
 
 .cp-step-done {
-  background: var(--cp-inv-bg);
-  border-color: var(--cp-inv-bg);
-  color: var(--cp-inv-fg);
-  font-weight: 600;
+  background: transparent;
+  border-color: transparent;
+  color: var(--cp-muted);
 }
+.cp-step-done .cp-step-check { color: var(--cp-muted); }
+.cp-step-item[data-active='true'] {
+  border-color: rgb(255 120 75 / 35%);
+  background: rgb(255 120 75 / 9%);
+}
+.cp-step-item[data-active='true'] .cp-step-check { color: #ff784b; }
+.cp-step-copy { display: flex; flex-direction: column; gap: 3px; }
+.cp-step-copy small { font-size: 10px; font-weight: 400; color: var(--cp-muted); }
+.cp-onboarding.is-complete .cp-step-list { display: none; }
 
-.cp-step-done .cp-step-check {
-  color: var(--cp-inv-fg);
-}
 
 /* 2. Command Caption & Barge-In Confirmation Pill (Top-center: clears .pearce-tutor-dock & .pearce-perf-hud) */
 .cp-caption-stack {
@@ -273,71 +278,142 @@
   gap: 5px;
 }
 
-/* 3. Radial Gesture Dwell & Menu */
+/* 3. Gesture wheel: one coordinate system for wedges, labels and cursor. */
 .cp-radial-dwell {
   position: absolute;
-  width: 52px;
-  height: 52px;
+  width: 60px;
+  height: 60px;
+  transform: translate(-50%, -50%) scale(0.9);
   border-radius: 50%;
-  border: 2px solid var(--cp-border-strong);
   background: var(--cp-bg);
   color: var(--cp-ink);
-  transform: translate(-50%, -50%);
+  box-shadow: var(--cp-shadow);
   pointer-events: none;
   z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: var(--cp-shadow);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 140ms ease, transform 180ms ease, visibility 140ms;
 }
-
-.cp-radial-menu {
+.cp-radial-dwell.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, -50%) scale(1);
+}
+.cp-radial-dwell > svg:first-child { position: absolute; inset: 0; transform: rotate(-90deg); }
+.cp-radial-dwell-track, .cp-radial-dwell-arc { fill: none; stroke-width: 2.5; }
+.cp-radial-dwell-track { stroke: var(--cp-border); }
+.cp-radial-dwell-arc { stroke: #ff784b; stroke-linecap: round; transition: stroke-dashoffset 60ms linear; }
+.cp-dwell-hand { position: absolute; left: 20px; top: 20px; }
+.cp-radial-dwell > span {
   position: absolute;
-  width: 224px;
-  height: 224px;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  border: 1px solid var(--cp-border-strong);
+  top: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border: 1px solid var(--cp-border);
+  border-radius: 20px;
   background: var(--cp-bg);
-  color: var(--cp-ink);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: var(--cp-shadow);
-  z-index: 11;
-  pointer-events: auto;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
 }
-
-.cp-radial-sector {
+.cp-radial-menu {
+  --cp-wheel-scale: 1;
+  --cp-gesture-accent: #ff784b;
   position: absolute;
-  display: inline-flex;
+  width: 280px;
+  height: 280px;
+  transform: translate(-50%, -50%) scale(var(--cp-wheel-scale));
+  color: var(--cp-ink);
+  z-index: 11;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 140ms ease, visibility 140ms;
+}
+.cp-radial-menu.is-visible { opacity: 1; visibility: visible; }
+.cp-radial-wheel {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--cp-bg);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 20%), 0 0 0 1px var(--cp-border);
+  transform: scale(0.94);
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.cp-radial-menu.is-visible .cp-radial-wheel { transform: scale(1); }
+.cp-radial-segments { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cp-radial-sector path {
+  fill: var(--cp-surface);
+  stroke: var(--cp-border);
+  stroke-width: 0.7;
+  transition: fill 110ms ease, stroke 110ms ease;
+}
+.cp-radial-sector.is-hovered path { fill: var(--cp-gesture-accent); stroke: var(--cp-gesture-accent); }
+.cp-radial-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-width: 70px;
-  min-height: 36px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--cp-border);
-  background: var(--cp-surface);
-  color: var(--cp-ink);
+  gap: 6px;
+  line-height: 1.1;
   font-family: inherit;
   font-size: 11px;
   font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, transform 120ms ease;
+  letter-spacing: 0.01em;
+  color: var(--cp-muted);
+  transition: color 110ms ease;
 }
-
-.cp-radial-sector:hover,
-.cp-radial-sector.is-hovered {
-  background: var(--cp-inv-bg);
-  color: var(--cp-inv-fg);
-  border-color: var(--cp-inv-bg);
-  transform: scale(1.06);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+.cp-radial-label.is-hovered { color: #171a20; }
+.cp-radial-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 120px;
+  height: 120px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 7px;
+  border-radius: 50%;
+  background: var(--cp-bg-solid);
+  border: 1px solid var(--cp-border);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.cp-radial-center > svg { color: var(--cp-muted); }
+.cp-radial-hint { font-size: 9px; font-weight: 450; color: var(--cp-muted); }
+.cp-radial-pointer {
+  position: absolute;
+  left: calc(50% - 4px);
+  top: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cp-ink);
+  box-shadow: 0 0 0 3px var(--cp-bg-solid), 0 1px 8px rgb(0 0 0 / 20%);
+  transition: transform 70ms linear, opacity 100ms ease;
+  will-change: transform;
+}
+.cp-radial-menu.is-confirmed .cp-radial-pointer { opacity: 0; }
+.cp-radial-menu.is-confirmed .cp-radial-center { border-color: var(--cp-gesture-accent); }
+.cp-radial-help {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 12px;
+  border: 1px solid var(--cp-border);
+  border-radius: 20px;
+  background: var(--cp-bg);
+  color: var(--cp-muted);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 /* 4. Tour Bar, Offline Bar, Chips, Big Reset, Privacy Toggle & Dev Manifest */
@@ -504,7 +580,6 @@
 .pearce-panel.is-dark-stage .cp-onboarding,
 .pearce-panel.is-dark-stage .cp-command-caption,
 .pearce-panel.is-dark-stage .cp-radial-dwell,
-.pearce-panel.is-dark-stage .cp-radial-menu,
 .pearce-panel.is-dark-stage .cp-tour-bar,
 .pearce-panel.is-dark-stage .cp-dev-manifest {
   background: var(--cp-bg);
@@ -513,7 +588,6 @@
 }
 
 .pearce-panel.is-dark-stage .cp-step-item,
-.pearce-panel.is-dark-stage .cp-radial-sector,
 .pearce-panel.is-dark-stage .cp-offline-bar {
   background: var(--cp-surface);
   color: var(--cp-ink);
@@ -521,21 +595,18 @@
 }
 
 .pearce-panel.is-dark-stage .cp-step-done {
-  background: var(--cp-inv-bg);
-  border-color: var(--cp-inv-bg);
-  color: var(--cp-inv-fg);
+  background: transparent;
+  border-color: transparent;
+  color: var(--cp-muted);
+}
+.pearce-panel.is-dark-stage .cp-step-item[data-active='true'] {
+  border-color: rgb(255 120 75 / 35%);
+  background: rgb(255 120 75 / 9%);
 }
 
 .pearce-panel.is-dark-stage .cp-bargein-pill {
   background: var(--cp-bg-solid);
   color: var(--cp-ink);
-  border-color: var(--cp-inv-bg);
-}
-
-.pearce-panel.is-dark-stage .cp-radial-sector.is-hovered,
-.pearce-panel.is-dark-stage .cp-radial-sector:hover {
-  background: var(--cp-inv-bg);
-  color: var(--cp-inv-fg);
   border-color: var(--cp-inv-bg);
 }
 
@@ -576,11 +647,6 @@
     height: 34px;
   }
 
-  .cp-radial-sector {
-    min-height: 40px;
-    padding: 7px 12px;
-    font-size: 12px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -590,6 +656,13 @@
   .cp-chip,
   .cp-big-reset,
   .cp-privacy-toggle {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-radial-menu, .cp-radial-wheel, .cp-radial-pointer, .cp-radial-dwell,
+  .cp-radial-dwell-arc, .cp-radial-sector path, .cp-radial-label {
     transition: none;
   }
 }

@@ -1,134 +1,162 @@
 import { forwardRef, useImperativeHandle, useRef } from 'react'
+import { Expand, Hand, Orbit, RotateCcw, ScanSearch, Scissors } from 'lucide-react'
 import { RADIAL_MENU_ITEMS } from './gestureEngine'
 import type { GestureFrame, RadialMenuItem } from './types'
+import '../copilot/copilot-ui.css'
 
 export interface RadialMenuHandle {
   update(frame: GestureFrame, isDark: boolean): void
 }
 
-const ITEM_LABELS: Record<RadialMenuItem, string> = {
-  VIEW: 'View',
-  SECTION: 'Section',
-  EXPLODE: 'Explode',
-  INSPECT: 'Inspect',
-  RESET: 'Reset',
-}
-
+const ITEMS = {
+  VIEW: { label: 'View', Icon: Orbit },
+  SECTION: { label: 'Section', Icon: Scissors },
+  EXPLODE: { label: 'Explode', Icon: Expand },
+  INSPECT: { label: 'Inspect', Icon: ScanSearch },
+  RESET: { label: 'Reset', Icon: RotateCcw },
+} as const
 const RING_R = 24
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_R
+const MENU_SIZE = 280
 
-/**
- * Lightweight imperative overlay for the 0.6s palm-dwell ring and 5-sector radial mode menu.
- * Updates DOM transforms & CSS classes directly without triggering React re-renders at 60 fps.
- */
+function point(radius: number, angle: number) {
+  return `${(140 + Math.cos(angle) * radius).toFixed(2)} ${(140 + Math.sin(angle) * radius).toFixed(2)}`
+}
+
+// Geometry and label positions share the gesture engine's clockwise, top-first ordering.
+const SECTORS = RADIAL_MENU_ITEMS.map((item, index) => {
+  const angle = -Math.PI / 2 + index * Math.PI * 2 / RADIAL_MENU_ITEMS.length
+  const half = Math.PI / RADIAL_MENU_ITEMS.length - 0.025
+  return {
+    item,
+    x: Math.cos(angle) * 98,
+    y: Math.sin(angle) * 98,
+    path: `M ${point(134, angle - half)} A 134 134 0 0 1 ${point(134, angle + half)} L ${point(65, angle + half)} A 65 65 0 0 0 ${point(65, angle - half)} Z`,
+  }
+})
+
+/** Gesture-rate updates stay outside React's render loop. */
 export const RadialMenu = forwardRef<RadialMenuHandle>(function RadialMenu(_props, ref) {
   const dwellRef = useRef<HTMLDivElement>(null)
   const dwellCircleRef = useRef<SVGCircleElement>(null)
+  const dwellLabelRef = useRef<HTMLSpanElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const sectorRefs = useRef<Record<RadialMenuItem, HTMLDivElement | null>>({
-    VIEW: null,
-    SECTION: null,
-    EXPLODE: null,
-    INSPECT: null,
-    RESET: null,
-  })
-  const pointerDotRef = useRef<HTMLDivElement>(null)
+  const sectorRefs = useRef<Partial<Record<RadialMenuItem, SVGGElement | null>>>({})
+  const labelRefs = useRef<Partial<Record<RadialMenuItem, HTMLDivElement | null>>>({})
+  const pointerRef = useRef<HTMLDivElement>(null)
+  const titleRef = useRef<HTMLSpanElement>(null)
+  const hintRef = useRef<HTMLSpanElement>(null)
+  const confirmedUntilRef = useRef(0)
+  const parentSizeRef = useRef({ width: 0, height: 0 })
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      update(frame: GestureFrame, isDark: boolean) {
-        const dwellEl = dwellRef.current
-        const menuEl = menuRef.current
-        if (!dwellEl || !menuEl) return
+  useImperativeHandle(ref, () => ({
+    update(frame, isDark) {
+      const dwell = dwellRef.current
+      const menu = menuRef.current
+      if (!dwell || !menu) return
+      dwell.classList.toggle('is-dark', isDark)
+      menu.classList.toggle('is-dark', isDark)
 
-        dwellEl.classList.toggle('is-dark', isDark)
-        menuEl.classList.toggle('is-dark', isDark)
+      const dwellInfo = frame.radialDwell && frame.radialDwell.progress > 0.03
+        ? { ...frame.radialDwell, label: 'Hold for modes' }
+        : frame.dwell?.kind === 'reset' && frame.dwell.progress > 0.03
+          ? { ...frame.dwell, label: 'Hold to reset' }
+          : null
+      dwell.classList.toggle('is-visible', Boolean(dwellInfo))
+      if (dwellInfo) {
+        dwell.style.left = `${dwellInfo.anchor.x * 100}%`
+        dwell.style.top = `${dwellInfo.anchor.y * 100}%`
+        dwellCircleRef.current?.style.setProperty('stroke-dashoffset', String(RING_CIRCUMFERENCE * (1 - dwellInfo.progress)))
+        if (dwellLabelRef.current) dwellLabelRef.current.textContent = dwellInfo.label
+      }
 
-        const dwellInfo =
-          frame.radialDwell && frame.radialDwell.progress > 0.03
-            ? { progress: frame.radialDwell.progress, anchor: frame.radialDwell.anchor, label: 'Mode menu' }
-            : frame.dwell && frame.dwell.kind === 'reset' && frame.dwell.progress > 0.03
-              ? { progress: frame.dwell.progress, anchor: frame.dwell.anchor, label: 'Resetting…' }
-              : null
+      const radial = frame.radialMenu
+      const now = performance.now()
+      if (frame.radialSelected) {
+        confirmedUntilRef.current = now + 240
+        menu.classList.add('is-confirmed')
+        if (titleRef.current) titleRef.current.textContent = ITEMS[frame.radialSelected].label
+        if (hintRef.current) hintRef.current.textContent = 'Selected'
+      }
+      menu.classList.toggle('is-visible', Boolean(radial) || now < confirmedUntilRef.current)
+      if (!radial) {
+        delete menu.dataset.open
+        return
+      }
+      menu.classList.remove('is-confirmed')
+      confirmedUntilRef.current = 0
 
-        if (dwellInfo) {
-          dwellEl.style.display = 'block'
-          dwellEl.style.left = `${(dwellInfo.anchor.x * 100).toFixed(2)}%`
-          dwellEl.style.top = `${(dwellInfo.anchor.y * 100).toFixed(2)}%`
-          if (dwellCircleRef.current) {
-            dwellCircleRef.current.style.strokeDashoffset = String(
-              RING_CIRCUMFERENCE * (1 - dwellInfo.progress)
-            )
-          }
-          const span = dwellEl.querySelector('span')
-          if (span && span.textContent !== dwellInfo.label) {
-            span.textContent = dwellInfo.label
-          }
-        } else {
-          dwellEl.style.display = 'none'
-        }
+      // Measure on opening, not every tracking frame. CSS contains the wheel on small stages.
+      if (!menu.dataset.open) {
+        const parent = menu.parentElement
+        parentSizeRef.current = { width: parent?.clientWidth || 0, height: parent?.clientHeight || 0 }
+      }
+      menu.dataset.open = 'true'
+      const { width, height } = parentSizeRef.current
+      const size = Math.min(MENU_SIZE, Math.max(0, width - 24), Math.max(0, height - 76))
+      const padding = size / 2 + 12
+      const x = Math.max(padding, Math.min(width - padding, radial.anchor.x * width))
+      const y = Math.max(padding, Math.min(height - padding - 32, radial.anchor.y * height))
+      menu.style.left = `${x}px`
+      menu.style.top = `${y}px`
+      menu.style.setProperty('--cp-wheel-scale', String(size / MENU_SIZE))
 
-        if (frame.radialMenu) {
-          menuEl.style.display = 'block'
-          menuEl.style.left = `${(frame.radialMenu.anchor.x * 100).toFixed(2)}%`
-          menuEl.style.top = `${(frame.radialMenu.anchor.y * 100).toFixed(2)}%`
-
-          for (const item of RADIAL_MENU_ITEMS) {
-            const el = sectorRefs.current[item]
-            if (el) el.classList.toggle('is-hovered', frame.radialMenu.hovered === item)
-          }
-          if (pointerDotRef.current) {
-            const dx = Math.max(-96, Math.min(96, (frame.radialMenu.pointer.x - frame.radialMenu.anchor.x) * 320))
-            const dy = Math.max(-96, Math.min(96, (frame.radialMenu.pointer.y - frame.radialMenu.anchor.y) * 320))
-            pointerDotRef.current.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`
-          }
-        } else {
-          menuEl.style.display = 'none'
-        }
-      },
-    }),
-    []
-  )
+      for (const item of RADIAL_MENU_ITEMS) {
+        const hovered = radial.hovered === item
+        sectorRefs.current[item]?.classList.toggle('is-hovered', hovered)
+        labelRefs.current[item]?.classList.toggle('is-hovered', hovered)
+      }
+      if (titleRef.current) titleRef.current.textContent = radial.hovered ? ITEMS[radial.hovered].label : 'Choose mode'
+      if (hintRef.current) hintRef.current.textContent = radial.hovered ? 'Pinch to select' : 'Move your hand'
+      const dx = radial.pointer.x - radial.anchor.x
+      const dy = radial.pointer.y - radial.anchor.y
+      const distance = Math.hypot(dx, dy)
+      const radius = Math.min(118, distance * 1500)
+      const gain = distance > 0 ? radius / distance : 0
+      if (pointerRef.current) {
+        pointerRef.current.style.transform = `translate(${(dx * gain).toFixed(1)}px, ${(dy * gain).toFixed(1)}px)`
+      }
+    },
+  }), [])
 
   return (
     <>
-      <div ref={dwellRef} className="cp-radial-dwell" style={{ display: 'none' }} aria-hidden="true">
+      <div ref={dwellRef} className="cp-radial-dwell" aria-hidden="true">
         <svg width="60" height="60" viewBox="0 0 60 60">
           <circle className="cp-radial-dwell-track" cx="30" cy="30" r={RING_R} />
-          <circle
-            ref={dwellCircleRef}
-            className="cp-radial-dwell-arc"
-            cx="30"
-            cy="30"
-            r={RING_R}
-            strokeDasharray={RING_CIRCUMFERENCE}
-            strokeDashoffset={RING_CIRCUMFERENCE}
-          />
+          <circle ref={dwellCircleRef} className="cp-radial-dwell-arc" cx="30" cy="30" r={RING_R}
+            strokeDasharray={RING_CIRCUMFERENCE} strokeDashoffset={RING_CIRCUMFERENCE} />
         </svg>
-        <span>Mode menu</span>
+        <Hand className="cp-dwell-hand" size={20} />
+        <span ref={dwellLabelRef}>Hold for modes</span>
       </div>
-
-      <div ref={menuRef} className="cp-radial-menu" style={{ display: 'none' }} aria-hidden="true">
-        <div className="cp-radial-center">Pinch to pick</div>
-        <div ref={pointerDotRef} className="cp-radial-pointer" />
-        {RADIAL_MENU_ITEMS.map((item, idx) => {
-          const angle = -Math.PI / 2 + (idx * Math.PI * 2) / RADIAL_MENU_ITEMS.length
-          const rx = Math.round(Math.cos(angle) * 76)
-          const ry = Math.round(Math.sin(angle) * 76)
-          return (
-            <div
-              key={item}
-              ref={(el) => {
-                sectorRefs.current[item] = el
-              }}
-              className="cp-radial-sector"
-              style={{ transform: `translate(calc(-50% + ${rx}px), calc(-50% + ${ry}px))` }}
-            >
-              {ITEM_LABELS[item]}
-            </div>
-          )
-        })}
+      <div ref={menuRef} className="cp-radial-menu" aria-hidden="true">
+        <div className="cp-radial-wheel">
+          <svg className="cp-radial-segments" viewBox="0 0 280 280">
+            {SECTORS.map(({ item, path }) => (
+              <g key={item} ref={el => { sectorRefs.current[item] = el }} className="cp-radial-sector">
+                <path d={path} />
+              </g>
+            ))}
+          </svg>
+          {SECTORS.map(({ item, x, y }) => {
+            const { label, Icon } = ITEMS[item]
+            return (
+              <div key={item} ref={el => { labelRefs.current[item] = el }} className="cp-radial-label"
+                style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)` }}>
+                <Icon size={19} strokeWidth={1.65} />
+                <span>{label}</span>
+              </div>
+            )
+          })}
+          <div className="cp-radial-center">
+            <Hand size={21} strokeWidth={1.5} />
+            <span ref={titleRef}>Choose mode</span>
+            <span ref={hintRef} className="cp-radial-hint">Move your hand</span>
+          </div>
+          <div ref={pointerRef} className="cp-radial-pointer" />
+        </div>
+        <div className="cp-radial-help">Move to a mode · pinch to select</div>
       </div>
     </>
   )

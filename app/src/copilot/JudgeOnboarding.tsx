@@ -27,20 +27,21 @@ export function JudgeOnboarding({
   if (!visible) return null
 
   const items = [
-    { key: 'grabTurn', label: '1. Pinch to grab & turn', done: steps.grabTurn },
-    { key: 'openMenu', label: '2. Open palm 0.6s for menu', done: steps.openMenu },
-    { key: 'pullApart', label: '3. Two-hand pinch to pull apart', done: steps.pullApart },
+    { key: 'grabTurn', label: 'Grab & turn', hint: 'Pinch, then move your hand', done: steps.grabTurn },
+    { key: 'openMenu', label: 'Open the mode menu', hint: 'Face your palm forward · hold 0.6s', done: steps.openMenu },
+    { key: 'pullApart', label: 'Pull the assembly apart', hint: 'Choose Explode · pinch with both hands', done: steps.pullApart },
   ] as const
 
   const completedCount = items.filter((item) => item.done).length
   const allDone = completedCount === items.length
+  const nextStep = items.find(item => !item.done)?.key
 
   return (
-    <aside className="cp-onboarding" role="region" aria-label="Gesture quick start">
+    <aside className={`cp-onboarding ${allDone ? 'is-complete' : ''}`} role="region" aria-label="Gesture quick start">
       <div className="cp-onboarding-head">
         <div className="cp-onboarding-title">
           <Hand size={15} aria-hidden="true" />
-          <strong>Raise your hand</strong>
+          <strong>{allDone ? 'You’re ready to explore' : handsActive ? 'Gesture controls' : 'Raise your hand'}</strong>
         </div>
         <div className="cp-onboarding-meta">
           <span className="cp-onboarding-progress">{completedCount}/3</span>
@@ -78,7 +79,7 @@ export function JudgeOnboarding({
         <p className="cp-onboarding-sub">
           {allDone
             ? 'All gestures checked — ready to inspect.'
-            : 'Hand tracking live · try each gesture below.'}
+            : 'Hand tracking live · follow the steps below.'}
         </p>
       )}
 
@@ -88,11 +89,15 @@ export function JudgeOnboarding({
             key={step.key}
             className={step.done ? 'cp-step-item cp-step-done' : 'cp-step-item'}
             data-done={step.done ? 'true' : 'false'}
+            data-active={step.key === nextStep ? 'true' : 'false'}
           >
             <span className="cp-step-check" aria-hidden="true">
               {step.done ? <Check size={12} strokeWidth={2.5} /> : <Circle size={12} />}
             </span>
-            <span>{step.label}</span>
+            <span className="cp-step-copy">
+              <span>{step.label}</span>
+              {step.key === nextStep && <small>{step.hint}</small>}
+            </span>
           </li>
         ))}
       </ol>
