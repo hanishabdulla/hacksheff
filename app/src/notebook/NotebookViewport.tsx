@@ -7,7 +7,22 @@ import {
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { Tldraw, getPointerInfo, useValue, type Editor, type TLPageId } from 'tldraw'
+import {
+  DefaultColorStyle,
+  DefaultSizeStyle,
+  Tldraw,
+  getPointerInfo,
+  useValue,
+  type Editor,
+  type TLPageId,
+} from 'tldraw'
+import {
+  MultiFingerTapRecognizer,
+  hoverDotDiameter,
+  isPalmContact,
+  withinPenGrace,
+  type TouchPoint,
+} from './pencil'
 import { WidgetShapeUtil } from '../shapes/WidgetShapeUtil'
 import { readWidgetMessage, WIDGET_SCROLL_MESSAGE } from '../shapes/widgetSecurity'
 import { ChalkMarkShapeUtil } from './layers/ChalkMarkShape'
@@ -26,6 +41,15 @@ const SHAPES = [WidgetShapeUtil, AttachmentShapeUtil, ChalkMarkShapeUtil]
 const COMPONENTS = { Background: Paper }
 /** Native vertical scrolling owns document position; tldraw only edits the active sheet. */
 const localAssetUrls = getAssetUrls({ baseUrl: '/tldraw' })
+const INK_HEX: Record<string, string> = { black: '#30343b', blue: '#436a9d', red: '#be5657', green: '#567966' }
+const INK_TOOLS = ['draw', 'highlight', 'eraser']
+
+type TouchWithType = Touch & { touchType?: 'direct' | 'stylus' }
+const isStylusTouch = (t: Touch) => (t as TouchWithType).touchType === 'stylus'
+const toPoints = (list: TouchList): TouchPoint[] =>
+  Array.from(list)
+    .filter((t) => !isStylusTouch(t))
+    .map((t) => ({ id: t.identifier, x: t.clientX, y: t.clientY }))
 
 export function NotebookViewport({
   editor,
@@ -57,6 +81,9 @@ export function NotebookViewport({
   const enforcingCamera = useRef(false)
   const gestureBaseZoom = useRef<number | null>(null)
   const applyPosition = useRef(() => {})
+  const hoverDot = useRef<HTMLDivElement>(null)
+  const barrelEraser = useRef<{ pointerId: number; previous: string } | null>(null)
+  const [gestureHud, setGestureHud] = useState<{ label: string; key: number } | null>(null)
 
   useLayoutEffect(() => {
     const node = scroll.current
@@ -274,29 +301,105 @@ export function NotebookViewport({
     document.addEventListener('visibilitychange', resync)
     window.addEventListener('focus', resync)
 
-    // A resting palm must not start native scrolling during an active Pencil stroke.
+    // Palm rejection + multi-finger tap gestures. Finger scrolling stays native; only contacts that
+    // are clearly a hand (big contact, during a stroke, or right after the Pencil lifts) are blocked.
+    let lastPenAt = Number.NEGATIVE_INFINITY
+    const tap = new MultiFingerTapRecognizer()
+    let hudTimer: ReturnType<typeof setTimeout> | null = null
+    const showHud = (label: string) => {
+      if (hudTimer) clearTimeout(hudTimer)
+      setGestureHud({ label, key: performance.now() })
+      hudTimer = setTimeout(() => setGestureHud(null), 750)
+    }
     const rejectPalm = (event: TouchEvent) => {
-      if (
-        inkPointer.current !== null &&
-        event.target instanceof Node &&
-        node.contains(event.target)
-      ) {
+      if (!(event.target instanceof Node) || !node.contains(event.target)) return
+      const now = performance.now()
+      const changed = Array.from(event.changedTouches)
+      if (changed.some(isStylusTouch)) {
+        // Apple Pencil also emits touch events (touchType "stylus"): never a finger gesture.
+        lastPenAt = now
+        tap.cancel()
+        return
+      }
+      if (event.type === 'touchend' || event.type === 'touchcancel') {
+        const fingers = tap.end(toPoints(event.touches).length, now, event.type === 'touchcancel')
+        if (fingers && !withinPenGrace(lastPenAt, now) && !editor.getEditingShapeId()) {
+          if (fingers === 2) {
+            if (editor.getCanUndo()) {
+              editor.undo()
+              showHud('Undo')
+            }
+          } else if (editor.getCanRedo()) {
+            editor.redo()
+            showHud('Redo')
+          }
+        }
+        return
+      }
+      if (event.type === 'touchstart') tap.start(toPoints(event.changedTouches), now)
+      else tap.move(toPoints(event.touches))
+
+      const onControl = event.target instanceof Element && !!event.target.closest('button,input,textarea,select,a')
+      const palm = Array.from(event.touches).some((t) => !isStylusTouch(t) && isPalmContact(t))
+      const handAfterPen = event.touches.length === 1 && withinPenGrace(lastPenAt, now)
+      if (inkPointer.current !== null || (!onControl && (palm || handAfterPen))) {
         event.preventDefault()
         event.stopPropagation()
-      } else if (
-        event.target instanceof Node &&
-        node.contains(event.target) &&
-        event.type === 'touchmove'
-      ) {
-        const now = performance.now()
+        tap.cancel()
+      } else if (event.type === 'touchmove') {
         scrollAllowedUntil.current = now + 2500
         lastAllowedScrollAt.current = now
       }
     }
+    const touchEndListener = (event: TouchEvent) => rejectPalm(event)
+
+    // Pencil hover preview (iPad Pro with Apple Pencil hover): a dot showing where and how wide the
+    // ink will land. Updated directly on the DOM node so 120 Hz hover never re-renders React.
+    let hoverHideTimer: ReturnType<typeof setTimeout> | null = null
+    const hideHover = () => {
+      if (hoverDot.current) hoverDot.current.style.opacity = '0'
+    }
+    const penPointer = (event: PointerEvent) => {
+      if (event.pointerType !== 'pen') return
+      lastPenAt = performance.now()
+      const dot = hoverDot.current
+      if (!dot) return
+      const tool = editor.getCurrentToolId()
+      if (event.type !== 'pointermove' || event.buttons !== 0 || !INK_TOOLS.includes(tool)) {
+        hideHover()
+        return
+      }
+      const color = INK_HEX[editor.getStyleForNextShape(DefaultColorStyle)] ?? INK_HEX.black
+      const size = hoverDotDiameter(tool, editor.getStyleForNextShape(DefaultSizeStyle), editor.getZoomLevel())
+      dot.dataset.tool = tool
+      dot.style.setProperty('--hover-ink', color)
+      dot.style.width = dot.style.height = `${size}px`
+      // .notebook-editor is transformed (it is the containing block), so position relative to it.
+      const host = (dot.parentElement ?? node).getBoundingClientRect()
+      dot.style.transform = `translate(${event.clientX - host.left - size / 2}px, ${event.clientY - host.top - size / 2}px)`
+      dot.style.opacity = '1'
+      if (hoverHideTimer) clearTimeout(hoverHideTimer)
+      hoverHideTimer = setTimeout(hideHover, 900)
+    }
+    node.addEventListener('pointermove', penPointer, { passive: true })
+    node.addEventListener('pointerdown', penPointer, { passive: true })
+    node.addEventListener('pointerup', penPointer, { passive: true })
+    node.addEventListener('pointerleave', penPointer, { passive: true })
+
     const ownerDocument = node.ownerDocument
     ownerDocument.addEventListener('touchstart', rejectPalm, { capture: true, passive: false })
     ownerDocument.addEventListener('touchmove', rejectPalm, { capture: true, passive: false })
+    ownerDocument.addEventListener('touchend', touchEndListener, { capture: true, passive: true })
+    ownerDocument.addEventListener('touchcancel', touchEndListener, { capture: true, passive: true })
     return () => {
+      if (hudTimer) clearTimeout(hudTimer)
+      if (hoverHideTimer) clearTimeout(hoverHideTimer)
+      node.removeEventListener('pointermove', penPointer)
+      node.removeEventListener('pointerdown', penPointer)
+      node.removeEventListener('pointerup', penPointer)
+      node.removeEventListener('pointerleave', penPointer)
+      ownerDocument.removeEventListener('touchend', touchEndListener, true)
+      ownerDocument.removeEventListener('touchcancel', touchEndListener, true)
       unsubscribe()
       editor.getContainer().removeEventListener('chalk-fit-page', fit)
       editor.getContainer().removeEventListener('markr-follow-lesson', followLesson)
@@ -350,6 +453,16 @@ export function NotebookViewport({
 
   const pointerDown = (event: ReactPointerEvent) => {
     if (!editor || isControl(event.target)) return
+    // Stylus barrel/eraser button (Surface, Wacom, Samsung, Logitech Crayon-class pens report it;
+    // Apple Pencil's double-tap/squeeze is not exposed to the web): erase while it is held.
+    if (
+      event.pointerType === 'pen' &&
+      (event.button === 5 || (event.buttons & 32) !== 0) &&
+      ['draw', 'highlight'].includes(editor.getCurrentToolId())
+    ) {
+      barrelEraser.current = { pointerId: event.pointerId, previous: editor.getCurrentToolId() }
+      editor.setCurrentTool('eraser')
+    }
     if (event.pointerType === 'touch' && !touchCanEdit(event.target)) {
       event.stopPropagation()
       return
@@ -417,6 +530,12 @@ export function NotebookViewport({
 
   const pointerUp = (event: ReactPointerEvent) => {
     blockedPointers.current.delete(event.pointerId)
+    const barrel = barrelEraser.current
+    if (editor && barrel && barrel.pointerId === event.pointerId) {
+      barrelEraser.current = null
+      // Restore after tldraw finishes the erase gesture for this pointer.
+      requestAnimationFrame(() => editor.setCurrentTool(barrel.previous))
+    }
     if (inkPointer.current === event.pointerId) inkPointer.current = null
   }
 
@@ -478,6 +597,12 @@ export function NotebookViewport({
             />
           </PagePreviewContext.Provider>
           {children}
+          <div ref={hoverDot} className="pencil-hover-dot" aria-hidden="true" />
+          {gestureHud && (
+            <div key={gestureHud.key} className="pencil-gesture-hud" role="status">
+              {gestureHud.label}
+            </div>
+          )}
         </div>
       </div>
     </div>

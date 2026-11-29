@@ -1553,6 +1553,82 @@ select:focus-visible {
 .notebook-editor .tl-canvas {
   touch-action: pan-y !important;
 }
+/* Apple Pencil: a long press while writing must never select text or open the magnifier loupe. */
+.notebook-editor,
+.notebook-editor .tl-container {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.notebook-editor [contenteditable='true'],
+.notebook-editor textarea,
+.notebook-editor input {
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* Pencil hover preview: where (and how wide) the ink will land. */
+.pencil-hover-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  background: var(--hover-ink, #30343b);
+  box-shadow: 0 0 0 1px #ffffffcc;
+  transition: opacity 120ms ease;
+  will-change: transform, opacity;
+}
+.pencil-hover-dot[data-tool='highlight'] {
+  background: color-mix(in srgb, var(--hover-ink, #30343b) 35%, transparent);
+  box-shadow: none;
+}
+.pencil-hover-dot[data-tool='eraser'] {
+  background: #ffffffb3;
+  box-shadow:
+    0 0 0 1.5px #30343b,
+    0 0 0 3px #ffffffb3;
+}
+/* Two-finger tap = undo, three-finger tap = redo confirmation. */
+.pencil-gesture-hud {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  z-index: 45;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #1f2430e6;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  animation: pencil-hud 750ms ease forwards;
+}
+@keyframes pencil-hud {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -4px) scale(0.96);
+  }
+  15%,
+  70% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pencil-hover-dot {
+    transition: none;
+  }
+}
 .notebook-editor .tl-html-layer {
   clip-path: polygon(0px 0px, 960px 0px, 960px 1320px, 0px 1320px);
 }
