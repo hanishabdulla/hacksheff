@@ -1542,3 +1542,129 @@ select:focus-visible {
   background: #1b1b1bf2;
   border: 1px solid #ffffff18;
 }
+
+/* Explicit Off-Grid mode toggle, portable notebook transfer & cached audio explanations */
+.page-footer-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+.page-save.off-grid {
+  color: #2f4f75;
+  opacity: 1;
+  background: #edf3fa;
+  border: 1px solid #bfd0e6;
+  border-radius: 999px;
+  padding: 3px 9px 3px 7px;
+  box-shadow: 0 1px 4px #1e2a3b10;
+}
+.page-footer .offgrid-pill {
+  pointer-events: auto;
+  width: auto !important;
+  height: 24px !important;
+  padding: 0 9px !important;
+  border-radius: 999px;
+  border: 1px solid #d5dbe4;
+  background: var(--paper);
+  color: #5b697c;
+  font-size: 10px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.page-footer .offgrid-pill:hover {
+  background: #eef2f7;
+  color: #365072;
+  border-color: #b7c6db;
+}
+.page-footer .offgrid-pill.active {
+  background: #3d608e;
+  color: #ffffff;
+  border-color: #3d608e;
+}
+.portable-transfer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #e4e7ec;
+}
+.portable-transfer h3 {
+  margin: 0 0 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #536175;
+  letter-spacing: 0.2px;
+}
+.portable-transfer-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.portable-transfer-actions > button {
+  justify-content: center;
+  border: 1px solid #d6dde7 !important;
+  background: #f6f8fb !important;
+  color: #3b5374 !important;
+  border-radius: 6px;
+  padding: 7px 8px !important;
+  font-size: 11px;
+  font-weight: 500;
+}
+.portable-transfer-actions > button:hover {
+  background: #e9eff7 !important;
+  border-color: #b5c6dd !important;
+}
+.cached-audio-section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed #dde2ea;
+}
+.cached-audio-section h4 {
+  margin: 0 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #6b788b;
+}
+.settings-offgrid-card {
+  margin: 10px 0 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #d7e0ec;
+  background: #f3f7fc;
+}
+.settings-toggle {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 !important;
+  cursor: pointer;
+}
+.settings-toggle > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.settings-toggle strong {
+  font-size: 12px;
+  color: #2f4b70;
+}
+.settings-toggle small {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #5d6c80;
+  font-weight: 400;
+}
+.settings-toggle input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: #3d608e;
+  flex-shrink: 0;
+}

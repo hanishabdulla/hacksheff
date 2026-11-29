@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { offlineStatus, type OfflineStatus } from './offlinePolicy'
+import { isOffGrid, OFF_GRID_CHANGE_EVENT, OFF_GRID_KEY } from './offGrid'
 
 /** Fired on `window` once an active service worker controls offline caching. */
 export const OFFLINE_READY_EVENT = 'chalk-offline-ready'
@@ -44,22 +45,32 @@ export function registerServiceWorker(enabled = import.meta.env.PROD) {
   else window.addEventListener('load', start, { once: true })
 }
 
-/** Live connectivity + service-worker readiness for the footer pill. */
+/** Live connectivity + Off-Grid + service-worker readiness for the footer pill. */
 export function useOfflineStatus(): OfflineStatus {
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine))
   const [swReady, setSwReady] = useState(isOfflineReady)
+  const [offGrid, setOffGridState] = useState(() => isOffGrid())
   useEffect(() => {
     const update = () => setOnline(navigator.onLine)
     const readyNow = () => setSwReady(true)
+    const syncOffGrid = () => setOffGridState(isOffGrid())
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === OFF_GRID_KEY) syncOffGrid()
+    }
     window.addEventListener('online', update)
     window.addEventListener('offline', update)
     window.addEventListener(OFFLINE_READY_EVENT, readyNow)
+    window.addEventListener(OFF_GRID_CHANGE_EVENT, syncOffGrid)
+    window.addEventListener('storage', onStorage)
     if (isOfflineReady()) setSwReady(true)
+    syncOffGrid()
     return () => {
       window.removeEventListener('online', update)
       window.removeEventListener('offline', update)
       window.removeEventListener(OFFLINE_READY_EVENT, readyNow)
+      window.removeEventListener(OFF_GRID_CHANGE_EVENT, syncOffGrid)
+      window.removeEventListener('storage', onStorage)
     }
   }, [])
-  return offlineStatus(online, swReady)
+  return offlineStatus(online, swReady, offGrid)
 }

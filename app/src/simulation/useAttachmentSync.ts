@@ -6,6 +6,7 @@ import { withAbort } from '../ai/cancellation'
 import { recordStage } from '../ai/diagnostics'
 import { captureSelection } from '../worlds/selection'
 import { createDiagramSynchronizer, LatestRequestGate } from '../worlds/synchronization'
+import { isNetworkBlocked, OFF_GRID_CHANGE_EVENT } from '../notebook/offGrid'
 import type { AttachmentShape } from '../notebook/AttachmentShape'
 import type { ScientificScene, SceneInput } from './contracts'
 import { normalizeScene } from './validation'
@@ -98,7 +99,7 @@ export function createAttachmentAssociationManager(
     disposed = false,
     refreshing = false,
     lastPublished = ''
-  const online = () => typeof navigator === 'undefined' || navigator.onLine !== false
+  const online = () => !isNetworkBlocked()
   const canInterpret = () => online() && Boolean(options().apiKey.trim() || options().proxyAvailable)
   const configurationKey = () => JSON.stringify([options().apiKey, options().model, options().proxyAvailable, online()])
   let configuration = configurationKey()
@@ -397,6 +398,7 @@ export function createAttachmentAssociationManager(
   if (typeof window !== 'undefined') {
     window.addEventListener('online', refresh)
     window.addEventListener('offline', refresh)
+    window.addEventListener(OFF_GRID_CHANGE_EVENT, refresh)
   }
   // Cancel stale work synchronously when a source switches pages or a target is deleted.
   const disposePageHook = editor.sideEffects?.registerAfterChangeHandler(
@@ -421,6 +423,7 @@ export function createAttachmentAssociationManager(
       if (typeof window !== 'undefined') {
         window.removeEventListener('online', refresh)
         window.removeEventListener('offline', refresh)
+        window.removeEventListener(OFF_GRID_CHANGE_EVENT, refresh)
       }
       disposePageHook?.()
       disposeDeleteHook?.()

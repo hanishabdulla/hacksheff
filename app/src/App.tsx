@@ -30,6 +30,9 @@ import {
   Boxes,
   Sparkles,
   Share2,
+  Download,
+  Upload as UploadIcon,
+  Plane,
 } from 'lucide-react'
 import { AI_MODELS, createAIClient, ensureDemoSession, getDemoSession, type DemoSession, subscribeDemoSession } from './ai/service'
 import { AudioEngine } from './ai/audioEngine'
@@ -78,6 +81,18 @@ import {
 } from './notebook/offlineVault'
 import { useOfflineStatus } from './notebook/serviceWorker'
 import { OFFLINE_STATUS_LABEL, type OfflineStatus } from './notebook/offlinePolicy'
+import { isNetworkBlocked, useOffGrid } from './notebook/offGrid'
+import {
+  AUDIO_CACHE_CHANGE_EVENT,
+  listCachedAudioExplanations,
+  type CachedAudioEntry,
+} from './notebook/audioCache'
+import {
+  downloadPortableNotebook,
+  exportPortableNotebook,
+  importPortableNotebook,
+  parsePortableNotebook,
+} from './notebook/portableNotebook'
 import './notebook/notebook.css'
 
 const MODEL = AI_MODELS.flash
@@ -117,8 +132,11 @@ export default function App() {
   const [muted, setMuted] = useState(false)
   const [proxyAvailable, setProxyAvailable] = useState(false)
   const [vault, setVault] = useState<VaultEntry[]>(() => listVaultEntries())
+  const [cachedAudio, setCachedAudio] = useState<CachedAudioEntry[]>([])
+  const [offGrid, setOffGrid] = useOffGrid()
   const offline = useOfflineStatus()
   const file = useRef<HTMLInputElement>(null)
+  const notebookImportFile = useRef<HTMLInputElement>(null)
   const voice = useRef<TutorVoice | null>(null)
   voice.current ??= new TutorVoice((text, state, error) => setCaption({ text, state, error }))
   const audio = useRef<AudioEngine | null>(null)
@@ -165,7 +183,10 @@ export default function App() {
                   apiKey: apiKeyRef.current,
                   useProxy: proxyAvailableRef.current,
                   model: MODEL,
-                  online: offlineRef.current !== 'offline',
+                  online:
+                    offlineRef.current !== 'offline' &&
+                    offlineRef.current !== 'off-grid' &&
+                    !isNetworkBlocked(),
                 },
                 isViewerOpen: (id) => expandedRef.current?.id === id,
               })
@@ -195,7 +216,7 @@ export default function App() {
       callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
       let reply = ''
       try {
-        if (proxyAvailable && navigator.onLine !== false) {
+        if (proxyAvailable && !isNetworkBlocked()) {
           const timer = setTimeout(() => controller.abort(), 12_000)
           try {
             const ai = createAIClient()
@@ -354,7 +375,7 @@ export default function App() {
     const onWidgetMessage = (event: MessageEvent) => {
       const message = readWidgetMessage(event, WIDGET_ERROR_MESSAGE)
       if (!message) return
-      const ai = proxyAvailableRef.current ? createAIClient() : null
+      const ai = proxyAvailableRef.current && !isNetworkBlocked() ? createAIClient() : null
       void retryWidgetIfNeeded(
         editor,
         ai,
@@ -378,7 +399,7 @@ export default function App() {
     localStorage.removeItem('chalk_gemini_api_key')
     let alive = true
     const refresh = async () => {
-      if (navigator.onLine === false) return
+      if (isNetworkBlocked()) return
       try {
         let status = await getDemoSession()
         if (!status.authenticated && !status.requiresCode && status.configured) status = await ensureDemoSession()
@@ -408,6 +429,20 @@ export default function App() {
     return () => {
       window.removeEventListener(VAULT_CHANGE_EVENT, refresh)
       window.removeEventListener('storage', storage)
+    }
+  }, [])
+  useEffect(() => {
+    let alive = true
+    const refreshAudio = () => {
+      void listCachedAudioExplanations().then((list) => {
+        if (alive) setCachedAudio(list)
+      })
+    }
+    refreshAudio()
+    window.addEventListener(AUDIO_CACHE_CHANGE_EVENT, refreshAudio)
+    return () => {
+      alive = false
+      window.removeEventListener(AUDIO_CACHE_CHANGE_EVENT, refreshAudio)
     }
   }, [])
   useEffect(() => {
@@ -524,6 +559,56 @@ export default function App() {
     setSidebar(true)
     setLibrary(false)
   }
+  const handleExportNotebook = async () => {
+    if (!editor) return
+    setLibrary(false)
+    try {
+      const bundle = await exportPortableNotebook(editor, { title: 'My science notebook' })
+      const filename = downloadPortableNotebook(bundle)
+      const parts = [
+        `${editor.getPages().length} page${editor.getPages().length === 1 ? '' : 's'}`,
+        ...(bundle.simulations.length ? [`${bundle.simulations.length} simulation${bundle.simulations.length === 1 ? '' : 's'}`] : []),
+        ...(bundle.modelAssets.length ? [`${bundle.modelAssets.length} 3D model${bundle.modelAssets.length === 1 ? '' : 's'}`] : []),
+        ...(bundle.audioCache.length ? [`${bundle.audioCache.length} audio clip${bundle.audioCache.length === 1 ? '' : 's'}`] : []),
+      ]
+      setNotice(`Exported ${filename} (${parts.join(', ')}). Transfer and import offline on any device.`)
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Could not export notebook.')
+    }
+  }
+  const handleImportNotebookFile = async (selectedFile: File) => {
+    if (!editor) return
+    try {
+      const raw = await selectedFile.text()
+      const bundle = parsePortableNotebook(raw)
+      worlds.dismiss()
+      generation.current++
+      setExpanded(null)
+      const summary = await importPortableNotebook(editor, bundle)
+      setVault(listVaultEntries())
+      setCachedAudio(await listCachedAudioExplanations())
+      setWelcome(false)
+      setSidebar(true)
+      setLibrary(false)
+      const parts = [
+        `${summary.pages} page${summary.pages === 1 ? '' : 's'}`,
+        ...(summary.simulations ? [`${summary.simulations} simulation${summary.simulations === 1 ? '' : 's'}`] : []),
+        ...(summary.modelAssets ? [`${summary.modelAssets} 3D model${summary.modelAssets === 1 ? '' : 's'}`] : []),
+        ...(summary.audioClips ? [`${summary.audioClips} cached audio clip${summary.audioClips === 1 ? '' : 's'}`] : []),
+      ]
+      setNotice(`Imported "${summary.title}" (${parts.join(', ')}) — ready offline.`)
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Could not import notebook file.')
+    }
+  }
+  const toggleOffGridMode = (next: boolean) => {
+    setOffGrid(next)
+    setNotice(
+      next
+        ? 'Off-Grid mode enabled — cloud calls are blocked. Local recognition, 3D models, simulations, export/import, and cached audio remain active.'
+        : 'Off-Grid mode disabled — cloud tutoring can reconnect when online.'
+    )
+  }
   return (
     <main className={`notebook-app${expanded ? ' has-expanded-viewer' : ''}`}>
       <nav className="notebook-nav" aria-label="Notebook navigation">
@@ -624,7 +709,15 @@ export default function App() {
               />
             )}
           </NotebookViewport>
-          {editor && <PageFooter editor={editor} onSwitch={switchPage} status={offline} />}
+          {editor && (
+            <PageFooter
+              editor={editor}
+              onSwitch={switchPage}
+              status={offline}
+              offGrid={offGrid}
+              onToggleOffGrid={() => toggleOffGridMode(!offGrid)}
+            />
+          )}
         </div>
       </div>
       {library && (
@@ -680,12 +773,44 @@ export default function App() {
               Add saved experiment
             </button>
           )}
+          <section className="portable-transfer" aria-label="Portable notebook">
+            <h3>Portable notebook (.chalk.json)</h3>
+            <div className="portable-transfer-actions">
+              <button onClick={() => void handleExportNotebook()}>
+                <Download size={15} /> Export notebook
+              </button>
+              <button
+                onClick={() => {
+                  notebookImportFile.current?.click()
+                }}
+              >
+                <UploadIcon size={15} /> Import notebook
+              </button>
+              <input
+                type="file"
+                ref={notebookImportFile}
+                hidden
+                accept=".json,.chalk.json,application/json"
+                aria-label="Import Chalk notebook file"
+                onChange={async (e) => {
+                  const selectedFile = e.target.files?.[0]
+                  e.target.value = ''
+                  if (!selectedFile) return
+                  await handleImportNotebookFile(selectedFile)
+                }}
+              />
+            </div>
+            <small>
+              Includes pages, ink, simulation specs, 3D model assets, vault &amp; cached audio.
+            </small>
+          </section>
           <section className="offline-vault" aria-label="Saved offline">
             <h3>
               Saved offline
-              {offline === 'offline' && (
+              {(offline === 'offline' || offline === 'off-grid') && (
                 <span>
-                  <WifiOff size={11} /> No connection
+                  {offline === 'off-grid' ? <Plane size={11} /> : <WifiOff size={11} />}{' '}
+                  {offline === 'off-grid' ? 'Off-Grid' : 'No connection'}
                 </span>
               )}
             </h3>
@@ -729,6 +854,33 @@ export default function App() {
               <small>
                 Pendulums, 3D models and visuals you open are kept here, ready without a connection.
               </small>
+            )}
+            {cachedAudio.length > 0 && (
+              <div className="cached-audio-section">
+                <h4>Cached voice explanations ({cachedAudio.length})</h4>
+                <ul>
+                  {cachedAudio.slice(0, 5).map((clip) => (
+                    <li key={clip.key}>
+                      <button
+                        className="vault-insert"
+                        aria-label={`Replay cached explanation: ${clip.text.slice(0, 48)}`}
+                        onClick={() => {
+                          setLibrary(false)
+                          voice.current?.unlock()
+                          void voice.current?.speak(clip.text)
+                        }}
+                      >
+                        <Volume2 size={15} />
+                        <span>
+                          {clip.text.slice(0, 56)}
+                          {clip.text.length > 56 ? '…' : ''}
+                          <small>Cached audio · offline replay</small>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </section>
         </div>
@@ -804,10 +956,36 @@ export default function App() {
                 <X size={20} />
               </button>
             </header>
+            <div className="settings-offgrid-card">
+              <label className="settings-toggle">
+                <span>
+                  <strong>Off-Grid mode</strong>
+                  <small>
+                    Block all cloud API calls and use local recognition, 3D models, simulations,
+                    and cached audio only.
+                  </small>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={offGrid}
+                  onChange={(e) => toggleOffGridMode(e.target.checked)}
+                />
+              </label>
+            </div>
             <p className="field-note proxy-note">
-              {proxyAvailable ? <><Check size={13} /> Server tutor connected. Provider keys stay on the server.</>
-                : demoSession?.requiresCode ? 'Enter the demo access code to connect the tutor.'
-                : 'Cloud tutoring needs server configuration. Local notes, saved models and CAD remain available.'}
+              {offGrid ? (
+                <>
+                  <Plane size={13} /> Off-Grid mode is active. All cloud requests are blocked.
+                </>
+              ) : proxyAvailable ? (
+                <>
+                  <Check size={13} /> Server tutor connected. Provider keys stay on the server.
+                </>
+              ) : demoSession?.requiresCode ? (
+                'Enter the demo access code to connect the tutor.'
+              ) : (
+                'Cloud tutoring needs server configuration. Local notes, saved models and CAD remain available.'
+              )}
             </p>
             {demoSession?.requiresCode && !demoSession.authenticated && (
               <form onSubmit={async event => {
@@ -940,10 +1118,14 @@ function PageFooter({
   editor,
   onSwitch,
   status,
+  offGrid,
+  onToggleOffGrid,
 }: {
   editor: Editor
   onSwitch: (id: TLPageId) => void
   status: OfflineStatus
+  offGrid: boolean
+  onToggleOffGrid: () => void
 }) {
   const state = useValue(
     'page footer',
@@ -957,10 +1139,33 @@ function PageFooter({
   const i = state.pages.findIndex((p) => p.id === state.current)
   return (
     <footer className="page-footer">
-      <span className={`page-save ${status}`} aria-live="polite">
-        {status === 'offline' ? <WifiOff size={12} /> : <Check size={12} />}{' '}
-        {OFFLINE_STATUS_LABEL[status]}
-      </span>
+      <div className="page-footer-status">
+        <span className={`page-save ${status}`} aria-live="polite">
+          {status === 'off-grid' ? (
+            <Plane size={12} />
+          ) : status === 'offline' ? (
+            <WifiOff size={12} />
+          ) : (
+            <Check size={12} />
+          )}{' '}
+          {OFFLINE_STATUS_LABEL[status]}
+        </span>
+        <button
+          type="button"
+          className={`offgrid-pill${offGrid ? ' active' : ''}`}
+          aria-pressed={offGrid}
+          aria-label={offGrid ? 'Disable Off-Grid mode' : 'Enable Off-Grid mode'}
+          title={
+            offGrid
+              ? 'Off-Grid mode active — click to allow cloud features when online'
+              : 'Enable Off-Grid mode to force 100% local offline operation'
+          }
+          onClick={onToggleOffGrid}
+        >
+          <Plane size={11} />
+          <span>{offGrid ? 'Off-Grid ON' : 'Off-Grid'}</span>
+        </button>
+      </div>
       <div>
         <button
           aria-label="Previous page"

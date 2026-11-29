@@ -13,6 +13,7 @@ import {
   recordAttachmentParameterOverride,
 } from '../simulation/associations'
 import type { AttachmentShape } from './AttachmentShape'
+import { isNetworkBlocked } from './offGrid'
 import { placeAttachment, type Rect } from './placement'
 export { recordAttachmentParameterOverride }
 export type ModelAssetRequest = PearceSavedAsset
@@ -569,6 +570,7 @@ export async function addSketch3DAttachment(
   const willRefine = Boolean(
     ai &&
       ai.online &&
+      !isNetworkBlocked() &&
       (ai.apiKey.trim() || ai.useProxy) &&
       fullCropDataUrl.startsWith('data:image/') &&
       (!lift || lift.recognized === null || hasCustomPrompt)

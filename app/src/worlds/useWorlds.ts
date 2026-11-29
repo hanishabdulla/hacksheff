@@ -24,7 +24,9 @@ import type {
   SimulationSnapshot,
 } from '../simulation/contracts'
 import { identifyScene } from '../simulation/scene-reconciliation'
+import { recognizeLocalSimulationScene } from '../simulation/localRecognition'
 import { normalizeScene } from '../simulation/validation'
+import { isNetworkBlocked, isOffGrid } from '../notebook/offGrid'
 import { interpretDiagram } from './interpretation'
 import { captureSelection } from './selection'
 import { createDiagramSynchronizer, LatestRequestGate } from './synchronization'
@@ -149,7 +151,7 @@ export function useWorlds(options: Options) {
         setMessage('Placed a 3D model beside your notes. Tap it to orbit, slice, or inspect parts.')
         return
       }
-      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
+      const isOffline = isNetworkBlocked()
       if (isOffline || (!current.apiKey.trim() && !current.proxyAvailable)) {
         setBusy(false)
         const offlineSpatial = inferSpatialPresetFromText(prompt, '', {
@@ -169,6 +171,29 @@ export function useWorlds(options: Options) {
           current.onMessage(reply)
           return
         }
+        // Offline local diagram recognition: build a full validated 3D Physics Workshop scene
+        // directly from drawn pendulum, spur gear train, or spring-mass ink with zero cloud calls.
+        const wantsSimulation =
+          /\b(simulat\w*|physics|oscillat\w*|swing|pendulum|gears?|spring|run|animate|interactive)\b/i.test(
+            prompt
+          )
+        if (wantsSimulation) {
+          const recognized = recognizeLocalSimulationScene(
+            current.editor,
+            selection.shapeIds,
+            prompt
+          )
+          if (recognized) {
+            gate.current.cancel()
+            current.onInterrupt?.()
+            setSourceLabel('Local recognition · offline')
+            updateScene(recognized.scene)
+            setSyncState('Synced')
+            setMessage(recognized.summary)
+            current.onMessage(recognized.summary)
+            return
+          }
+        }
         // Offline Ink-to-Interaction: verified local widgets and deterministic mistake marks.
         const offline = runOffline(current.editor, prompt, selection, current.tutorStyle, current.model)
         if (offline) {
@@ -177,9 +202,11 @@ export function useWorlds(options: Options) {
           return
         }
         setMessage(
-          isOffline
-            ? 'You are offline, so Gemini can’t read this drawing right now. Reference worlds, 3D models and items saved offline in the library still work.'
-            : 'Connect demo access in Settings to ask about these notes.'
+          isOffGrid()
+            ? 'Off-Grid mode is active — cloud calls are blocked. Local diagram recognition (pendulum, gears, spring), 3D models, widgets, and cached audio work offline.'
+            : isOffline
+              ? 'You are offline, so Gemini can’t read this drawing right now. Local diagram recognition, reference worlds, 3D models and items saved offline in the library still work.'
+              : 'Connect demo access in Settings to ask about these notes.'
         )
         return
       }
@@ -368,6 +395,19 @@ export function useWorlds(options: Options) {
       } catch (error) {
         if (!gate.current.isCurrent(request.revision)) return
         if (!request.signal.aborted && current.editor.getCurrentPageId() === page) {
+          const recognized = /\b(simulat\w*|physics|oscillat\w*|swing|pendulum|gears?|spring|run|animate|interactive)\b/i.test(
+            prompt
+          )
+            ? recognizeLocalSimulationScene(current.editor, selection.shapeIds, prompt)
+            : null
+          if (recognized) {
+            setSourceLabel('Local recognition · offline')
+            updateScene(recognized.scene)
+            setSyncState('Synced')
+            setMessage(recognized.summary)
+            current.onMessage(recognized.summary)
+            return
+          }
           const offline = runOffline(current.editor, prompt, selection, current.tutorStyle, current.model)
           if (offline) {
             setSyncState('Synced')

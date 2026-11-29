@@ -1,5 +1,7 @@
 import { authenticatedFetch } from '../ai/service'
 import { recordStage } from '../ai/diagnostics'
+import { cacheAudioExplanation, getCachedAudioExplanation } from './audioCache'
+import { isNetworkBlocked } from './offGrid'
 export interface Alignment {
   characters: string[]
   character_start_times_seconds: number[]
@@ -82,18 +84,102 @@ export class TutorVoice {
       this.update(this.lastText, 'text')
     }
   }
+  private async playDecodedAudio(
+    text: string,
+    audioBase64: string,
+    alignment: Alignment | null | undefined,
+    revision: number,
+    startedAt: number,
+    fromCache: boolean
+  ) {
+    if (revision !== this.revision) return
+    if (!this.context || this.context.state !== 'running') {
+      throw new Error('Tap replay to enable tutor audio.')
+    }
+    const bytes = Uint8Array.from(atob(audioBase64), (c) => c.charCodeAt(0))
+    const buffer = await this.context.decodeAudioData(bytes.buffer)
+    if (revision !== this.revision) return
+    const source = this.context.createBufferSource()
+    source.buffer = buffer
+    source.connect(this.context.destination)
+    this.source = source
+    this.speaking = true
+    const cues = alignment ? captionCues(alignment) : []
+    const started = this.context.currentTime
+    const tick = () => {
+      if (revision !== this.revision) return
+      const elapsed = this.context!.currentTime - started
+      this.update(
+        cues.find((c) => elapsed >= c.start && elapsed < c.end)?.text ||
+          (cues.length ? '' : text),
+        'speaking'
+      )
+      this.frame = requestAnimationFrame(tick)
+    }
+    source.onended = () => {
+      if (revision === this.revision) {
+        cancelAnimationFrame(this.frame)
+        this.speaking = false
+        this.update('', 'idle')
+      }
+    }
+    recordStage({
+      stage: fromCache ? 'speech-playback-cached' : 'speech-playback',
+      ms: performance.now() - startedAt,
+      outcome: 'ok',
+    })
+    try {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('chalk-audio-played', { detail: { cached: fromCache, text } })
+        )
+      }
+    } catch {
+      /* Non-DOM environment. */
+    }
+    source.start()
+    tick()
+  }
   async speak(text: string) {
     this.stop()
     this.lastText = text
-    if (this.muted || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    if (!text.trim()) return
+    if (this.muted) {
       this.update(text, 'text')
       return
     }
     const revision = this.revision
+    const requestStarted = performance.now()
+
+    // Check the local audio cache first so previously generated explanations replay 100% offline
+    // and in Off-Grid mode with zero network requests.
+    try {
+      const cached = await getCachedAudioExplanation(text)
+      if (revision !== this.revision) return
+      if (cached) {
+        await this.playDecodedAudio(
+          text,
+          cached.audioBase64,
+          cached.alignment,
+          revision,
+          requestStarted,
+          true
+        )
+        return
+      }
+    } catch {
+      /* Fall back cleanly to text captions or online TTS below. */
+      if (revision !== this.revision) return
+    }
+
+    if (isNetworkBlocked()) {
+      this.update(text, 'text')
+      return
+    }
+
     this.request = new AbortController()
     this.update(text, 'processing')
     try {
-      const requestStarted = performance.now()
       const response = await authenticatedFetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -101,41 +187,24 @@ export class TutorVoice {
         signal: this.request.signal,
       })
       const data = await response.json()
-      recordStage({ stage: 'speech-request', ms: performance.now() - requestStarted, outcome: response.ok ? 'ok' : 'error' })
+      recordStage({
+        stage: 'speech-request',
+        ms: performance.now() - requestStarted,
+        outcome: response.ok ? 'ok' : 'error',
+      })
       if (!response.ok) throw new Error(data.error || 'Voice unavailable. Read your answer below.')
       if (revision !== this.revision) return
-      if (!this.context || this.context.state !== 'running')
-        throw new Error('Tap replay to enable tutor audio.')
-      const bytes = Uint8Array.from(atob(data.audio_base64), (c) => c.charCodeAt(0))
-      const buffer = await this.context.decodeAudioData(bytes.buffer)
-      if (revision !== this.revision) return
-      const source = this.context.createBufferSource()
-      source.buffer = buffer
-      source.connect(this.context.destination)
-      this.source = source
-      this.speaking = true
-      const cues = data.alignment ? captionCues(data.alignment) : []
-      const started = this.context.currentTime
-      const tick = () => {
-        if (revision !== this.revision) return
-        const elapsed = this.context!.currentTime - started
-        this.update(
-          cues.find((c) => elapsed >= c.start && elapsed < c.end)?.text ||
-            (cues.length ? '' : text),
-          'speaking'
-        )
-        this.frame = requestAnimationFrame(tick)
+      if (typeof data.audio_base64 === 'string' && data.audio_base64) {
+        void cacheAudioExplanation(text, data.audio_base64, data.alignment ?? null)
       }
-      source.onended = () => {
-        if (revision === this.revision) {
-          cancelAnimationFrame(this.frame)
-          this.speaking = false
-          this.update('', 'idle')
-        }
-      }
-      recordStage({ stage: 'speech-playback', ms: performance.now() - requestStarted, outcome: 'ok' })
-      source.start()
-      tick()
+      await this.playDecodedAudio(
+        text,
+        data.audio_base64,
+        data.alignment,
+        revision,
+        requestStarted,
+        false
+      )
     } catch (error) {
       if (revision === this.revision)
         this.update(text, 'error', error instanceof Error ? error.message : 'Voice unavailable.')

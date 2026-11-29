@@ -38,15 +38,21 @@ export function cachePolicy({ method, url, origin, mode }: CacheRequestInfo): Ca
   return 'bypass'
 }
 
-export type OfflineStatus = 'offline' | 'offline-ready' | 'saved'
+export type OfflineStatus = 'off-grid' | 'offline' | 'offline-ready' | 'saved'
 
 /** Honest footer status: never claims offline readiness before the service worker is active. */
-export function offlineStatus(online: boolean, serviceWorkerReady: boolean): OfflineStatus {
+export function offlineStatus(
+  online: boolean,
+  serviceWorkerReady: boolean,
+  offGrid = false
+): OfflineStatus {
+  if (offGrid) return 'off-grid'
   if (!online) return 'offline'
   return serviceWorkerReady ? 'offline-ready' : 'saved'
 }
 
 export const OFFLINE_STATUS_LABEL: Record<OfflineStatus, string> = {
+  'off-grid': 'Off-Grid · local only',
   offline: 'Offline mode · local tools ready',
   'offline-ready': 'Offline ready',
   saved: 'Saved on this device',

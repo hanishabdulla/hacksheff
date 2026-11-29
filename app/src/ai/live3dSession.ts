@@ -8,6 +8,7 @@ import {
 import { AudioEngine, arrayBufferToBase64 } from './audioEngine'
 import { detectBestModels, type TutorStyle } from './geminiSession'
 import { requestLiveToken } from './service'
+import { isNetworkBlocked, isOffGrid } from '../notebook/offGrid'
 
 export type Live3DStatus =
   | 'idle'
@@ -346,6 +347,16 @@ export class Live3DTutorSession {
    */
   async start(): Promise<boolean> {
     if (this.closed) return false
+
+    if (isNetworkBlocked()) {
+      this.opts.callbacks.onStatus(
+        'error',
+        isOffGrid()
+          ? 'Off-Grid mode is active — disable Off-Grid mode for live cloud voice.'
+          : 'Live 3D voice needs an internet connection. Local 3D tools and cached audio still work.'
+      )
+      return false
+    }
 
     this.audio.unlockSync()
     this.opts.callbacks.onStatus('connecting', 'Starting microphone & Gemini Live…')
