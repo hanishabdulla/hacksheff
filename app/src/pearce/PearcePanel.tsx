@@ -52,6 +52,10 @@ import {
 import { CopilotEventBus } from '../copilot/events'
 import { JudgeOnboarding, type OnboardingSteps } from '../copilot/JudgeOnboarding'
 import { CommandCaption } from '../copilot/CommandCaption'
+import { loadTourScript, TourPlayer, type TourPlayerState } from '../copilot/tour'
+import { OfflineVoiceFallback, runOfflineChipAction } from '../copilot/offlineFallback'
+import { OfflineControlsBar } from '../copilot/OfflineControlsBar'
+import { useOffGrid, isNetworkBlocked } from '../notebook/offGrid'
 import type { CopilotSceneAdapter, PartManifest } from '../copilot/types'
 import '../copilot/copilot-ui.css'
 import {
@@ -324,6 +328,17 @@ export function PearcePanel({
   copilotBusRef.current ??= new CopilotEventBus()
   const copilotAdapterRef = useRef<CopilotSceneAdapter | null>(null)
   const copilotExecutorRef = useRef<CopilotCommandExecutor | null>(null)
+  const [offGrid] = useOffGrid()
+  const offlineVoiceRef = useRef<OfflineVoiceFallback | null>(null)
+  if (!offlineVoiceRef.current) {
+    offlineVoiceRef.current = new OfflineVoiceFallback()
+  }
+  const tourPlayerRef = useRef<TourPlayer | null>(null)
+  const tourUnsubRef = useRef<(() => void) | null>(null)
+  const [tourState, setTourState] = useState<TourPlayerState | null>(null)
+  const tourStateRef = useRef<TourPlayerState | null>(null)
+  tourStateRef.current = tourState
+  const triggerBargeInRef = useRef<() => void>(() => {})
   const syntheticGestureRef = useRef<SyntheticGestureMode>('none')
   const loadSeqRef = useRef(0)
   const savedAssetsRef = useRef<PearceSavedAsset[]>(parseSavedAssets(initialAssetsJson))
@@ -462,9 +477,7 @@ export function PearcePanel({
     },
     captureFrameJpegAsync: () => viewerRef.current?.captureLiveFrameJpegAsync() ?? Promise.resolve(null),
     onBargeIn: () => {
-      if (liveVoiceRef.current.bargeIn() || liveVoiceRef.current.isSpeaking) {
-        setBargeInPrompt(true)
-      }
+      triggerBargeInRef.current()
     },
     onToolCall: (name, args): Live3DToolResult => {
       const v = viewerRef.current
@@ -681,6 +694,17 @@ export function PearcePanel({
   const liveVoiceRef = useRef(liveVoice)
   liveVoiceRef.current = liveVoice
 
+  triggerBargeInRef.current = () => {
+    const liveInterrupted = liveVoiceRef.current.bargeIn()
+    const offlineWasSpeaking = offlineVoiceRef.current?.isSpeaking ?? false
+    if (offlineWasSpeaking) offlineVoiceRef.current?.stop()
+    const tourWasPlaying = tourStateRef.current?.status === 'playing'
+    if (tourWasPlaying) tourPlayerRef.current?.interrupt()
+    if (liveInterrupted || offlineWasSpeaking || tourWasPlaying) {
+      setBargeInPrompt(true)
+    }
+  }
+
   const applyLoadedModel = useCallback(
     (res: LoadedModelResult, credit: string) => {
       const v = viewerRef.current
@@ -706,6 +730,64 @@ export function PearcePanel({
     [refreshParts]
   )
 
+  const loadCatalogAsset = useCallback(
+    async (item: (typeof MODEL_CATALOG)[number], seq: number): Promise<boolean> => {
+      const [rawRes, loadedManifest] = await Promise.all([
+        loadModelFromUrl(item.url, item.name),
+        loadPartManifest(item.id),
+      ])
+      if (seq !== loadSeqRef.current) return false
+      let res = rawRes
+      res.root.userData.chalkSourceId = `catalog:${item.id}`
+      if (loadedManifest) {
+        res = {
+          ...rawRes,
+          root: mergeLogicalParts(rawRes.root, loadedManifest, true),
+        }
+        res.root.userData.chalkSourceId = `catalog:${item.id}`
+      }
+      modelMetaRef.current = { modelId: item.id, modelTitle: item.name }
+      setManifest(loadedManifest)
+      setSelectedManifestPartId(null)
+      copilotExecutorRef.current?.setManifest(loadedManifest ?? EMPTY_MANIFEST)
+      applyLoadedModel(res, item.credit)
+
+      tourUnsubRef.current?.()
+      tourUnsubRef.current = null
+      tourPlayerRef.current?.stop()
+      tourPlayerRef.current = null
+      setTourState(null)
+
+      const tourScript = loadedManifest
+        ? await loadTourScript(item.id, undefined, loadedManifest)
+        : null
+      if (seq !== loadSeqRef.current) return false
+      if (tourScript && copilotExecutorRef.current) {
+        const player = new TourPlayer({
+          script: tourScript,
+          executor: copilotExecutorRef.current,
+          events: copilotBusRef.current!,
+          speak: (text, onEnd) => {
+            setCommandCaption(text)
+            offlineVoiceRef.current?.speak(text, onEnd)
+          },
+          stopSpeech: () => {
+            offlineVoiceRef.current?.stop()
+            liveVoiceRef.current.bargeIn()
+          },
+        })
+        tourUnsubRef.current = player.subscribe((next) => {
+          setTourState(next)
+          if (next.status === 'interrupted') setBargeInPrompt(true)
+        })
+        tourPlayerRef.current = player
+        setTourState(player.getState())
+      }
+      return true
+    },
+    [applyLoadedModel]
+  )
+
   const loadCatalogById = useCallback(
     async (
       catalogId: string,
@@ -724,25 +806,8 @@ export function PearcePanel({
           : `Loading ${item.name}…`
       )
       try {
-        const [rawRes, loadedManifest] = await Promise.all([
-          loadModelFromUrl(item.url, item.name),
-          loadPartManifest(item.id),
-        ])
-        if (seq !== loadSeqRef.current) return false
-        let res = rawRes
-        res.root.userData.chalkSourceId = `catalog:${item.id}`
-        if (loadedManifest) {
-          res = {
-            ...rawRes,
-            root: mergeLogicalParts(rawRes.root, loadedManifest, true),
-          }
-          res.root.userData.chalkSourceId = `catalog:${item.id}`
-        }
-        modelMetaRef.current = { modelId: item.id, modelTitle: item.name }
-        setManifest(loadedManifest)
-        setSelectedManifestPartId(null)
-        copilotExecutorRef.current?.setManifest(loadedManifest ?? EMPTY_MANIFEST)
-        applyLoadedModel(res, item.credit)
+        const ok = await loadCatalogAsset(item, seq)
+        if (!ok) return false
         if (persist) {
           const nextRev = (savedAssetsRef.current[0]?.assetsRevision ?? 0) + 1
           savedAssetsRef.current = [
@@ -773,7 +838,7 @@ export function PearcePanel({
         return false
       }
     },
-    [applyLoadedModel, onUpdateAttachment]
+    [loadCatalogAsset, onUpdateAttachment]
   )
 
   const loadCatalogByIdRef = useRef(loadCatalogById)
@@ -815,6 +880,14 @@ export function PearcePanel({
       } else if (e.key === 'l' || e.key === 'L') {
         e.preventDefault()
         setDevManifestOpen((v) => !v)
+      } else if (e.key === 't' || e.key === 'T') {
+        e.preventDefault()
+        if (isNetworkBlocked()) {
+          setBargeInPrompt(false)
+          tourPlayerRef.current?.start(0)
+        } else {
+          liveVoiceRef.current.toggle()
+        }
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault()
         setSelectedPartId(null)
@@ -959,9 +1032,7 @@ export function PearcePanel({
 
       if (g.clutchStarted) {
         sfxRef.current?.engage()
-        if (liveVoiceRef.current.bargeIn()) {
-          setBargeInPrompt(true)
-        }
+        triggerBargeInRef.current()
       }
       if (g.clutchReleased) sfxRef.current?.release()
 
@@ -1212,10 +1283,8 @@ export function PearcePanel({
             MODEL_CATALOG.find((m) => m.id === catalogEntry.catalogId) ?? MODEL_CATALOG[0]
           setSelectedCatalogId(item.id)
           setLoadingText(`Loading ${item.name}…`)
-          const res = await loadModelFromUrl(item.url, item.name)
-          if (seq !== loadSeqRef.current) return
-          res.root.userData.chalkSourceId = `catalog:${item.id}`
-          applyLoadedModel(res, item.credit)
+          const ok = await loadCatalogAsset(item, seq)
+          if (!ok || seq !== loadSeqRef.current) return
 
           // Also merge any 2D diagram components added to this CAD attachment
           for (const img of imageItems) {
@@ -1418,6 +1487,11 @@ export function PearcePanel({
       if (perfWin.__pearcePerf === perfBridge) delete perfWin.__pearcePerf
       delete perfWin.__pearceCopilot
       unsubscribeBus()
+      tourUnsubRef.current?.()
+      tourUnsubRef.current = null
+      tourPlayerRef.current?.stop()
+      tourPlayerRef.current = null
+      offlineVoiceRef.current?.stop()
       copilotExecutorRef.current = null
       copilotAdapterRef.current = null
       disposed = true
@@ -1534,6 +1608,11 @@ export function PearcePanel({
       setManifest(null)
       setSelectedManifestPartId(null)
       copilotExecutorRef.current?.setManifest(EMPTY_MANIFEST)
+      tourUnsubRef.current?.()
+      tourUnsubRef.current = null
+      tourPlayerRef.current?.stop()
+      tourPlayerRef.current = null
+      setTourState(null)
       applyLoadedModel(res, 'Local CAD file')
       savedAssetsRef.current = [
         {
@@ -1935,9 +2014,7 @@ export function PearcePanel({
         className="pearce-stage"
         ref={stageRef}
         onPointerDown={() => {
-          if (liveVoiceRef.current.bargeIn()) {
-            setBargeInPrompt(true)
-          }
+          triggerBargeInRef.current()
         }}
       >
         <canvas ref={hudCanvasRef} className="pearce-hud-canvas" />
@@ -2443,10 +2520,89 @@ export function PearcePanel({
           darkSurface={isDark}
           onCarryOn={() => {
             setBargeInPrompt(false)
-            liveVoiceRef.current.sendText('Carry on from where we paused.')
+            if (tourStateRef.current?.status === 'interrupted') {
+              tourPlayerRef.current?.resume()
+            } else if (liveVoiceRef.current.isActive) {
+              liveVoiceRef.current.sendText('Carry on from where we paused.')
+            }
           }}
-          onDismissBargeIn={() => setBargeInPrompt(false)}
+          onDismissBargeIn={() => {
+            setBargeInPrompt(false)
+            if (tourStateRef.current?.status === 'interrupted') {
+              tourPlayerRef.current?.pause()
+            }
+          }}
         />
+
+        {manifest && !stageError && !contextLost && (
+          <div
+            style={{
+              position: 'absolute',
+              left: 14,
+              bottom: 58,
+              zIndex: 9,
+              maxWidth: 'min(540px, calc(100% - 28px))',
+              pointerEvents: 'none',
+            }}
+          >
+            <OfflineControlsBar
+              offGrid={offGrid || isNetworkBlocked()}
+              darkSurface={isDark}
+              tourActive={Boolean(
+                tourState && tourState.status !== 'idle' && tourState.status !== 'completed'
+              )}
+              tourStatus={tourState?.status ?? 'idle'}
+              tourStepIndex={tourState?.stepIndex ?? 0}
+              tourTotalSteps={tourState?.totalSteps ?? 0}
+              tourStepTitle={tourState?.currentStep?.title}
+              onStartTour={() => {
+                setBargeInPrompt(false)
+                tourPlayerRef.current?.start(0)
+              }}
+              onTourBack={() => {
+                setBargeInPrompt(false)
+                tourPlayerRef.current?.back()
+              }}
+              onTourNext={() => {
+                setBargeInPrompt(false)
+                tourPlayerRef.current?.next()
+              }}
+              onTourPauseResume={() => {
+                const st = tourPlayerRef.current?.getState()
+                if (!st) return
+                if (st.status === 'playing') {
+                  tourPlayerRef.current?.pause()
+                } else {
+                  setBargeInPrompt(false)
+                  tourPlayerRef.current?.resume()
+                }
+              }}
+              onTourStop={() => {
+                setBargeInPrompt(false)
+                tourPlayerRef.current?.stop()
+              }}
+              onRunChip={(chipId) => {
+                if (chipId === 'tour') {
+                  setBargeInPrompt(false)
+                  tourPlayerRef.current?.start(0)
+                  return
+                }
+                const exec = copilotExecutorRef.current
+                if (!exec) return
+                const outcome = runOfflineChipAction(chipId, exec, manifestRef.current)
+                if (outcome.narration) {
+                  setCommandCaption(outcome.narration)
+                  copilotBusRef.current?.emit('narration', {
+                    text: outcome.narration,
+                    partId: outcome.partId,
+                    startMs: Date.now(),
+                  })
+                  offlineVoiceRef.current?.speak(outcome.narration)
+                }
+              }}
+            />
+          </div>
+        )}
 
         <JudgeOnboarding
           visible={onboardingVisible && !stageError && !contextLost && !partsOpen && !diagramOpen}

@@ -1,5 +1,43 @@
 # Pearce Copilot — Progress & Checkpoint Log
 
+## Executive Summary (PR Ready for Review)
+Pearce Copilot is implemented across Phases 0–5 on `feature/pearce-copilot`, achieving **60.0 fps** across all six Apple M2 Metal GPU benchmarks (`47` draw calls vs. `231` baseline) while preserving every off-limits file and notebook/simulation flow.
+
+### Final Before vs. After (`2CylinderEngine.glb`, Apple M2 Metal GPU, `1280×800 @ 2x DPR`)
+| Scenario | Before FPS (p95 / Work p95) | After FPS (p50 / p95 / Work p95) | Before → After Draw Calls |
+| --- | --- | --- | ---: |
+| `idle` | 60.0 fps (`16.7 ms` / `—`) | **60.0 fps** (`16.7` / `16.8` / `0.7 ms`) | 231 → **47** |
+| `one-hand rotate` | 60.0 fps (`16.7 ms` / `—`) | **60.0 fps** (`16.7` / `16.7` / `0.5 ms`) | 231 → **47** |
+| `two-hand scale` | 60.0 fps (`16.7 ms` / `—`) | **60.0 fps** (`16.7` / `16.7` / `0.5 ms`) | 231 → **47** |
+| `explode` (`EXPLODE` mode) | 60.0 fps (`16.8 ms` / `—`) | **60.0 fps** (`16.7` / `16.7` / `0.5 ms`) | 231 → **47** |
+| `section` | 60.0 fps (`16.8 ms` / `—`) | **60.0 fps** (`16.7` / `16.8` / `0.5 ms`) | 348 → **72** |
+| `while TTS audio plays` | 51.0 → 60.0 fps | **60.0 fps** (`16.7` / `16.7` / `0.2 ms`) | 231 → **47** |
+
+### Final Verification Summary
+- **Unit & Integration Suite (`cd app && npm test`)**: **215 passed, 0 failed, 0 skipped**.
+- **Production Build (`cd app && npm run build`)**: `tsc -b && vite build` exited **0** (`3692` modules).
+- **Playwright Offline & E2E Check (`/?pearce=1`)**: Verified `23` merged logical parts & `23` screen anchors, `Share view with AI` default `false`, `L`-key `PartManifestDevView` toggle, `context.setOffline(true)` -> `"Off the grid"`, 6-step `"Break it down"` tour (`Step 1 / 6` -> `Step 2 / 6`), stage-tap `<= 150 ms` barge-in (`"Paused — Shall I carry on?"` -> `"Carry on"`), `"Explode 65%"`, and `"Reset"` with **0** page errors.
+- **Off-Limits Safety**: `app/src/pearce/hud.ts`, `app/src/simulation/annotation-layout.ts`, `app/src/simulation/annotation-text.ts`, PearcePanel's callout sync block, `.pearce-tutor-dock`, `app/src/notebook/offGrid.ts`, `audioCache.ts`, `voice.ts`, and `sachin/tiger-data` (`d094476`) remain untouched.
+
+### Hooks for Joe (`window.__pearceCopilot` & [README.md](file:///Users/sachinsindhe/Downloads/hacksheff/app/src/copilot/README.md))
+- `getPartScreenAnchors(): PartScreenAnchor[]` — zero-allocation per-frame `[0..1]` projected coordinates + visibility + NDC depth keyed by manifest part ID.
+- `events: CopilotEventBus` — typed subscriptions for `commandExecuted`, `partHighlighted`, `narration`, and `tourStep`.
+- `getState(): CopilotViewState` & `getManifest(): PartManifest | null`.
+
+### 60-Second Demo Script
+1. Open `/?pearce=1` (or click **2-Cylinder Engine · Pearce Copilot** in the Library menu) — engine opens with `"Raise your hand"` guide and `Share view with AI` OFF by default.
+2. Raise one hand, pinch to orbit & flick-to-spin; hold an open facing palm for `0.6 s` to open the 5-sector `RadialMenu` -> select **EXPLODE** -> pinch both hands and pull apart.
+3. Click **Break it down** (even offline / in Airplane mode -> `"Off the grid"`): `TourPlayer` steps through Crankcase, Crankshaft, Pistons, Timing Gears, Valve Train, and Section Cut with `speechSynthesis` + captions.
+4. Pinch or tap mid-sentence to demonstrate `< 150 ms` barge-in (`"Paused — Shall I carry on?"`), then click **Carry on** or **Reset**.
+
+### `NEEDS SACHIN` Checklist
+1. **Verify 17 unverified engine parts**: Inspect [docs/engine-parts.png](file:///Users/sachinsindhe/Downloads/hacksheff/docs/engine-parts.png) (or press `L` in Pearce mode) and update `"verified": true` in [2cylinder-engine.parts.json](file:///Users/sachinsindhe/Downloads/hacksheff/app/public/models/2cylinder-engine.parts.json) for confirmed `body_*` mappings.
+2. **Run 20-minute iPad Soak Test**: Follow [docs/IPAD_SOAK_TEST_PLAN.md](file:///Users/sachinsindhe/Downloads/hacksheff/docs/IPAD_SOAK_TEST_PLAN.md) on physical iPad Safari (standalone Add-to-Home-Screen PWA, `>= 50 fps` / `p95 <= 20 ms`, zero thermal/memory crash).
+3. **Overlay / Annotation Sync with Joe**: Connect Joe's annotation/callout UI to `window.__pearceCopilot` (`getPartScreenAnchors` + `events`).
+4. **Gesture Trigger Choice Logged**: `0.6 s` open palm-facing dwell owns the 5-sector radial menu; voice talk is triggered via `"Talk to Chalk"` button or keyboard `T` (starts guided tour when Off-Grid) so palm gestures never collide.
+
+---
+
 ## Autonomous Configuration & Decisions Log
 - **Branch**: `feature/pearce-copilot` (rebased onto `origin/main` `24d4164`, preserving Hanish's Off-Grid + local recognition + audio cache work; `sachin/tiger-data` untouched at `d094476`).
 - **Hero Model**: **2-Cylinder Engine** (`app/public/models/2CylinderEngine.glb`) — `121,496` triangles, `82` nodes (`67` mesh nodes across `29` unique meshes).
