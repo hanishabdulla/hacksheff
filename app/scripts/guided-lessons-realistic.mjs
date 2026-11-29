@@ -198,7 +198,7 @@ async function runRoute(id) {
     assert(actual.marks.filter(mark => mark.kind === 'note').length >= 6, `${id} needs at least six handwritten notes`)
     assert(actual.marks.every(mark => mark.progress === 1 && mark.paths > 0), 'No unfinished or empty marks')
     assert(actual.marks.every(mark => mark.color === (id === 'gears' ? '#436a9d' : '#c87838')), 'Every mark must use the selected colour')
-    assert(actual.intermediateProgressUpdates > 20 && actual.penMoves > 8, 'Normal progressive ink and moving pen tip must be observed')
+    assert(actual.intermediateProgressUpdates > 20 && actual.cursorMoves > 8, 'Progressive ink and concept-level pointer movement must be observed')
     assert.deepEqual(actual.studentSource, source, 'Prepared playback changed student records')
     assert(notesCaptured, 'No notebook screenshot was captured before the workspace opened')
     assert(finalNotesCaptured, 'No complete notebook screenshot was captured before the workspace opened')

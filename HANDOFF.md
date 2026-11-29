@@ -1,3 +1,10 @@
+# Pointer and control refinement — 29 November 2026
+Cursor now moves once beside each authored note box and stays anchored while ink progresses; removed per-frame nib tracking from player. Existing selection/Explore/UI cursor movement retained. Replaced separate floating button pills/status badges with one centered toolbar: Pause/Resume, Skip, Restart, Cancel icons, accessible labels/tooltips, responsive narrow layout. Phase/count/audio implementation badges hidden; captions remain black. Generic pause banner removed to avoid subtitle overlap; actionable messages reserve caption clearance. Reduced-motion respected.
+
+Actual Chrome proof: cursor transform identical across300ms while note progress increased; toolbar within desktop/390px/320px bounds. Artifacts `app/artifacts/toolbar/{result.json,desktop.png,mobile-390.png,mobile-320.png}`. Mobile screenshot inspection caught pause-message overlap, corrected afterward. Production build run. No push requested for this change.
+
+---
+
 # Concise explanations and reliable Skip — completed locally, 29 November 2026
 
 `concise.ts` retains about70% of sentences, prioritising note/diagram cues and first/final concepts; experiment introductions retain only first2sentences. Genuine saved WAVs are reused with exact sentence cue seeking (not faster speech); omitted sentences are skipped, and all authored ink still completes. Local speech/caption fallbacks use the same concise beats. No asset regeneration/provider call.

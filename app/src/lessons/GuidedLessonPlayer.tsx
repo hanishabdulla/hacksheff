@@ -1,3 +1,4 @@
+import { Pause, Play, RotateCcw, X, SkipForward, ArrowUpRight } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
 import { useValue, type Editor, type TLPageId, type TLShapeId } from 'tldraw'
@@ -135,13 +136,14 @@ export function GuidedLessonPlayer({editor,onSelection,onExplore}:{editor:Editor
       ink=ink.then(async()=>{
        await playback.wait(partSignal);partSignal.throwIfAborted();signal.throwIfAborted()
        const target=targets[action.target]||action.geometry.bounds
-       if(autoFollow.current)follow(editor,target)
-       await cursor.page(center(target))
-       if(action.kind==='note'&&action.geometry.noteBox){if(autoFollow.current)follow(editor,action.geometry.noteBox);await cursor.page({x:action.geometry.noteBox.x+4,y:action.geometry.noteBox.y+14})}
+       const focus=action.kind==='note'&&action.geometry.noteBox?action.geometry.noteBox:target
+       if(autoFollow.current)follow(editor,focus)
+       // Rest beside the writing area; the pen animates independently of the pointer.
+       await cursor.page(action.kind==='note'?{x:Math.max(18,focus.x-18),y:focus.y+Math.min(28,focus.h/2)}:center(focus))
        partSignal.throwIfAborted()
        setPhase(action.kind==='note'?'Writing the working':'Marking the current concept')
        const mark:LayerMark={kind:action.kind,target:action.target,text:action.text,toTarget:action.toTarget,points:action.points,strokes:action.strokes}
-       const result=await pen.drawAuthored(mark,action.geometry,{signal:partSignal,playback,actionId:`v2:${request.id}:${segment.id}:${action.id}`,onPoint:point=>cursor.pen(point)})
+       const result=await pen.drawAuthored(mark,action.geometry,{signal:partSignal,playback,actionId:`v2:${request.id}:${segment.id}:${action.id}`})
        if(result.response.errors.length)warn('One annotation could not be drawn; continuing with the explanation and experiment.')
        else setActionCount(n=>n+Number(result.response.added||0))
       }).catch(error=>{if(signal.aborted||error?.name==='AbortError')throw error;warn('One teaching mark was skipped; the explanation will continue.')})
@@ -210,9 +212,17 @@ export function GuidedLessonPlayer({editor,onSelection,onExplore}:{editor:Editor
  useEffect(()=>()=>controller.current?.abort(),[])
  if(!running&&!done&&!error)return null
  return createPortal(<div className="guided-lesson-controls" data-lesson-state={running?paused?'paused':'playing':done?'complete':error?'error':'ready'} data-lesson-revision={LESSON_REVISION} data-lesson-actions={actionCount} data-lesson-recoveries={recoveries}>
-  {(running||done)&&<><span className="guided-lesson-label">markr · {paused?'Paused':phase} {actionCount>0&&`· ${actionCount} marks`}</span><span className="guided-narration-mode">{!mode?'Preparing audio…':mode==='prepared-audio'?'Audio explanation':mode==='device-speech'?'Device voice':'Text explanation'}</span>{running&&<button data-lesson-action={paused?'resume':'pause'} onClick={()=>paused?resume():pause()}>{paused?'Resume':'Pause'}</button>}{running&&canSkip&&<button data-lesson-action="skip-simulation" onClick={skipToSimulation}>Skip to simulation</button>}<button onClick={()=>{if(request){editor.setCurrentPage(request.pageId);begin(request.pageId)}else begin()}}>Restart</button><button onClick={()=>{cancel();setDone(false);setCaption('');setError('');setWarning('')}}>{done?'Dismiss':'Cancel'}</button></>}
-  {running&&!following&&<button onClick={()=>{autoFollow.current=true;setFollowing(true);if(request)editor.setCurrentPage(request.pageId)}}>Follow tutor</button>}
-  {paused&&pauseReason&&<span className="guided-pause-reason" role="status">{pauseReason}</span>}
+  {(running||done)&&<div className="explanation-toolbar" role="toolbar" aria-label="Explanation controls">
+   <span className="explanation-brand"><i className={paused||done?'':'active'} />markr</span>
+   <span className="guided-lesson-label" hidden>{paused?'Paused':phase}</span><span className="guided-narration-mode" hidden>{mode==='prepared-audio'?'Audio explanation':mode==='device-speech'?'Device voice':'Text explanation'}</span>
+   <span className="explanation-divider" />
+   {running&&<button className="explanation-icon" data-lesson-action={paused?'resume':'pause'} aria-label={paused?'Resume':'Pause'} title={paused?'Resume':'Pause'} onClick={()=>paused?resume():pause()}>{paused?<Play size={16}/>:<Pause size={16}/>}</button>}
+   {running&&canSkip&&<button className="explanation-skip" data-lesson-action="skip-simulation" onClick={skipToSimulation}><SkipForward size={15}/>Skip to simulation</button>}
+   {running&&!following&&<button className="explanation-icon" aria-label="Follow tutor" title="Follow tutor" onClick={()=>{autoFollow.current=true;setFollowing(true);if(request)editor.setCurrentPage(request.pageId)}}><ArrowUpRight size={16}/></button>}
+   <button className="explanation-icon" aria-label="Restart" title="Restart" onClick={()=>{if(request){editor.setCurrentPage(request.pageId);begin(request.pageId)}else begin()}}><RotateCcw size={15}/></button>
+   <button className="explanation-icon" aria-label={done?'Dismiss':'Cancel'} title={done?'Dismiss':'Cancel'} onClick={()=>{cancel();setDone(false);setCaption('');setError('');setWarning('')}}><X size={17}/></button>
+  </div>}
+  {paused&&pauseReason&&!pauseReason.startsWith('Paused · resume')&&<span className="guided-pause-reason" role="status">{pauseReason}</span>}
   {advance&&<button data-lesson-action="continue" disabled={paused} onClick={()=>next.current?.()}>Continue</button>}
   {warning&&<span className="guided-recovery" role="status">{warning}</span>}
   {error&&<div role="alert">{error}<button onClick={()=>begin(request?.pageId)}>Try again</button></div>}
