@@ -592,7 +592,7 @@
   left: 0;
   pointer-events: none;
   will-change: transform;
-  transition: transform 80ms linear;
+  transition: transform 65ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .markr-collab-cursor svg {
   display: block;

@@ -195,6 +195,7 @@ export function bindEditorCollab(
   let pendingUpdated = new Map<string, TLRecord>()
   let pendingRemoved = new Set<string>()
   let flushTimer: ReturnType<typeof setTimeout> | null = null
+  let snapshotTimer: ReturnType<typeof setTimeout> | null = null
 
   const flush = () => {
     flushTimer = null
@@ -208,7 +209,14 @@ export function bindEditorCollab(
     pendingUpdated = new Map()
     pendingRemoved = new Set()
     if (isEmptyDelta(delta)) return
-    transport.sendDelta(delta, captureDocumentSnapshot(editor))
+    // Send lightweight delta immediately (~400 bytes) — never block live ink on full snapshots!
+    transport.sendDelta(delta)
+    if (snapshotTimer) clearTimeout(snapshotTimer)
+    snapshotTimer = setTimeout(() => {
+      snapshotTimer = null
+      if (disposed) return
+      transport.sendDelta({ added: [], updated: [], removed: [] }, captureDocumentSnapshot(editor))
+    }, 2200)
   }
 
   const unlistenStore = editor.store.listen(
@@ -238,7 +246,7 @@ export function bindEditorCollab(
         touched = true
       }
       if (touched && !flushTimer) {
-        flushTimer = setTimeout(flush, 60)
+        flushTimer = setTimeout(flush, 32)
       }
     },
     { scope: 'document', source: 'user' }
@@ -254,13 +262,13 @@ export function bindEditorCollab(
     mergeRemoteSnapshot(editor, snapshot)
   })
 
-  // Broadcast live pointer presence on the active page (throttled to ~80ms).
+  // Broadcast live pointer presence on the active page (~22Hz).
   let lastPresenceAt = 0
   const container = editor.getContainer()
   const onPointerMove = (event: PointerEvent) => {
     if (disposed) return
     const now = performance.now()
-    if (now - lastPresenceAt < 80) return
+    if (now - lastPresenceAt < 45) return
     lastPresenceAt = now
     try {
       const point = editor.screenToPage({ x: event.clientX, y: event.clientY })
@@ -300,6 +308,10 @@ export function bindEditorCollab(
     if (flushTimer) {
       clearTimeout(flushTimer)
       flushTimer = null
+    }
+    if (snapshotTimer) {
+      clearTimeout(snapshotTimer)
+      snapshotTimer = null
     }
     clearInterval(heartbeatTimer)
     container.removeEventListener('pointermove', onPointerMove)

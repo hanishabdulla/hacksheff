@@ -56,6 +56,7 @@ test('LAN memory hub syncs joins, deltas, presence, and leave across two peers',
       action: 'push',
       roomId: 'PHYS-99',
       peerId: 'peer_alpha',
+      opIds: ['peer_alpha_1', 'peer_alpha_2'],
       delta: { added: [{ id: 'shape:2', typeName: 'shape' }], updated: [], removed: [] },
     })
     assert.equal(pushA.status, 200)
@@ -78,6 +79,8 @@ test('LAN memory hub syncs joins, deltas, presence, and leave across two peers',
     const pollB = await (await fetch(`${base}?room=PHYS-99&since=0&peer=peer_beta`)).json()
     assert.equal(pollB.ops.length, 1)
     assert.equal(pollB.ops[0].peerId, 'peer_alpha')
+    // Batched relay ops carry every coalesced op id so P2P-delivered ink is never re-applied stale.
+    assert.deepEqual(pollB.ops[0].opIds, ['peer_alpha_1', 'peer_alpha_2'])
     assert.equal(pollB.ops[0].delta.added[0].id, 'shape:2')
     const peerAState = pollB.peers.find((p) => p.peerId === 'peer_alpha')
     assert.equal(peerAState.x, 420)
