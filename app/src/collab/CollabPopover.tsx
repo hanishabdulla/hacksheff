@@ -6,6 +6,8 @@ import {
   Copy,
   FileUp,
   Link2,
+  QrCode,
+  Share2,
   LogOut,
   Radio,
   RefreshCw,
@@ -18,7 +20,10 @@ import {
 } from 'lucide-react'
 import { normalizeRoomCode, type CollabMode, type CollabPeer } from './protocol'
 import type { P2PState } from './p2pWebRtc'
-import { QrScanner, classifyScannedText, type ScannedCode } from './QrScanner'
+import { QrScanner, classifyScannedText, type ScanResult, type ScannedCode } from './QrScanner'
+import { BeamAssembler, decodeBeamPayload, isBeamFrame, type EncodedBeam } from './qrBeam'
+import { BeamSender } from './BeamSender'
+import type { DocumentSnapshot } from './protocol'
 import './collab.css'
 
 export interface CollabPopoverProps {
@@ -40,10 +45,14 @@ export interface CollabPopoverProps {
   onDisconnectP2P: () => void
   // Optional non-destructive .markr.json merge for air-gapped Airplane Mode:
   onMergeNotebookFile: (file: File) => Promise<void>
+  // No network at all: camera QR beam + OS share sheet (AirDrop / Quick Share).
+  onCreateBeam: () => Promise<EncodedBeam>
+  onMergeBeamSnapshot: (snapshot: DocumentSnapshot) => number
+  onShareNotebook: () => Promise<'shared' | 'downloaded' | 'cancelled'>
   onClose: () => void
 }
 
-type Tab = 'room' | 'p2p'
+type Tab = 'room' | 'p2p' | 'beam'
 type P2PRole = 'host' | 'join'
 
 /** A QR code scanned in-app, tagged with a unique id so each scan triggers exactly one action. */
@@ -57,7 +66,7 @@ interface ScanProps {
   onOpenScanner: (purpose: ScanPurpose) => void
 }
 
-type ScanPurpose = 'room' | 'p2p-invite' | 'p2p-reply'
+type ScanPurpose = 'room' | 'p2p-invite' | 'p2p-reply' | 'beam'
 
 const SCAN_COPY: Record<ScanPurpose, { title: string; hint: string }> = {
   room: {
@@ -71,6 +80,10 @@ const SCAN_COPY: Record<ScanPurpose, { title: string; hint: string }> = {
   'p2p-reply': {
     title: 'Scan reply code',
     hint: "Point at the reply QR on the guest's screen to connect.",
+  },
+  beam: {
+    title: 'Receive by camera',
+    hint: 'Point at the other screen while it beams. Frames repeat, so just hold steady until it fills up.',
   },
 }
 
@@ -200,7 +213,7 @@ export function CollabPopover(props: CollabPopoverProps) {
     p2pState === 'connecting' ||
     p2pState === 'waiting-host' ||
     p2pState === 'connected'
-  const [tab, setTab] = useState<Tab>(() => (p2pActive || (offGrid && !roomCode) ? 'p2p' : 'room'))
+  const [tab, setTab] = useState<Tab>(() => (p2pActive ? 'p2p' : offGrid && !roomCode ? 'beam' : 'room'))
   const rootRef = useRef<HTMLDivElement>(null)
   const [scanPurpose, setScanPurpose] = useState<ScanPurpose | null>(null)
   const [scanned, setScanned] = useState<ScanEvent | null>(null)
@@ -209,7 +222,32 @@ export function CollabPopover(props: CollabPopoverProps) {
   scannerOpenRef.current = scanPurpose !== null
 
   /** Routes any scanned markr QR to the right flow, whichever button opened the scanner. */
-  const handleScan = async (text: string): Promise<true | string> => {
+  const beamRef = useRef<BeamAssembler | null>(null)
+  const handleScan = async (text: string): Promise<ScanResult> => {
+    if (isBeamFrame(text)) {
+      beamRef.current ??= new BeamAssembler()
+      const step = beamRef.current.push(text)
+      if (!step) return { progress: 0, message: 'Hold steady on the beaming screen…' }
+      if (step.status === 'progress') {
+        return {
+          progress: step.received / step.total,
+          message: `Receiving by camera… ${step.received} of ${step.total} frames`,
+        }
+      }
+      try {
+        const snapshot = await decodeBeamPayload(step.payload)
+        props.onMergeBeamSnapshot(snapshot)
+        beamRef.current.reset()
+        setTab('beam')
+        return true
+      } catch (err) {
+        beamRef.current.reset()
+        return { progress: 0, message: errorMessage(err, 'Could not read that beam. Keep scanning.') }
+      }
+    }
+    if (scanPurpose === 'beam') {
+      return "That's not a markr beam. On the other device choose No Network → Beam this notebook."
+    }
     const item = await classifyScannedText(text)
     if (!item) return "That QR code isn't a markr invite. Scan the code shown in another device's Collaborate panel."
     // Keep the flow you started: a host scanning for a reply must not silently turn into a guest.
@@ -284,15 +322,26 @@ export function CollabPopover(props: CollabPopoverProps) {
           className={tab === 'p2p' ? 'is-active' : ''}
           onClick={() => setTab('p2p')}
         >
-          <Radio size={14} /> Off-Grid P2P
+          <Radio size={14} /> Local P2P
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'beam'}
+          className={tab === 'beam' ? 'is-active' : ''}
+          onClick={() => setTab('beam')}
+        >
+          <QrCode size={14} /> No Network
         </button>
       </div>
 
       <div className="markr-collab-body" role="tabpanel">
         {tab === 'room' ? (
           <RoomTab {...props} scanned={scanned} onOpenScanner={setScanPurpose} />
-        ) : (
+        ) : tab === 'p2p' ? (
           <P2PTab {...props} scanned={scanned} onOpenScanner={setScanPurpose} />
+        ) : (
+          <NoNetworkTab {...props} onOpenScanner={setScanPurpose} />
         )}
       </div>
 
@@ -301,7 +350,10 @@ export function CollabPopover(props: CollabPopoverProps) {
           title={SCAN_COPY[scanPurpose].title}
           hint={SCAN_COPY[scanPurpose].hint}
           onResult={handleScan}
-          onClose={() => setScanPurpose(null)}
+          onClose={() => {
+            beamRef.current?.reset()
+            setScanPurpose(null)
+          }}
         />
       )}
 
@@ -489,7 +541,6 @@ function P2PTab({
   onAcceptP2PAnswer,
   onAcceptP2POffer,
   onDisconnectP2P,
-  onMergeNotebookFile,
   scanned,
   onOpenScanner,
 }: CollabPopoverProps & ScanProps) {
@@ -498,8 +549,6 @@ function P2PTab({
   const [offerInput, setOfferInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [localError, setLocalError] = useState('')
-  const [mergeStatus, setMergeStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
   const handledScanRef = useRef(0)
 
   // A scanned invite generates our reply immediately; a scanned reply connects immediately.
@@ -545,19 +594,6 @@ function P2PTab({
     }
   }
 
-  const onPickFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    setMergeStatus(null)
-    try {
-      await onMergeNotebookFile(file)
-      setMergeStatus({ tone: 'ok', text: `Merged ${file.name}. Your own drawings were kept.` })
-    } catch (err) {
-      setMergeStatus({ tone: 'error', text: errorMessage(err, 'That file could not be merged.') })
-    }
-  }
-
   const error = localError || (p2pState === 'error' ? p2pError || 'The direct connection failed.' : '')
   const errorRef = useRef<HTMLParagraphElement>(null)
   // Errors render below the steps; bring them into view so a failed scan is never silent.
@@ -571,7 +607,7 @@ function P2PTab({
   return (
     <div className="markr-collab-section">
       <p className="markr-collab-badge">
-        <Radio size={13} /> Direct device-to-device WebRTC · Works without internet
+        <Radio size={13} /> Live direct link · needs both devices on one network or hotspot (no internet)
       </p>
 
       {p2pState === 'connected' ? (
@@ -772,24 +808,148 @@ function P2PTab({
         </p>
       )}
 
-      <div className="markr-collab-airgap">
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".json,.markr.json,application/json"
-          hidden
-          onChange={onPickFile}
-        />
-        <button type="button" className="markr-collab-btn markr-collab-btn-ghost markr-collab-btn-block" onClick={() => fileRef.current?.click()}>
-          <FileUp size={14} /> Air-gapped merge (.markr.json)
-        </button>
-        <small>No network at all? Export a notebook on one device, then merge it here. Nothing is overwritten.</small>
-        {mergeStatus && (
-          <p className={mergeStatus.tone === 'ok' ? 'markr-collab-success' : 'markr-collab-error'} role="status">
-            {mergeStatus.text}
-          </p>
-        )}
+      <p className="markr-collab-note">
+        No shared network at all? Use the <b>No Network</b> tab to send by camera or AirDrop / Quick Share.
+      </p>
+    </div>
+  )
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+
+function NoNetworkTab({
+  onCreateBeam,
+  onShareNotebook,
+  onMergeNotebookFile,
+  onOpenScanner,
+}: CollabPopoverProps & Pick<ScanProps, 'onOpenScanner'>) {
+  const [beam, setBeam] = useState<EncodedBeam | null>(null)
+  const [busy, setBusy] = useState<'beam' | 'share' | null>(null)
+  const [status, setStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const startBeam = async () => {
+    setBusy('beam')
+    setStatus(null)
+    try {
+      setBeam(await onCreateBeam())
+    } catch (err) {
+      setStatus({ tone: 'error', text: errorMessage(err, 'Could not prepare the QR beam.') })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const share = async () => {
+    setBusy('share')
+    setStatus(null)
+    try {
+      const result = await onShareNotebook()
+      if (result === 'shared') setStatus({ tone: 'ok', text: 'Sent. On the other device, open the file with "Merge a received notebook" below.' })
+      else if (result === 'downloaded')
+        setStatus({ tone: 'ok', text: 'Saved as a .markr.json file. Move it to the other device (USB, AirDrop, SD card) and merge it there.' })
+    } catch (err) {
+      setStatus({ tone: 'error', text: errorMessage(err, 'Could not share this notebook.') })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const onPickFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setStatus(null)
+    try {
+      await onMergeNotebookFile(file)
+      setStatus({ tone: 'ok', text: `Merged ${file.name}. Your own drawings were kept.` })
+    } catch (err) {
+      setStatus({ tone: 'error', text: errorMessage(err, 'That file could not be merged.') })
+    }
+  }
+
+  return (
+    <div className="markr-collab-section">
+      <p className="markr-collab-badge">
+        <QrCode size={13} /> No Wi-Fi, no hotspot, no internet — works in airplane mode
+      </p>
+
+      <div className="markr-collab-steps">
+        <div className="markr-collab-step">
+          <span className="markr-collab-step-num">
+            <QrCode size={12} />
+          </span>
+          <div>
+            <p>
+              <b>Camera beam.</b> One screen plays the notebook as moving QR codes; the other device's camera reads
+              them and merges. Nothing is overwritten.
+            </p>
+            <div className="markr-collab-row">
+              <button
+                type="button"
+                className="markr-collab-btn markr-collab-btn-primary"
+                onClick={startBeam}
+                disabled={busy !== null}
+              >
+                {busy === 'beam' ? <RefreshCw size={14} className="markr-collab-spin" /> : <QrCode size={14} />}
+                Beam this notebook
+              </button>
+              <button
+                type="button"
+                className="markr-collab-btn markr-collab-btn-secondary"
+                onClick={() => onOpenScanner('beam')}
+                disabled={busy !== null}
+              >
+                <ScanQrCode size={14} /> Receive by camera
+              </button>
+            </div>
+            <small className="markr-collab-hint">To sync both ways, swap roles once the first beam lands.</small>
+          </div>
+        </div>
+
+        <div className="markr-collab-step">
+          <span className="markr-collab-step-num">
+            <Share2 size={12} />
+          </span>
+          <div>
+            <p>
+              <b>AirDrop / Quick Share.</b> Sends the whole notebook (including images) phone-to-phone over the
+              device's own radio link, no network needed.
+            </p>
+            <button
+              type="button"
+              className="markr-collab-btn markr-collab-btn-ghost markr-collab-btn-block"
+              onClick={share}
+              disabled={busy !== null}
+            >
+              {busy === 'share' ? <RefreshCw size={14} className="markr-collab-spin" /> : <Share2 size={14} />}
+              Send with AirDrop / Quick Share
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".json,.markr.json,application/json"
+              hidden
+              onChange={onPickFile}
+            />
+            <button
+              type="button"
+              className="markr-collab-btn markr-collab-btn-ghost markr-collab-btn-block"
+              onClick={() => fileRef.current?.click()}
+            >
+              <FileUp size={14} /> Merge a received notebook (.markr.json)
+            </button>
+          </div>
+        </div>
       </div>
+
+      {status && (
+        <p className={status.tone === 'ok' ? 'markr-collab-success' : 'markr-collab-error'} role="status">
+          {status.text}
+        </p>
+      )}
+
+      {beam && <BeamSender beam={beam} onClose={() => setBeam(null)} />}
     </div>
   )
 }

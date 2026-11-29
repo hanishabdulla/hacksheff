@@ -512,7 +512,7 @@ export class WebRtcP2PTransport implements CollabTransport {
       if (this.pc !== pc || this.isOpen) return
       this.fail(
         null,
-        "Couldn't reach the other device directly. Put both devices on the same Wi-Fi or phone hotspot (some venue Wi-Fi blocks device-to-device links), then create a new invite."
+        "Couldn't reach the other device: a live link needs both on one network or hotspot. With no network at all, use the No Network tab to send by camera or AirDrop / Quick Share."
       )
     }, P2P_CONNECT_TIMEOUT_MS)
   }

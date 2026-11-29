@@ -1466,6 +1466,9 @@ function NotebookWorkspace({
           onAcceptP2POffer={collab.acceptP2POffer}
           onDisconnectP2P={collab.disconnectP2P}
           onMergeNotebookFile={collab.mergeNotebookFile}
+          onCreateBeam={collab.createBeam}
+          onMergeBeamSnapshot={collab.mergeBeamSnapshot}
+          onShareNotebook={collab.shareNotebook}
           onClose={() => setCollabOpen(false)}
         />
       )}

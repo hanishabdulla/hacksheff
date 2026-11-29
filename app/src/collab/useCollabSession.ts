@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor, TLRecord } from 'tldraw'
-import { parsePortableNotebook } from '../notebook/portableNotebook'
+import {
+  downloadPortableNotebook,
+  exportPortableNotebook,
+  parsePortableNotebook,
+} from '../notebook/portableNotebook'
+import { encodeBeam, type EncodedBeam } from './qrBeam'
 import {
   bindEditorCollab,
   captureDocumentSnapshot,
@@ -12,6 +17,7 @@ import {
   type CollabMode,
   type CollabPeer,
   type CollabTransport,
+  type DocumentSnapshot,
 } from './protocol'
 import { CloudLanCollabTransport } from './cloudTransport'
 import { WebRtcP2PTransport, type P2PState } from './p2pWebRtc'
@@ -244,6 +250,55 @@ export function useCollabSession({
     [editor, onNotice]
   )
 
+  /** Packs this notebook into looping QR frames for camera-only transfer (no network at all). */
+  const createBeam = useCallback(async (): Promise<EncodedBeam> => {
+    if (!editor) throw new Error('Notebook is still loading.')
+    return encodeBeam(captureDocumentSnapshot(editor))
+  }, [editor])
+
+  /** Non-destructively merges a notebook received over a QR beam. */
+  const mergeBeamSnapshot = useCallback(
+    (snapshot: DocumentSnapshot): number => {
+      if (!editor) throw new Error('Notebook is still loading.')
+      const merged = mergeRemoteSnapshot(editor, snapshot)
+      onNotice?.(`Received ${merged} items by camera — your own work was kept. No network used.`)
+      return merged
+    },
+    [editor, onNotice]
+  )
+
+  /**
+   * Sends this notebook through the OS share sheet (AirDrop, Quick Share / Nearby Share), which
+   * work device-to-device with no Wi-Fi network. Falls back to a file download.
+   */
+  const shareNotebook = useCallback(async (): Promise<'shared' | 'downloaded' | 'cancelled'> => {
+    if (!editor) throw new Error('Notebook is still loading.')
+    // No IndexedDB/vault reads here: the share sheet must open within the tap's user activation.
+    const bundle = await exportPortableNotebook(editor, {
+      title: noteTitle,
+      vaultStorage: null,
+      audioEntries: [],
+    })
+    const slug =
+      (noteTitle || 'markr-notebook')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'markr-notebook'
+    const file = new File([JSON.stringify(bundle)], `${slug}.markr.json`, { type: 'application/json' })
+    const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean }
+    if (typeof nav.share === 'function' && nav.canShare?.({ files: [file] })) {
+      try {
+        await nav.share({ files: [file], title: bundle.title })
+        return 'shared'
+      } catch (err) {
+        if ((err as DOMException)?.name === 'AbortError') return 'cancelled'
+        /* Fall through to download if the share sheet itself failed. */
+      }
+    }
+    downloadPortableNotebook(bundle, noteTitle)
+    return 'downloaded'
+  }, [editor, noteTitle])
+
   const remotePeerCount = useMemo(
     () => peers.filter((p) => p.peerId !== selfPeer.peerId).length,
     [peers, selfPeer.peerId]
@@ -266,5 +321,8 @@ export function useCollabSession({
     acceptP2POffer,
     disconnectP2P: teardownAll,
     mergeNotebookFile,
+    createBeam,
+    mergeBeamSnapshot,
+    shareNotebook,
   }
 }

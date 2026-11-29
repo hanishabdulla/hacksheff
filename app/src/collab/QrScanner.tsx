@@ -112,14 +112,17 @@ function cameraLabel(device: MediaDeviceInfo, index: number): string {
   return label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '')
 }
 
+export type ScanResult = true | string | { progress: number; message: string }
+
 export interface QrScannerProps {
   title?: string
   hint?: string
   /**
-   * Called with every decoded QR payload. Resolve `true` to close the scanner, or a string to show
-   * as an inline message while scanning continues (e.g. "That's not a markr code").
+   * Called with every decoded QR payload. Resolve `true` to close the scanner, a string to show
+   * as an inline message while scanning continues (e.g. "That's not a markr code"), or a progress
+   * object for multi-frame codes (QR beam) to keep collecting frames with a progress bar.
    */
-  onResult: (text: string) => Promise<true | string>
+  onResult: (text: string) => Promise<ScanResult>
   onClose: () => void
 }
 
@@ -142,6 +145,7 @@ export function QrScanner({ title = 'Scan QR code', hint, onResult, onClose }: Q
   const [requestedId, setRequestedId] = useState<string>('')
   const [activeId, setActiveId] = useState<string>('')
   const [restartKey, setRestartKey] = useState(0)
+  const [progress, setProgress] = useState<number | null>(null)
 
   if (!canvasRef.current && typeof document !== 'undefined') {
     canvasRef.current = document.createElement('canvas')
@@ -159,9 +163,15 @@ export function QrScanner({ title = 'Scan QR code', hint, onResult, onClose }: Q
       const last = lastRejectedRef.current
       if (last && last.text === text && Date.now() - last.at < 2500) return false
       busyRef.current = true
-      setStatus('checking')
+      // Only show "Reading code…" if handling is slow; beam frames are handled in ~1ms.
+      const slowTimer = setTimeout(() => setStatus((s) => (s === 'scanning' ? 'checking' : s)), 250)
       try {
         const result = await onResultRef.current(text)
+        if (typeof result === 'object') {
+          setProgress(result.progress)
+          setMessage(result.message)
+          return false
+        }
         if (result === true) {
           try {
             navigator.vibrate?.(40)
@@ -180,6 +190,7 @@ export function QrScanner({ title = 'Scan QR code', hint, onResult, onClose }: Q
         setMessage(err instanceof Error && err.message ? err.message : 'That code could not be used.')
         return false
       } finally {
+        clearTimeout(slowTimer)
         busyRef.current = false
         setStatus((s) => (s === 'checking' ? (streamRef.current ? 'scanning' : 'no-camera') : s))
       }
@@ -369,6 +380,18 @@ export function QrScanner({ title = 'Scan QR code', hint, onResult, onClose }: Q
           )}
         </div>
 
+        {progress !== null && (
+          <div
+            className="markr-qr-progress"
+            role="progressbar"
+            aria-label="QR beam received"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress * 100)}
+          >
+            <span style={{ width: `${Math.round(progress * 100)}%` }} />
+          </div>
+        )}
         <p className="markr-qr-hint" role="status" aria-live="polite">
           {message || hint || 'Point the camera at a markr QR code. It scans automatically.'}
         </p>
