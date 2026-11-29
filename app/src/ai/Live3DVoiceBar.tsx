@@ -13,6 +13,7 @@ export interface Live3DVoiceBarProps {
   actionChip: string
   darkSurface?: boolean
   bottomOffset?: number
+  onRetry?: () => void
   onToggleMute: () => void
   onStop: () => void
   onSendText: (text: string) => void
@@ -30,6 +31,7 @@ export function Live3DVoiceBar({
   actionChip,
   darkSurface = false,
   bottomOffset,
+  onRetry,
   onToggleMute,
   onStop,
   onSendText,
@@ -102,6 +104,7 @@ export function Live3DVoiceBar({
         </div>
 
         <div className="live3d-controls">
+          {isError && onRetry && <button type="button" className="markr-primary" onClick={onRetry}>Try again</button>}
           {!isError && !isConnecting && (
             <>
               <button

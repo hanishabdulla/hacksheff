@@ -9,7 +9,7 @@ export type InteractionMode = 'VIEW' | 'SECTION' | 'INSPECT' | 'EXPLODE'
 export type RadialMenuItem = 'VIEW' | 'SECTION' | 'INSPECT' | 'EXPLODE' | 'RESET'
 
 /** Chalk-native render styles: Paper (default) matches Chalk's warm ivory sheet */
-export type RenderMode = 'paper' | 'machined' | 'blueprint' | 'xray'
+export type RenderMode = 'paper' | 'machined' | 'blueprint' | 'xray' | 'graphite'
 
 export type ModelFormat =
   | 'STEP'
@@ -137,6 +137,7 @@ export interface PartCallout {
 }
 
 export interface PartSummary {
+  manifestPartId?: string
   id: number
   name: string
   visible: boolean

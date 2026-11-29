@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Pause, Play, Terminal, X } from 'lucide-react'
 import './copilot-ui.css'
 
@@ -16,7 +17,13 @@ export function CommandCaption({
   onCarryOn,
   onDismissBargeIn,
 }: CommandCaptionProps) {
-  const caption = commandCaption?.trim() ?? ''
+  const [visible, setVisible] = useState(true)
+  useEffect(() => {
+    setVisible(true)
+    const timer = setTimeout(() => setVisible(false), 4000)
+    return () => clearTimeout(timer)
+  }, [commandCaption])
+  const caption = visible ? commandCaption?.trim() ?? '' : ''
   if (!caption && !bargeInPrompt) return null
 
   const darkClass = darkSurface ? 'is-dark' : ''
@@ -25,7 +32,7 @@ export function CommandCaption({
     <div className={`cp-caption-stack ${darkClass}`.trim()} aria-live="polite">
       {caption && (
         <div className={`cp-command-caption ${darkClass}`.trim()} role="status">
-          <Terminal size={12} aria-hidden="true" />
+          <span className="markr-orb" aria-hidden="true" /><span className="markr-command-name">markr</span>
           <span className="cp-command-caption-text">{caption}</span>
         </div>
       )}

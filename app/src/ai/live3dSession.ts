@@ -116,8 +116,8 @@ export const PEARCE_LIVE_TOOLS: FunctionDeclaration[] = [
       properties: {
         mode: {
           type: Type.STRING,
-          enum: ['paper', 'machined', 'blueprint', 'xray'],
-          description: 'paper (warm notebook), machined (satin metal), blueprint (navy drafting), or xray (translucent internal view).',
+          enum: ['paper', 'machined', 'blueprint', 'xray', 'graphite'],
+          description: 'paper (warm notebook), machined (satin metal), blueprint (navy drafting), xray (translucent internal view), or graphite (dark steel).',
         },
       },
       required: ['mode'],

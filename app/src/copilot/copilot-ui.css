@@ -1,43 +1,28 @@
-/* Pearce Copilot — Monochrome Black & White UI System + Dark Stage Variants */
-
 :root,
-.pearce-panel {
-  --cp-bg: rgba(255, 255, 255, 0.94);
-  --cp-bg-solid: #ffffff;
-  --cp-surface: rgba(244, 245, 247, 0.94);
-  --cp-ink: #111317;
-  --cp-muted: #525866;
-  --cp-subtle: #767d8c;
-  --cp-border: rgba(17, 19, 23, 0.16);
-  --cp-border-strong: rgba(17, 19, 23, 0.34);
-  --cp-inv-bg: #111317;
-  --cp-inv-fg: #ffffff;
-  --cp-hover-bg: rgba(17, 19, 23, 0.07);
-  --cp-shadow: 0 10px 28px rgba(17, 19, 23, 0.12);
+.pearce-panel,
+.pearce-panel[data-theme="light"] {
+  --cp-stage:#ECEBE6; --cp-grid:#1113180B; --cp-glow:#F8F7F3;
+  --cp-surface:#F8F7F3; --cp-bg:#FFFFFFC9; --cp-bg-solid:#FFFFFF;
+  --cp-ink:#111318; --cp-muted:#3A3E46; --cp-subtle:#565A62;
+  --cp-border:#1113181A; --cp-border-strong:#11131866;
+  --cp-inv-bg:#111318; --cp-inv-fg:#F4F3EF; --cp-inv-edge:transparent; --cp-scrim:#111318EB;
+  --cp-ember:#FF5B1F; --cp-on-ember:#0E1014; --cp-ember-text:#C2410C;
+  --cp-switch-off:#C9C8C2; --cp-switch-on:#111318; --cp-knob:#FFFFFF;
+  --cp-shadow:0 24px 50px -30px #11131866; --cp-shadow-color:#111318; --cp-hover-bg:#11131809; --cp-status:#1F9D55; --cp-idle:#9AA0AB;
 }
-
+.pearce-panel[data-theme="dark"],
 .pearce-panel.is-dark-stage,
-.cp-onboarding.is-dark,
-.cp-caption-stack.is-dark,
-.cp-command-caption.is-dark,
-.cp-bargein-pill.is-dark,
-.cp-radial-dwell.is-dark,
 .cp-radial-menu.is-dark,
-.cp-tour-bar.is-dark,
-.cp-offline-bar.is-dark,
-.cp-dev-manifest.is-dark {
-  --cp-bg: rgba(13, 15, 19, 0.92);
-  --cp-bg-solid: #0d0f13;
-  --cp-surface: rgba(24, 27, 33, 0.92);
-  --cp-ink: #f5f6f8;
-  --cp-muted: #b0b6c2;
-  --cp-subtle: #888f9e;
-  --cp-border: rgba(255, 255, 255, 0.2);
-  --cp-border-strong: rgba(255, 255, 255, 0.42);
-  --cp-inv-bg: #f5f6f8;
-  --cp-inv-fg: #0d0f13;
-  --cp-hover-bg: rgba(255, 255, 255, 0.12);
-  --cp-shadow: 0 12px 32px rgba(0, 0, 0, 0.44);
+.cp-radial-dwell.is-dark {
+  --cp-stage:#0A0C10; --cp-grid:#FFFFFF09; --cp-glow:#172030;
+  --cp-surface:#12161D; --cp-bg:#151A22D9; --cp-bg-solid:#1A1F28;
+  --cp-ink:#EDEBE5; --cp-muted:#B3B8C1; --cp-subtle:#8A909A;
+  --cp-border:#FFFFFF14; --cp-border-strong:#FFFFFF2E;
+  --cp-inv-bg:#232A35; --cp-inv-fg:#EDEBE5; --cp-inv-edge:#FFFFFF1F; --cp-scrim:#1A202AF0;
+  --cp-ember:#FF5B1F; --cp-on-ember:#0E1014; --cp-ember-text:#FF8A5C;
+  --cp-switch-off:#2A303B; --cp-switch-on:#8A95A8; --cp-knob:#EDEBE5;
+  --cp-shadow:0 24px 50px -24px #000000B3; --cp-shadow-color:#000000; --cp-hover-bg:#FFFFFF09; --cp-status:#1F9D55; --cp-idle:#9AA0AB;
+  color-scheme: dark;
 }
 
 /* 1. Judge Onboarding Quick-Start Card */
@@ -195,10 +180,10 @@
 }
 .cp-step-done .cp-step-check { color: var(--cp-muted); }
 .cp-step-item[data-active='true'] {
-  border-color: rgb(255 120 75 / 35%);
-  background: rgb(255 120 75 / 9%);
+  border-color: color-mix(in srgb, var(--cp-ember) 35%, transparent);
+  background: color-mix(in srgb, var(--cp-ember) 9%, transparent);
 }
-.cp-step-item[data-active='true'] .cp-step-check { color: #ff784b; }
+.cp-step-item[data-active='true'] .cp-step-check { color: var(--cp-ember-text); }
 .cp-step-copy { display: flex; flex-direction: column; gap: 3px; }
 .cp-step-copy small { font-size: 10px; font-weight: 400; color: var(--cp-muted); }
 .cp-onboarding.is-complete .cp-step-list { display: none; }
@@ -302,7 +287,7 @@
 .cp-radial-dwell > svg:first-child { position: absolute; inset: 0; transform: rotate(-90deg); }
 .cp-radial-dwell-track, .cp-radial-dwell-arc { fill: none; stroke-width: 2.5; }
 .cp-radial-dwell-track { stroke: var(--cp-border); }
-.cp-radial-dwell-arc { stroke: #ff784b; stroke-linecap: round; transition: stroke-dashoffset 60ms linear; }
+.cp-radial-dwell-arc { stroke: var(--cp-ember-text); stroke-linecap: round; transition: stroke-dashoffset 60ms linear; }
 .cp-dwell-hand { position: absolute; left: 20px; top: 20px; }
 .cp-radial-dwell > span {
   position: absolute;
@@ -319,7 +304,7 @@
 }
 .cp-radial-menu {
   --cp-wheel-scale: 1;
-  --cp-gesture-accent: #ff784b;
+  --cp-gesture-accent: var(--cp-ember);
   position: absolute;
   width: 280px;
   height: 280px;
@@ -337,7 +322,7 @@
   inset: 0;
   border-radius: 50%;
   background: var(--cp-bg);
-  box-shadow: 0 16px 48px rgb(0 0 0 / 20%), 0 0 0 1px var(--cp-border);
+  box-shadow: 0 16px 48px color-mix(in srgb, var(--cp-shadow-color) 20%, transparent), 0 0 0 1px var(--cp-border);
   transform: scale(0.94);
   transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -349,7 +334,7 @@
   stroke-width: 0.7;
   transition: fill 110ms ease, stroke 110ms ease;
 }
-.cp-radial-sector.is-hovered path { fill: var(--cp-gesture-accent); stroke: var(--cp-gesture-accent); }
+.cp-radial-sector.is-hovered path { fill: var(--cp-bg-solid); stroke: var(--cp-gesture-accent); stroke-width: 2; }
 .cp-radial-label {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -365,7 +350,7 @@
   color: var(--cp-muted);
   transition: color 110ms ease;
 }
-.cp-radial-label.is-hovered { color: #171a20; }
+.cp-radial-label.is-hovered { color: var(--cp-ink); }
 .cp-radial-center {
   position: absolute;
   left: 50%;
@@ -395,7 +380,7 @@
   height: 8px;
   border-radius: 50%;
   background: var(--cp-ink);
-  box-shadow: 0 0 0 3px var(--cp-bg-solid), 0 1px 8px rgb(0 0 0 / 20%);
+  box-shadow: 0 0 0 3px var(--cp-bg-solid), 0 1px 8px color-mix(in srgb, var(--cp-shadow-color) 20%, transparent);
   transition: transform 70ms linear, opacity 100ms ease;
   will-change: transform;
 }
@@ -600,8 +585,8 @@
   color: var(--cp-muted);
 }
 .pearce-panel.is-dark-stage .cp-step-item[data-active='true'] {
-  border-color: rgb(255 120 75 / 35%);
-  background: rgb(255 120 75 / 9%);
+  border-color: color-mix(in srgb, var(--cp-ember) 35%, transparent);
+  background: color-mix(in srgb, var(--cp-ember) 9%, transparent);
 }
 
 .pearce-panel.is-dark-stage .cp-bargein-pill {

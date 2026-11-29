@@ -42,7 +42,7 @@ export function readCadState(raw: unknown): CadAssemblyState | null {
   )
     return null
   if (
-    !['paper', 'machined', 'blueprint', 'xray'].includes(s.renderMode) ||
+    !['paper', 'machined', 'blueprint', 'xray', 'graphite'].includes(s.renderMode) ||
     !['VIEW', 'SECTION', 'INSPECT', 'EXPLODE'].includes(s.interactionMode)
   )
     return null

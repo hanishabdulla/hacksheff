@@ -2,25 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Camera,
-  ExternalLink,
   Eye,
   EyeOff,
-  Hand,
-  Layers,
   LoaderCircle,
   MessageSquare,
-  Mic,
-  RotateCcw,
   Scissors,
-  SlidersHorizontal,
-  Sparkles,
-  Upload,
-  Volume2,
-  VolumeX,
   X,
-  Crosshair,
-  Orbit,
-  Maximize2,
 } from 'lucide-react'
 import { PearceStageViewer } from './viewer'
 import { cadAssetId, readCadState, type CadAssemblyState } from './persistence'
@@ -93,8 +80,9 @@ import { PEARCE_LIVE_TOOLS, type Live3DToolResult } from '../ai/live3dSession'
 import { useLive3DVoice } from '../ai/useLive3DVoice'
 import { Live3DVoiceBar } from '../ai/Live3DVoiceBar'
 import './pearce-panel.css'
-
-const PEARCE_URL = 'https://pearce.cydev.cfd'
+import './markr-workspace.css'
+import { WorkspaceChrome } from './WorkspaceChrome'
+import { useAppearance } from './appearance'
 
 export type { PearceSavedAsset }
 
@@ -370,7 +358,17 @@ export function PearcePanel({
     pullApart: false,
   })
   const [cameraUnavailable, setCameraUnavailable] = useState(false)
-  const [renderMode, setRenderMode] = useState<RenderMode>('paper')
+  const { appearance, setAppearance, theme } = useAppearance()
+  const explicitRenderModeRef = useRef(Boolean(initialStateRef.current?.renderMode))
+  const [renderMode, setRenderMode] = useState<RenderMode>(() => initialStateRef.current?.renderMode || (theme === 'dark' ? 'graphite' : 'paper'))
+  const renderModeRef = useRef(renderMode)
+  renderModeRef.current = renderMode
+  useEffect(() => {
+    if (explicitRenderModeRef.current) return
+    const mode = theme === 'dark' ? 'graphite' : 'paper'
+    setRenderMode(mode)
+    viewerRef.current?.setRenderMode(mode)
+  }, [theme])
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('VIEW')
   const [trackingState, setTrackingState] = useState<'off' | 'loading' | 'live' | 'error'>('off')
   const [trackingNote, setTrackingNote] = useState('')
@@ -556,9 +554,10 @@ export function PearcePanel({
         }
         case 'set_render_mode': {
           const mode = String(args.mode ?? 'paper') as RenderMode
-          if (!['paper', 'machined', 'blueprint', 'xray'].includes(mode)) {
+          if (!['paper', 'machined', 'blueprint', 'xray', 'graphite'].includes(mode)) {
             return { response: { ok: false, error: `Unknown render mode "${mode}"` } }
           }
+          explicitRenderModeRef.current = true
           setRenderMode(mode)
           v.setRenderMode(mode)
           sfxRef.current?.modeSwitch()
@@ -567,6 +566,7 @@ export function PearcePanel({
             machined: 'Machined view',
             blueprint: 'Blueprint view',
             xray: 'X-Ray view',
+            graphite: 'Graphite view',
           }
           return {
             response: { ok: true, renderMode: mode },
@@ -768,7 +768,6 @@ export function PearcePanel({
           executor: copilotExecutorRef.current,
           events: copilotBusRef.current!,
           speak: (text, onEnd) => {
-            setCommandCaption(text)
             offlineVoiceRef.current?.speak(text, onEnd)
           },
           stopSpeech: () => {
@@ -935,6 +934,7 @@ export function PearcePanel({
     let tracker: HandTracker
     try {
       viewer = new PearceStageViewer(stage)
+      viewer.setRenderMode(renderModeRef.current)
       hud = new PearceHudRenderer(hudCanvas, stage)
       tracker = new HandTracker(video)
     } catch (err) {
@@ -961,7 +961,7 @@ export function PearcePanel({
     copilotExecutorRef.current = copilotExecutor
 
     const unsubscribeBus = copilotBus.on('commandExecuted', (ev) => {
-      if (ev.result.caption) {
+      if (ev.result.caption && ev.command !== 'get_state') {
         setCommandCaption(ev.result.caption)
       }
       const st = copilotExecutor.getState().result
@@ -982,6 +982,7 @@ export function PearcePanel({
     viewer.setOnContextLost((lost) => setContextLost(lost))
     viewer.setOnPartSelected((partId) => {
       setSelectedPartId(partId)
+      if (partId !== null && viewer.currentInteractionMode === 'INSPECT') setPartsOpen(true)
       const picked = partId !== null ? viewer.getPartSummary(partId) : null
       liveVoiceRef.current.notifyInteraction(
         picked ? `Student clicked part "${picked.name}" (${picked.dimensions}).` : 'Student cleared part selection.'
@@ -1161,6 +1162,7 @@ export function PearcePanel({
       }
       if (!initialPreset) return
       if (initialPreset.renderMode) {
+        explicitRenderModeRef.current = true
         setRenderMode(initialPreset.renderMode)
         viewer.setRenderMode(initialPreset.renderMode)
       }
@@ -1542,6 +1544,7 @@ export function PearcePanel({
   }
 
   const handleRenderMode = (mode: RenderMode) => {
+    explicitRenderModeRef.current = true
     setRenderMode(mode)
     viewerRef.current?.setRenderMode(mode)
     liveVoiceRef.current.notifyInteraction(`Student switched shading to ${mode}.`)
@@ -1813,11 +1816,13 @@ export function PearcePanel({
     }
   }
 
-  const isDark = renderMode === 'blueprint' || renderMode === 'xray'
+  const isDark = theme === 'dark' || renderMode === 'blueprint' || renderMode === 'xray' || renderMode === 'graphite'
 
   return (
     <div
-      className={`pearce-panel ${isDark ? 'is-dark-stage' : ''}`}
+      className={`pearce-panel markr-workspace ${isDark ? 'is-dark-stage' : ''}`}
+      data-theme={isDark ? 'dark' : 'light'}
+      data-appearance={appearance}
       onDragOver={(e) => {
         e.preventDefault()
         setDraggingFile(true)
@@ -1834,180 +1839,53 @@ export function PearcePanel({
       {/* Hidden offscreen webcam element — strictly invisible */}
       <video ref={videoRef} className="pearce-hidden-video" playsInline muted autoPlay aria-hidden="true" />
 
-      {/* Top Chalk-styled header */}
-      <header className="pearce-header">
-        <div className="pearce-header-scroll">
-          <div className="pearce-head-left">
-            <span className="pearce-format-pill">{modelFormat}</span>
-            <span className="pearce-title" title={modelTitle}>
-              {modelTitle}
-            </span>
-            {modelMeta && <span className="pearce-meta">{modelMeta}</span>}
-          </div>
-
-          <div className="pearce-head-right">
-          <div className="pearce-segmented" role="group" aria-label="3D display style">
-            {(
-              [
-                ['paper', 'Paper'],
-                ['machined', 'Machined'],
-                ['blueprint', 'Blueprint'],
-                ['xray', 'X-Ray'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={renderMode === id ? 'active' : ''}
-                onClick={() => handleRenderMode(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            className={`pearce-btn live3d-trigger-btn ${liveVoice.isActive ? 'active' : ''}`}
-            onClick={liveVoice.toggle}
-            title="Real-time voice conversation with Chalk while it watches your 3D view"
-          >
-            <span
-              className={`live3d-trigger-dot ${
-                liveVoice.status === 'listening' || liveVoice.status === 'speaking' || liveVoice.status === 'muted'
-                  ? 'is-live'
-                  : liveVoice.status === 'connecting'
-                    ? 'is-connecting'
-                    : ''
-              }`}
-            />
-            <Mic size={14} />
-            <span>
-              {liveVoice.status === 'connecting'
-                ? 'Connecting…'
-                : liveVoice.isActive
-                  ? 'Live · End'
-                  : 'Talk to Chalk'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className={`pearce-btn ${shareViewWithAi ? 'active' : ''}`}
-            aria-pressed={shareViewWithAi}
-            onClick={() => setShareViewWithAi((v) => !v)}
-            title="CAD geometry and rendered views never leave the device unless enabled"
-          >
-            {shareViewWithAi ? <Eye size={13} /> : <EyeOff size={13} />}
-            <span>Share view with AI</span>
-          </button>
-
-          <button
-            type="button"
-            className={`pearce-btn ${trackingState === 'live' ? 'active' : ''}`}
-            onClick={() => void toggleTracking()}
-            title="On-device webcam hand tracking (no camera feed shown)"
-          >
-            <span
-              className={`pearce-track-dot ${
-                trackingState === 'live' ? 'live' : trackingState === 'loading' ? 'loading' : ''
-              }`}
-            />
-            <Hand size={14} />
-            <span>
-              {trackingState === 'live'
-                ? `Hands · ${handsCount}`
-                : trackingState === 'loading'
-                  ? 'Starting…'
-                  : 'Hand control'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className={`pearce-btn ${diagramOpen ? 'active' : ''}`}
-            onClick={() => {
-              if (!diagramSource) {
-                const sample = createSampleDiagram('flange')
-                setDiagramSource(sample)
-                setDiagramParams({ ...DEFAULT_DIAGRAM_PARAMS, mode: 'extrude' })
-              }
-              setDiagramOpen((v) => {
-                const next = !v
-                if (next && typeof window !== 'undefined' && window.innerWidth < 960) {
-                  setPartsOpen(false)
-                }
-                return next
-              })
-            }}
-            title="Convert 2D JPG/PNG CAD diagram to 3D piece & add to assembly"
-          >
-            <Sparkles size={14} />
-            <span>2D→3D</span>
-          </button>
-
-          <button
-            type="button"
-            className={`pearce-btn ${partsOpen ? 'active' : ''}`}
-            onClick={() => {
-              refreshParts()
-              setPartsOpen((v) => {
-                const next = !v
-                if (next && typeof window !== 'undefined' && window.innerWidth < 960) {
-                  setDiagramOpen(false)
-                }
-                return next
-              })
-            }}
-            title="Assembly parts tree"
-          >
-            <Layers size={14} />
-            <span>Parts ({parts.length})</span>
-          </button>
-
-          <button
-            type="button"
-            className="pearce-btn"
-            onClick={() => fileInputRef.current?.click()}
-            title="Import .step, .iges, .brep, .glb, .stl, .obj, or .jpg/.png diagram"
-          >
-            <Upload size={14} />
-            <span>Load</span>
-          </button>
-
-          {onUpdateAttachment && (
-            <button
-              type="button"
-              className="pearce-btn"
-              onClick={savePreviewToNotebook}
-              title="Update transparent 3D preview on notebook page"
-            >
-              <Camera size={14} />
-              <span>{savedFeedback ? 'Saved' : 'Save view'}</span>
-            </button>
-          )}
-
-          <a
-            className="pearce-external"
-            href={PEARCE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Open Pearce <ExternalLink size={13} />
-          </a>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          className="pearce-btn icon-only pearce-close-btn"
-          onClick={onClose}
-          aria-label="Close viewer"
-          title="Close viewer"
-        >
-          <X size={17} />
-        </button>
-      </header>
+      <WorkspaceChrome
+        title={modelTitle} partCount={parts.length}
+        verifiedCount={manifest?.parts.filter(p => p.verified).length}
+        offline={offGrid || isNetworkBlocked()} tracking={trackingState} hands={handsCount}
+        appearance={appearance} setAppearance={setAppearance}
+        renderMode={renderMode} setRenderMode={handleRenderMode}
+        interactionMode={interactionMode} setInteractionMode={handleInteractionMode}
+        shareView={shareViewWithAi} onShareView={() => setShareViewWithAi(v => !v)}
+        sfx={sfxOn} onSfx={() => setSfxOn(sfxRef.current?.toggle() ?? false)}
+        partsOpen={partsOpen} onParts={() => { refreshParts(); if (!partsOpen) handleInteractionMode('INSPECT'); setPartsOpen(v => !v); setDiagramOpen(false) }}
+        onHands={() => void toggleTracking()} onClose={onClose}
+        onReset={() => {
+          tourPlayerRef.current?.stop(); offlineVoiceRef.current?.stop(); setBargeInPrompt(false)
+          setSelectedPartId(null); setSelectedManifestPartId(null)
+          viewerRef.current?.endReassemblyChallenge(true); setReassemblyState(null)
+          copilotExecutorRef.current?.reset()
+          if (!copilotExecutorRef.current) viewerRef.current?.resetView(false)
+          handleInteractionMode('VIEW'); refreshParts(); sfxRef.current?.reset()
+        }}
+        onImport={() => fileInputRef.current?.click()}
+        onSave={onUpdateAttachment ? savePreviewToNotebook : undefined} saved={savedFeedback}
+        onExplode={() => {
+          const v = viewerRef.current
+          if (!v) return
+          const expand = v.explodeFactor < 0.1
+          v.setExploded(expand)
+          handleInteractionMode(expand ? 'EXPLODE' : 'VIEW')
+          sfxRef.current?.engage()
+        }}
+        rebuildActive={Boolean(reassemblyState?.active)}
+        onRebuild={() => {
+          const v = viewerRef.current
+          if (!v) return
+          if (reassemblyState?.active) { v.endReassemblyChallenge(true); setReassemblyState(null); return }
+          tourPlayerRef.current?.stop(); liveVoice.stop(); setBargeInPrompt(false)
+          v.startReassemblyChallenge(); setInteractionMode('INSPECT'); setSelectedPartId(null)
+          const st = v.getAssemblyStatus()
+          setReassemblyState({ active: true, total: st.total, fitted: st.fitted, disassembled: st.disassembled, completed: false })
+          setOnboardingVisible(false); setPartsOpen(false)
+        }}
+        onConvert={() => {
+          setDiagramOpen(true); setPartsOpen(false)
+          if (!diagramSource) setDiagramSource(createSampleDiagram('flange'))
+        }}
+        modelId={selectedCatalogId} onModel={id => void loadCatalogById(id)}
+        onHelp={() => { setOnboardingVisible(true); setPartsOpen(false); setDiagramOpen(false) }}
+      />
 
       {/* Main 3D Stage */}
       <div
@@ -2019,28 +1897,8 @@ export function PearcePanel({
       >
         <canvas ref={hudCanvasRef} className="pearce-hud-canvas" />
 
-        <div className="pearce-stage-top">
-          <span className="pearce-stage-pill" role={loadError ? 'alert' : 'status'}>
-            <span>{loadError || trackingNote || statusLine}</span>
-            {trackingState === 'live' && <code>· no video shown</code>}
-          </span>
-
-          <select
-            className="pearce-catalog-select"
-            aria-label="Choose bundled CAD assembly"
-            value={selectedCatalogId}
-            onChange={(e) => {
-              if (e.target.value) void loadCatalogById(e.target.value)
-            }}
-          >
-            <option value="">{selectedCatalogId ? 'Library models' : `Current: ${modelTitle}`}</option>
-            {MODEL_CATALOG.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name} ({m.format})
-              </option>
-            ))}
-          </select>
-        </div>
+        {(loadError || trackingNote) && <div className="markr-stage-notice" role="status">{loadError || trackingNote}</div>}
+        <div className="markr-stage-metadata"><span>{modelMeta}</span><span>{statusLine}</span></div>
 
         {loadingText && !stageError && (
           <div className="pearce-loading-scrim" aria-live="polite">
@@ -2147,13 +2005,14 @@ export function PearcePanel({
 
         <Live3DVoiceBar
           status={liveVoice.status}
-          detail={liveVoice.detail}
+          detail={liveVoice.detail.replace(/\bChalk\b/g, 'markr')}
           muted={liveVoice.muted}
           micLevel={liveVoice.micLevel}
           aiLevel={liveVoice.aiLevel}
           caption={liveVoice.caption}
           actionChip={liveVoice.actionChip}
-          darkSurface={renderMode === 'blueprint' || renderMode === 'xray'}
+          darkSurface={isDark}
+          onRetry={liveVoice.toggle}
           onToggleMute={liveVoice.toggleMute}
           onStop={liveVoice.stop}
           onSendText={liveVoice.sendText}
@@ -2349,6 +2208,7 @@ export function PearcePanel({
           <aside className="pearce-drawer" aria-label="CAD assembly parts">
             <div className="pearce-drawer-head">
               <span>Assembly · {parts.length} parts</span>
+              <button aria-label="Close parts" onClick={() => setPartsOpen(false)}><X size={17} /></button>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   type="button"
@@ -2371,6 +2231,27 @@ export function PearcePanel({
                 </button>
               </div>
             </div>
+            {selectedPartId !== null && (() => {
+              const selected = parts.find(p => p.id === selectedPartId)
+              const entry = manifest?.parts.find(p => p.id === selected?.manifestPartId)
+              return selected && <section className="markr-inspector">
+                <div className="markr-section-label">PART INSPECTOR</div>
+                <h2>{entry?.displayName || selected.name}</h2>
+                {entry && <><span className="markr-mapping">{entry.verified ? 'Mapping verified' : 'Mapping unverified'}</span>
+                  <h3>PURPOSE</h3><p>{entry.function}</p><h3>CONNECTS TO</h3>
+                  <div className="markr-connections">{entry.connectsTo.map(id => {
+                    const connected = manifest?.parts.find(p => p.id === id)
+                    return connected && <button key={id} onClick={() => { copilotExecutorRef.current?.select(id); copilotExecutorRef.current?.focus(id) }}>{connected.displayName}<small>{connected.verified ? '' : 'unverified'}</small></button>
+                  })}</div>
+                  <div className="markr-inspector-actions">
+                    <button onClick={() => copilotExecutorRef.current?.isolate([entry.id])}>Isolate</button>
+                    <button onClick={() => copilotExecutorRef.current?.focus(entry.id)}>Focus</button>
+                    <button onClick={() => { viewerRef.current?.togglePartVisibility(selected.id); refreshParts() }}>Hide / show</button>
+                    <button onClick={() => viewerRef.current?.reassemblePartById(selected.id)}>Put back</button>
+                  </div>
+                </>}
+              </section>
+            })()}
             <div className="pearce-drawer-body">
               {parts.map((p) => (
                 <div
@@ -2421,7 +2302,7 @@ export function PearcePanel({
                     onClick={() => void askChalkAboutPart()}
                   >
                     <MessageSquare size={13} />
-                    <span>{tutorNote?.loading ? 'Asking Chalk…' : 'Ask Chalk about this part'}</span>
+                    <span>{tutorNote?.loading ? 'Asking Chalk…' : 'Ask markr about this part'}</span>
                   </button>
                 </div>
                 <div className="pearce-drawer-foot">
@@ -2516,7 +2397,7 @@ export function PearcePanel({
 
         <CommandCaption
           commandCaption={commandCaption}
-          bargeInPrompt={bargeInPrompt}
+          bargeInPrompt={false}
           darkSurface={isDark}
           onCarryOn={() => {
             setBargeInPrompt(false)
@@ -2534,18 +2415,20 @@ export function PearcePanel({
           }}
         />
 
-        {manifest && !stageError && !contextLost && (
-          <div
-            style={{
-              position: 'absolute',
-              left: 14,
-              bottom: 58,
-              zIndex: 9,
-              maxWidth: 'min(540px, calc(100% - 28px))',
-              pointerEvents: 'none',
-            }}
-          >
+        {!stageError && !contextLost && (
+          <div className="markr-dock-anchor" onPointerDown={e => e.stopPropagation()}>
             <OfflineControlsBar
+              hasTour={Boolean(tourState)}
+              narration={tourState?.currentStep?.say}
+              interrupted={bargeInPrompt}
+              onDismissInterrupt={() => { setBargeInPrompt(false); tourPlayerRef.current?.pause() }}
+              voiceActive={liveVoice.isActive}
+              onVoice={() => { setOnboardingVisible(false); tourPlayerRef.current?.stop(); setBargeInPrompt(false); liveVoice.toggle() }}
+              onCarryOn={() => {
+                setBargeInPrompt(false)
+                if (tourStateRef.current?.status === 'interrupted') tourPlayerRef.current?.resume()
+                else if (liveVoiceRef.current.isActive) liveVoiceRef.current.sendText('Carry on from where we paused.')
+              }}
               offGrid={offGrid || isNetworkBlocked()}
               darkSurface={isDark}
               tourActive={Boolean(
@@ -2556,7 +2439,9 @@ export function PearcePanel({
               tourTotalSteps={tourState?.totalSteps ?? 0}
               tourStepTitle={tourState?.currentStep?.title}
               onStartTour={() => {
+                setOnboardingVisible(false)
                 setBargeInPrompt(false)
+                liveVoiceRef.current.stop()
                 tourPlayerRef.current?.start(0)
               }}
               onTourBack={() => {
@@ -2584,7 +2469,8 @@ export function PearcePanel({
               onRunChip={(chipId) => {
                 if (chipId === 'tour') {
                   setBargeInPrompt(false)
-                  tourPlayerRef.current?.start(0)
+                  liveVoiceRef.current.stop()
+                tourPlayerRef.current?.start(0)
                   return
                 }
                 const exec = copilotExecutorRef.current
@@ -2632,159 +2518,6 @@ export function PearcePanel({
           <PerfHud monitor={perfMonitorRef.current} darkSurface={isDark} />
         )}
       </div>
-
-      {/* Bottom Spatial Controls Bar */}
-      <footer className="pearce-footer">
-        <div className="pearce-foot-left">
-          <div className="pearce-segmented" role="group" aria-label="Interaction mode">
-            <button
-              type="button"
-              className={interactionMode === 'VIEW' ? 'active' : ''}
-              onClick={() => handleInteractionMode('VIEW')}
-            >
-              <Orbit size={12} /> View
-            </button>
-            <button
-              type="button"
-              className={interactionMode === 'SECTION' ? 'active' : ''}
-              onClick={() => handleInteractionMode('SECTION')}
-            >
-              <Scissors size={12} /> Section
-            </button>
-            <button
-              type="button"
-              className={interactionMode === 'INSPECT' ? 'active' : ''}
-              onClick={() => handleInteractionMode('INSPECT')}
-            >
-              <Crosshair size={12} /> Inspect
-            </button>
-            <button
-              type="button"
-              className={interactionMode === 'EXPLODE' ? 'active' : ''}
-              onClick={() => handleInteractionMode('EXPLODE')}
-            >
-              <Maximize2 size={12} /> Explode
-            </button>
-          </div>
-
-          <button
-            type="button"
-            className="pearce-btn"
-            onClick={() => {
-              viewerRef.current?.toggleExplode()
-              sfxRef.current?.engage()
-              const nextPct = Math.round((viewerRef.current?.explodeFactor ?? 0) > 0.1 ? 0 : 72)
-              liveVoiceRef.current.notifyInteraction(
-                nextPct > 0 ? 'Student exploded the 3D assembly.' : 'Student reassembled the 3D assembly.'
-              )
-            }}
-          >
-            <Maximize2 size={13} />
-            <span>Explode</span>
-          </button>
-
-          <button
-            type="button"
-            className={`pearce-btn ${reassemblyState?.active ? 'active' : ''}`}
-            disabled={parts.length < 2}
-            onClick={() => {
-              const v = viewerRef.current
-              if (!v) return
-              if (reassemblyState?.active) {
-                v.endReassemblyChallenge(true)
-                setReassemblyState(null)
-                sfxRef.current?.reset()
-                return
-              }
-              v.startReassemblyChallenge()
-              setInteractionMode('INSPECT')
-              setSelectedPartId(null)
-              const st = v.getAssemblyStatus()
-              setReassemblyState({
-                active: true,
-                total: st.total,
-                fitted: st.fitted,
-                disassembled: st.disassembled,
-                completed: false,
-              })
-              sfxRef.current?.modeSwitch()
-              liveVoiceRef.current.notifyInteraction(
-                `Student started the interactive Reassembly Challenge (${st.total} parts disassembled). Invite them to reassemble the pieces in order and explain their reasoning.`
-              )
-            }}
-            title="Disassemble all pieces so you can put the model back together and explain your reasoning"
-          >
-            <Layers size={13} />
-            <span>{reassemblyState?.active ? 'Assemble all' : 'Rebuild quiz'}</span>
-          </button>
-
-          <button
-            type="button"
-            className="cp-big-reset"
-            onClick={() => {
-              setSelectedPartId(null)
-              setSelectedManifestPartId(null)
-              viewerRef.current?.endReassemblyChallenge(true)
-              setReassemblyState(null)
-              copilotExecutorRef.current?.reset()
-              if (!copilotExecutorRef.current) {
-                viewerRef.current?.resetView(false)
-                handleInteractionModeRef.current('VIEW')
-              }
-              refreshParts()
-              sfxRef.current?.reset()
-            }}
-            title="Reset view, section cut, and assembly (R)"
-          >
-            <RotateCcw size={13} />
-            <span>Reset</span>
-          </button>
-
-          <button
-            type="button"
-            className={`pearce-btn icon-only ${sfxOn ? 'active' : ''}`}
-            onClick={() => setSfxOn(sfxRef.current?.toggle() ?? false)}
-            aria-label={sfxOn ? 'Mute tactile ticks' : 'Enable tactile ticks'}
-            title="Tactile audio ticks"
-          >
-            {sfxOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
-          </button>
-        </div>
-
-        <div className="pearce-foot-right">
-          <div className="pearce-gesture-legend">
-            <span className={activeAction === 'rotate' ? 'active' : ''}>● Pinch: Orbit</span>
-            <span className={activeAction === 'scale' || activeAction === 'explode' ? 'active' : ''}>
-              ●● 2-Pinch: Scale / Explode
-            </span>
-            <span className={activeAction === 'dwell' || activeAction === 'radial_menu' ? 'active' : ''}>
-              ✋ Palm 0.6s: Menu
-            </span>
-            <span
-              className={
-                activeAction === 'section' ||
-                activeAction === 'inspect_hover' ||
-                activeAction === 'inspect_grab'
-                  ? 'active'
-                  : ''
-              }
-            >
-              ● Pinch: Slice / Pull
-            </span>
-          </div>
-          <button
-            type="button"
-            className="pearce-btn"
-            onClick={() => {
-              setDiagramOpen(true)
-              if (!diagramSource) setDiagramSource(createSampleDiagram('flange'))
-            }}
-          >
-            <SlidersHorizontal size={13} />
-            <span>Add 2D piece</span>
-          </button>
-        </div>
-      </footer>
 
       <input
         ref={fileInputRef}

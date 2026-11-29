@@ -53,10 +53,11 @@ function measureLayoutSize(el: HTMLElement): { width: number; height: number } {
 }
 
 const THEME_BG: Record<RenderMode, number> = {
-  paper: 0xf6f4ee,
+  paper: 0xecebe6,
   machined: 0xedeae3,
   blueprint: 0x34425c,
   xray: 0x0b0e14,
+  graphite: 0x0a0c10,
 }
 
 export class PearceStageViewer {
@@ -67,6 +68,8 @@ export class PearceStageViewer {
   private camera: THREE.PerspectiveCamera
   private resizeObserver: ResizeObserver
 
+  private hemisphere = new THREE.HemisphereLight(0xfffdf8, 0xb8c0cc, 1.35)
+  private graphiteRim = new THREE.DirectionalLight(0xa9bfff, 1.6)
   private materials: ChalkCadMaterials
   private removedParts = new Map<string, SavedCadPart>()
   private exploder = new AssemblyExploder()
@@ -207,8 +210,10 @@ export class PearceStageViewer {
       canvas.removeEventListener('webglcontextrestored', onContextRestored, false)
     }
 
-    const hemi = new THREE.HemisphereLight(0xfffdf8, 0xb8c0cc, 1.35)
-    this.scene.add(hemi)
+    this.scene.add(this.hemisphere)
+    this.graphiteRim.position.set(3, 1.75, 3.5)
+    this.graphiteRim.visible = false
+    this.scene.add(this.graphiteRim)
 
     const keyLight = new THREE.DirectionalLight(0xffffff, 2.35)
     keyLight.position.set(-3.5, 4.5, 4.0)
@@ -467,7 +472,7 @@ export class PearceStageViewer {
   }
 
   get isDarkTheme(): boolean {
-    return this.renderMode === 'blueprint' || this.renderMode === 'xray'
+    return this.renderMode === 'blueprint' || this.renderMode === 'xray' || this.renderMode === 'graphite'
   }
 
   getRenderStats(): { drawCalls: number; triangles: number; pixelRatio: number } {
@@ -661,6 +666,7 @@ export class PearceStageViewer {
   getPartSummaries(): PartSummary[] {
     return this.exploder.parts.map((p) => ({
       id: p.id,
+      manifestPartId: p.manifestPartId,
       name: p.name,
       visible: p.object.visible,
       dimensions: this.formatDims(p.size),
@@ -775,6 +781,8 @@ export class PearceStageViewer {
     this.renderMode = mode
     this.scene.background = new THREE.Color(THEME_BG[mode])
     const dark = this.isDarkTheme
+    this.hemisphere.intensity = mode === 'graphite' ? 1.35 * 0.65 : 1.35
+    this.graphiteRim.visible = mode === 'graphite'
     this.floorGrid.uniforms.uColor.value.setHex(dark ? 0xe6edf8 : 0x465675)
     this.floorGrid.uniforms.uOpacity.value = dark ? 0.08 : 0.11
     this.section.setDarkTheme(dark)
@@ -1042,6 +1050,7 @@ export class PearceStageViewer {
     if (!part) return null
     return {
       id: part.id,
+      manifestPartId: part.manifestPartId,
       name: part.name,
       visible: part.object.visible,
       dimensions: this.formatDims(part.size),
@@ -2002,6 +2011,12 @@ export class PearceStageViewer {
     this.width = measured.width
     this.height = measured.height
     this.camera.aspect = this.width / this.height
+    // Reserve the inspector column while keeping HUD projections in camera coordinates.
+    const wide = this.width >= 960
+    this.camera.fov = wide ? 22 : this.camera.aspect < 1
+      ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(28) / 2) / this.camera.aspect))
+      : 28
+    this.camera.setViewOffset(this.width, this.height, wide ? 110 : 0, 0, this.width, this.height)
     this.camera.updateProjectionMatrix()
     this.renderer.setPixelRatio(this.effectiveDpr())
     this.renderer.setSize(this.width, this.height, false)

@@ -1,4 +1,4 @@
-import { Check, Circle, Hand, Touchpad, X } from 'lucide-react'
+import { Check, Circle, Hand, Touchpad, X, LockKeyhole } from 'lucide-react'
 import './copilot-ui.css'
 
 export interface OnboardingSteps {
@@ -38,6 +38,7 @@ export function JudgeOnboarding({
 
   return (
     <aside className={`cp-onboarding ${allDone ? 'is-complete' : ''}`} role="region" aria-label="Gesture quick start">
+      <span className="markr-section-label">HAND CONTROL · OPTIONAL</span>
       <div className="cp-onboarding-head">
         <div className="cp-onboarding-title">
           <Hand size={15} aria-hidden="true" />
@@ -63,7 +64,7 @@ export function JudgeOnboarding({
         </div>
       ) : !handsActive ? (
         <div className="cp-onboarding-actions">
-          <p className="cp-onboarding-sub">Hold one hand in view for hands-free control.</p>
+          <p className="cp-onboarding-sub">Turn on the camera to grab, turn and pull the engine apart in mid-air.</p>
           {onEnableHands && (
             <button
               type="button"
@@ -96,11 +97,15 @@ export function JudgeOnboarding({
             </span>
             <span className="cp-step-copy">
               <span>{step.label}</span>
-              {step.key === nextStep && <small>{step.hint}</small>}
+              {!step.done && <small>{step.hint}</small>}
             </span>
           </li>
         ))}
       </ol>
+      {!allDone && <>
+        <p className="markr-hand-privacy"><LockKeyhole size={14} />Camera permission comes first. Hand tracking runs on this device; the preview stays hidden.</p>
+        <div className="markr-touch-guide"><strong>No camera? Touch does everything.</strong><div><span>1 finger<br />orbit</span><span>pinch<br />zoom</span><span>2 fingers<br />twist</span></div></div>
+      </>}
     </aside>
   )
 }

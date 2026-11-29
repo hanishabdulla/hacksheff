@@ -1,270 +1,193 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
-  Cog,
-  Compass,
-  Expand,
-  Layers,
-  Minimize2,
+  Mic,
   Pause,
   Play,
-  RotateCcw,
-  Scissors,
   Square,
-  WifiOff,
-} from 'lucide-react'
-import { isNetworkBlocked, useOffGrid } from '../notebook/offGrid'
-import { OFFLINE_QUICK_CHIPS, type OfflineQuickChipId } from './offlineFallback'
-import './copilot-ui.css'
+  X,
+} from "lucide-react";
+import { isNetworkBlocked, useOffGrid } from "../notebook/offGrid";
+import { OFFLINE_QUICK_CHIPS } from "./offlineFallback";
+import "./copilot-ui.css";
 
-export type OfflineTourStatus = 'idle' | 'playing' | 'paused' | 'interrupted' | 'completed'
-
+export type OfflineTourStatus =
+  "idle" | "playing" | "paused" | "interrupted" | "completed";
 export interface OfflineControlsBarProps {
-  offGrid?: boolean
-  darkSurface?: boolean
-  tourActive?: boolean
-  tourStatus?: OfflineTourStatus
-  tourStepIndex?: number
-  tourTotalSteps?: number
-  tourStepTitle?: string
-  onStartTour?: () => void
-  onTourBack?: () => void
-  onTourNext?: () => void
-  onTourPauseResume?: () => void
-  onTourStop?: () => void
-  onRunChip: (chipId: string) => void
+  hasTour?: boolean;
+  offGrid?: boolean;
+  darkSurface?: boolean;
+  tourActive?: boolean;
+  tourStatus?: OfflineTourStatus;
+  tourStepIndex?: number;
+  tourTotalSteps?: number;
+  tourStepTitle?: string;
+  onStartTour?: () => void;
+  onTourBack?: () => void;
+  onTourNext?: () => void;
+  onTourPauseResume?: () => void;
+  onTourStop?: () => void;
+  onRunChip: (id: string) => void;
+  narration?: string;
+  interrupted?: boolean;
+  onCarryOn?: () => void;
+  onDismissInterrupt?: () => void;
+  voiceActive?: boolean;
+  onVoice?: () => void;
 }
-
-function renderChipIcon(chipId: OfflineQuickChipId) {
-  switch (chipId) {
-    case 'tour':
-      return <Compass size={13} aria-hidden="true" />
-    case 'explode':
-      return <Expand size={13} aria-hidden="true" />
-    case 'assemble':
-      return <Minimize2 size={13} aria-hidden="true" />
-    case 'section':
-      return <Scissors size={13} aria-hidden="true" />
-    case 'crankshaft':
-    case 'camshaft':
-      return <Cog size={13} aria-hidden="true" />
-    case 'pistons':
-      return <Layers size={13} aria-hidden="true" />
-    case 'reset':
-      return <RotateCcw size={13} aria-hidden="true" />
-  }
-}
-
-export function OfflineControlsBar({
-  offGrid: offGridProp,
-  darkSurface = false,
-  tourActive = false,
-  tourStatus = 'idle',
-  tourStepIndex = 0,
-  tourTotalSteps = 0,
-  tourStepTitle,
-  onStartTour,
-  onTourBack,
-  onTourNext,
-  onTourPauseResume,
-  onTourStop,
-  onRunChip,
-}: OfflineControlsBarProps) {
-  const [offGridFromStore] = useOffGrid()
-  const [, setConnectivityTick] = useState(0)
-
+export function OfflineControlsBar(p: OfflineControlsBarProps) {
+  const [offGrid] = useOffGrid();
+  const [, tick] = useState(0);
   useEffect(() => {
-    if (typeof window === 'undefined') return
-    const handleConnectivityChange = () => {
-      setConnectivityTick((tick) => tick + 1)
-    }
-    window.addEventListener('online', handleConnectivityChange)
-    window.addEventListener('offline', handleConnectivityChange)
+    const sync = () => tick((v) => v + 1);
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
     return () => {
-      window.removeEventListener('online', handleConnectivityChange)
-      window.removeEventListener('offline', handleConnectivityChange)
-    }
-  }, [])
-
-  const effectiveOffGrid = offGridProp ?? (offGridFromStore || isNetworkBlocked())
-  const darkClass = darkSurface ? 'is-dark' : ''
-
-  const totalSteps = Math.max(0, tourTotalSteps)
-  const rawStepIndex = Math.max(0, tourStepIndex)
-  const displayStep = totalSteps > 0 ? Math.min(totalSteps, rawStepIndex + 1) : rawStepIndex + 1
-  const isPlaying = tourStatus === 'playing'
-  const canGoBack = Boolean(onTourBack) && rawStepIndex > 0
-  const canGoNext = Boolean(onTourNext) && (totalSteps === 0 || rawStepIndex < totalSteps - 1)
-  const trimmedStepTitle = tourStepTitle?.trim() ?? ''
-
-  const handleStartTour = () => {
-    if (onStartTour) {
-      onStartTour()
-    } else {
-      onRunChip('tour')
-    }
-  }
-
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
+  const offline = p.offGrid ?? (offGrid || isNetworkBlocked());
+  const index = p.tourStepIndex ?? 0;
+  const playing = p.tourStatus === "playing";
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'flex-start',
-        gap: 8,
-        maxWidth: '100%',
-        pointerEvents: 'none',
-      }}
-    >
-      {effectiveOffGrid ? (
-        <div
-          className={`cp-offline-bar ${darkClass}`.trim()}
-          role="status"
+    <div className="markr-dock" data-interrupted={Boolean(p.interrupted)}>
+      {(p.tourActive || p.interrupted) && (
+        <section
+          className={`markr-narration ${p.interrupted ? "is-interrupted" : ""}`}
           aria-live="polite"
+          aria-label="Narration"
         >
-          <WifiOff size={13} aria-hidden="true" />
-          <span>Off the grid</span>
-        </div>
-      ) : (
-        !tourActive && (
-          <div
-            className={`cp-tour-bar ${darkClass}`.trim()}
-            role="region"
-            aria-label="Guided tour controls"
-          >
-            <button
-              type="button"
-              className="cp-chip cp-chip-primary"
-              onClick={handleStartTour}
-            >
-              <Compass size={12} aria-hidden="true" />
-              <span>Break it down</span>
-            </button>
-          </div>
-        )
-      )}
-
-      {tourActive && (
-        <div
-          className={`cp-tour-bar ${darkClass}`.trim()}
-          role="region"
-          aria-label="Guided tour controls"
-        >
-          <span
-            style={{
-              fontVariantNumeric: 'tabular-nums',
-              padding: '0 4px',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {totalSteps > 0 ? `Step ${displayStep} / ${totalSteps}` : `Step ${displayStep}`}
-          </span>
-
-          {trimmedStepTitle && (
-            <span
-              style={{
-                maxWidth: 200,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                opacity: 0.78,
-                paddingRight: 2,
-              }}
-              title={trimmedStepTitle}
-            >
-              {trimmedStepTitle}
-            </span>
-          )}
-
-          <button
-            type="button"
-            className="cp-chip"
-            onClick={onTourBack}
-            disabled={!canGoBack}
-            aria-label="Previous tour step"
-          >
-            <ChevronLeft size={12} aria-hidden="true" />
-            <span>Back</span>
-          </button>
-
-          <button
-            type="button"
-            className={isPlaying ? 'cp-chip' : 'cp-chip cp-chip-primary'}
-            onClick={onTourPauseResume}
-            disabled={!onTourPauseResume}
-            aria-label={isPlaying ? 'Pause guided tour' : 'Carry on guided tour'}
-          >
-            {isPlaying ? (
+          <span className="markr-orb" aria-hidden="true" />
+          <div>
+            {p.interrupted ? (
               <>
-                <Pause size={12} aria-hidden="true" />
-                <span>Pause</span>
+                <strong>Paused — Shall I carry on?</strong>
+                <p>
+                  You’re in control. Explore, then pick up where we left off.
+                </p>
               </>
             ) : (
               <>
-                <Play size={12} aria-hidden="true" />
-                <span>Carry on</span>
+                <span className="markr-section-label">
+                  STEP {index + 1} / {p.tourTotalSteps} · {p.tourStepTitle}
+                </span>
+                <p>{p.narration}</p>
               </>
             )}
-          </button>
-
-          <button
-            type="button"
-            className="cp-chip"
-            onClick={onTourNext}
-            disabled={!canGoNext}
-            aria-label="Next tour step"
-          >
-            <span>Next</span>
-            <ChevronRight size={12} aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            className="cp-chip"
-            onClick={onTourStop}
-            disabled={!onTourStop}
-            aria-label="Stop guided tour"
-          >
-            <Square size={11} aria-hidden="true" />
-            <span>Stop</span>
-          </button>
-        </div>
+          </div>
+          {p.interrupted && (
+            <div className="markr-interrupt-actions">
+              <button className="markr-primary" onClick={p.onCarryOn}>
+                <Play size={16} />
+                Carry on
+              </button>
+              <button
+                className="markr-pill"
+                onClick={p.onDismissInterrupt}
+                aria-label="Dismiss interruption"
+              >
+                <X size={17} />
+              </button>
+            </div>
+          )}
+        </section>
       )}
-
-      {effectiveOffGrid && (
+      {offline && p.hasTour !== false && (
         <div
-          className={`cp-offline-bar ${darkClass}`.trim()}
+          className="markr-offline-actions"
           role="toolbar"
           aria-label="Offline CAD quick actions"
-          style={{
-            flexWrap: 'wrap',
-            borderRadius: 14,
-            padding: '8px 10px',
-            gap: 6,
-          }}
         >
-          {OFFLINE_QUICK_CHIPS.map((chip) => (
+          {OFFLINE_QUICK_CHIPS.filter((c) => c.id !== "tour").map((c) => (
             <button
-              key={chip.id}
-              type="button"
-              className={chip.primary ? 'cp-chip cp-chip-primary' : 'cp-chip'}
-              title={chip.description}
-              style={{ minHeight: 36, padding: '0 13px' }}
-              onClick={() => {
-                if (chip.id === 'tour') {
-                  handleStartTour()
-                } else {
-                  onRunChip(chip.id)
-                }
-              }}
+              key={c.id}
+              className="markr-pill"
+              onClick={() => p.onRunChip(c.id)}
             >
-              {renderChipIcon(chip.id)}
-              <span>{chip.label}</span>
+              {c.label}
             </button>
           ))}
         </div>
       )}
+      {p.tourActive ? (
+        <div
+          className="markr-tour-controls"
+          role="region"
+          aria-label="Guided tour controls"
+        >
+          <span className="markr-tour-count">
+            {String(index + 1).padStart(2, "0")}
+            <small> / {String(p.tourTotalSteps).padStart(2, "0")}</small>
+          </span>
+          <button
+            className="markr-pill"
+            disabled={index === 0}
+            onClick={p.onTourBack}
+            aria-label="Previous tour step"
+          >
+            <ChevronLeft size={18} />
+            <span>Back</span>
+          </button>
+          <button
+            className="markr-pill"
+            onClick={p.onTourPauseResume}
+            aria-label={playing ? "Pause guided tour" : "Carry on guided tour"}
+          >
+            {playing ? <Pause size={17} /> : <Play size={17} />}
+            <span>{playing ? "Pause" : "Carry on"}</span>
+          </button>
+          <button
+            className={p.interrupted ? "markr-pill markr-ink" : "markr-primary"}
+            disabled={index >= (p.tourTotalSteps ?? 0) - 1}
+            onClick={p.onTourNext}
+            aria-label="Next tour step"
+          >
+            Next
+            <ChevronRight size={18} />
+          </button>
+          <button
+            className="markr-pill"
+            onClick={p.onTourStop}
+            aria-label="Stop guided tour"
+          >
+            <Square size={16} />
+            <span>Stop</span>
+          </button>
+        </div>
+      ) : (
+        !p.voiceActive && (
+          <div className="markr-start-controls">
+            {p.hasTour !== false && (
+              <button
+                className={p.interrupted ? "markr-pill" : "markr-primary"}
+                onClick={p.onStartTour || (() => p.onRunChip("tour"))}
+              >
+                Break it down
+                <span className="markr-play">
+                  <Play size={18} fill="currentColor" />
+                </span>
+              </button>
+            )}
+            {p.onVoice && (
+              <button
+                className="markr-pill markr-talk"
+                disabled={offline}
+                onClick={p.onVoice}
+                title={
+                  offline
+                    ? "Live conversation needs an internet connection"
+                    : "Start live conversation"
+                }
+              >
+                <Mic size={19} />
+                Talk to markr<kbd>T</kbd>
+              </button>
+            )}
+          </div>
+        )
+      )}
     </div>
-  )
+  );
 }
