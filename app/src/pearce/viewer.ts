@@ -405,6 +405,14 @@ export class PearceStageViewer {
     return this.renderMode === 'blueprint' || this.renderMode === 'xray'
   }
 
+  getRenderStats(): { drawCalls: number; triangles: number; pixelRatio: number } {
+    return {
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      pixelRatio: this.renderer.getPixelRatio(),
+    }
+  }
+
   private setDefaultOrientation(): void {
     const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.52)
     const qPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.24)

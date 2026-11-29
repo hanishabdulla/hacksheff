@@ -28,6 +28,8 @@ import { HandTracker } from './handTracker'
 import { GestureEngine, actionLabel } from './gestureEngine'
 import { PearceHudRenderer } from './hud'
 import { MicroSfx } from './sfx'
+import { PearcePerfMonitor } from './perfMonitor'
+import { PerfHud } from './PerfHud'
 import {
   MODEL_CATALOG,
   loadModelFromUrl,
@@ -57,6 +59,7 @@ import type {
   PartSummary,
   PearceSavedAsset,
   RenderMode,
+  TrackingSnapshot,
 } from './types'
 import { buildParametricAssembly, validateParametricSpec } from './parametric3d'
 import {
@@ -114,6 +117,132 @@ function isAppleTouchDevice(): boolean {
   )
 }
 
+type SyntheticGestureMode = 'none' | 'rotate' | 'scale' | 'explode' | 'section'
+
+const ZERO_EDGES = { left: 0, right: 0, top: 0, bottom: 0 }
+
+function buildSyntheticSnapshot(mode: Exclude<SyntheticGestureMode, 'none'>, nowMs: number): TrackingSnapshot {
+  const t = nowMs * 0.001
+  if (mode === 'rotate') {
+    const x = 0.5 + 0.18 * Math.cos(t * 2.1)
+    const y = 0.5 + 0.12 * Math.sin(t * 2.1)
+    return {
+      timestamp: nowMs,
+      activeCount: 1,
+      edges: ZERO_EDGES,
+      hands: [
+        {
+          id: 901,
+          x,
+          y,
+          vx: -0.18 * 2.1 * Math.sin(t * 2.1),
+          vy: 0.12 * 2.1 * Math.cos(t * 2.1),
+          pinchRatio: 0.25,
+          pose: 'pinch',
+          pinching: true,
+          alpha: 1,
+          present: true,
+          side: 'right',
+        },
+      ],
+    }
+  }
+  if (mode === 'scale') {
+    const half = 0.14 + 0.08 * Math.sin(t * 2.2)
+    const panX = 0.04 * Math.cos(t * 1.4)
+    return {
+      timestamp: nowMs,
+      activeCount: 2,
+      edges: ZERO_EDGES,
+      hands: [
+        {
+          id: 901,
+          x: 0.5 + panX - half,
+          y: 0.5,
+          vx: 0,
+          vy: 0,
+          pinchRatio: 0.25,
+          pose: 'pinch',
+          pinching: true,
+          alpha: 1,
+          present: true,
+          side: 'left',
+        },
+        {
+          id: 902,
+          x: 0.5 + panX + half,
+          y: 0.5,
+          vx: 0,
+          vy: 0,
+          pinchRatio: 0.25,
+          pose: 'pinch',
+          pinching: true,
+          alpha: 1,
+          present: true,
+          side: 'right',
+        },
+      ],
+    }
+  }
+  if (mode === 'explode') {
+    const half = 0.12 + 0.14 * (0.5 + 0.5 * Math.sin(t * 2.0))
+    return {
+      timestamp: nowMs,
+      activeCount: 2,
+      edges: ZERO_EDGES,
+      hands: [
+        {
+          id: 901,
+          x: 0.5 - half,
+          y: 0.5,
+          vx: 0,
+          vy: 0,
+          pinchRatio: 0.9,
+          pose: 'fist',
+          pinching: false,
+          alpha: 1,
+          present: true,
+          side: 'left',
+        },
+        {
+          id: 902,
+          x: 0.5 + half,
+          y: 0.5,
+          vx: 0,
+          vy: 0,
+          pinchRatio: 0.9,
+          pose: 'fist',
+          pinching: false,
+          alpha: 1,
+          present: true,
+          side: 'right',
+        },
+      ],
+    }
+  }
+  const y = 0.5 + 0.32 * Math.sin(t * 2.0)
+  return {
+    timestamp: nowMs,
+    activeCount: 1,
+    edges: ZERO_EDGES,
+    hands: [
+      {
+        id: 901,
+        x: 0.52,
+        y,
+        vx: 0,
+        vy: 0.32 * 2.0 * Math.cos(t * 2.0),
+        pinchRatio: 0.85,
+        pose: 'point',
+        pinching: false,
+        alpha: 1,
+        present: true,
+        side: 'right',
+      },
+    ],
+  }
+}
+
 export function PearcePanel({
   title,
   initialPreview,
@@ -138,11 +267,15 @@ export function PearcePanel({
   const hudRef = useRef<PearceHudRenderer | null>(null)
   const sfxRef = useRef<MicroSfx | null>(null)
   sfxRef.current ??= new MicroSfx()
+  const perfMonitorRef = useRef<PearcePerfMonitor | null>(null)
+  perfMonitorRef.current ??= new PearcePerfMonitor()
+  const syntheticGestureRef = useRef<SyntheticGestureMode>('none')
   const loadSeqRef = useRef(0)
   const savedAssetsRef = useRef<PearceSavedAsset[]>(parseSavedAssets(initialAssetsJson))
 
   const initialStateRef = useRef(readCadState(initialCadState))
 
+  const [perfHudOpen, setPerfHudOpen] = useState(false)
   const [renderMode, setRenderMode] = useState<RenderMode>('paper')
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('VIEW')
   const [trackingState, setTrackingState] = useState<'off' | 'loading' | 'live' | 'error'>('off')
@@ -514,6 +647,32 @@ export function PearcePanel({
     [applyLoadedModel, onUpdateAttachment]
   )
 
+  const loadCatalogByIdRef = useRef(loadCatalogById)
+  loadCatalogByIdRef.current = loadCatalogById
+  const handleInteractionModeRef = useRef<(mode: InteractionMode) => void>(() => {})
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      if (e.key === 'p' || e.key === 'P') {
+        e.preventDefault()
+        setPerfHudOpen((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   // Recompute 2D analysis preview whenever source or params change
   useEffect(() => {
     if (!diagramSource) return
@@ -560,6 +719,9 @@ export function PearcePanel({
     viewerRef.current = viewer
     hudRef.current = hud
     trackerRef.current = tracker
+    tracker.setOnFrameProcessed((nowMs, latencyMs, _hands, delegate) => {
+      perfMonitorRef.current?.recordTracking(nowMs, latencyMs, delegate)
+    })
     viewer.setOnContextLost((lost) => setContextLost(lost))
     viewer.setOnPartSelected((partId) => {
       setSelectedPartId(partId)
@@ -590,15 +752,20 @@ export function PearcePanel({
     })
 
     let rafId = 0
+    let hasPrevFrame = false
     let prev = performance.now()
     let lastUiSync = 0
 
     const tick = (now: number) => {
       rafId = requestAnimationFrame(tick)
+      const tickStart = performance.now()
+      const rawFrameMs = hasPrevFrame ? now - prev : 0
       const dt = Math.min((now - prev) / 1000, 0.05)
       prev = now
 
-      const snap = tracker.getSnapshot(now)
+      const synthMode = syntheticGestureRef.current
+      const snap =
+        synthMode !== 'none' ? buildSyntheticSnapshot(synthMode, now) : tracker.getSnapshot(now)
       const g = gesturesRef.current!.update(
         snap,
         viewer.currentInteractionMode,
@@ -627,6 +794,19 @@ export function PearcePanel({
         viewer.currentInteractionMode === 'INSPECT' || selectedPartIdRef.current !== null
       const callout = showCallout ? viewer.getActivePartCallout() : null
       hud.render(snap, g, callout, viewer.isDarkTheme)
+
+      if (hasPrevFrame) {
+        const stats = viewer.getRenderStats()
+        perfMonitorRef.current?.recordFrame(
+          now,
+          rawFrameMs,
+          performance.now() - tickStart,
+          stats.drawCalls,
+          stats.triangles,
+          stats.pixelRatio
+        )
+      }
+      hasPrevFrame = true
 
       if (now - lastUiSync > 90) {
         lastUiSync = now
@@ -972,7 +1152,45 @@ export function PearcePanel({
       }
     })()
 
+    const perfWin = window as unknown as Record<string, unknown>
+    const perfBridge = {
+      getSnapshot: () => perfMonitorRef.current?.getSnapshot() ?? null,
+      reset: () => perfMonitorRef.current?.reset(),
+      setHudVisible: (open: boolean) => setPerfHudOpen(open),
+      setSyntheticGesture: (mode: SyntheticGestureMode) => {
+        syntheticGestureRef.current = mode
+        gesturesRef.current?.reset()
+      },
+      setInteractionMode: (mode: InteractionMode) => handleInteractionModeRef.current(mode),
+      loadCatalog: (id: string) => loadCatalogByIdRef.current(id, null, false),
+      startTracking: async () => {
+        await tracker.start()
+        if (trackerRef.current === tracker) {
+          perfMonitorRef.current?.setTrackingDelegate(tracker.delegate)
+          setTrackingState('live')
+        }
+        return tracker.delegate
+      },
+      stopTracking: () => {
+        tracker.stop()
+        perfMonitorRef.current?.setTrackingDelegate('off')
+        gesturesRef.current?.reset()
+        setTrackingState('off')
+      },
+      getParts: () => viewer.getPartSummaries(),
+      selectFirstPart: () => {
+        const first = viewer.getPartSummaries()[0]
+        if (first) {
+          setSelectedPartId(first.id)
+          viewer.setPinnedPart(first.id)
+        }
+        return first ?? null
+      },
+    }
+    perfWin.__pearcePerf = perfBridge
+
     return () => {
+      if (perfWin.__pearcePerf === perfBridge) delete perfWin.__pearcePerf
       disposed = true
       loadSeqRef.current++
       tutorReqSeqRef.current++
@@ -995,6 +1213,7 @@ export function PearcePanel({
     if (!tracker || trackingState === 'loading') return
     if (tracker.isRunning) {
       tracker.stop()
+      perfMonitorRef.current?.setTrackingDelegate('off')
       gesturesRef.current?.reset()
       setTrackingState('off')
       setTrackingNote('')
@@ -1005,6 +1224,7 @@ export function PearcePanel({
     try {
       await tracker.start()
       if (trackerRef.current !== tracker) return
+      perfMonitorRef.current?.setTrackingDelegate(tracker.delegate)
       setTrackingState('live')
       sfxRef.current?.engage()
     } catch (err) {
@@ -1031,6 +1251,7 @@ export function PearcePanel({
     sfxRef.current?.modeSwitch()
     liveVoiceRef.current.notifyInteraction(`Student switched interaction mode to ${mode}.`)
   }
+  handleInteractionModeRef.current = handleInteractionMode
 
   const handleIncomingFiles = async (files: FileList | File[]) => {
     const list = Array.from(files)
@@ -1959,6 +2180,10 @@ export function PearcePanel({
             </div>
           )}
         </div>
+
+        {perfHudOpen && perfMonitorRef.current && (
+          <PerfHud monitor={perfMonitorRef.current} darkSurface={isDark} />
+        )}
       </div>
 
       {/* Bottom Spatial Controls Bar */}

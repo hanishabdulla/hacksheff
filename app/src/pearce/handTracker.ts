@@ -46,6 +46,11 @@ export class HandTracker {
   private nextSlotId = 1
   private slots: HandSlot[] = []
   private lastUpdateMs = 0
+  private initializedDelegate: 'GPU' | 'CPU' | null = null
+  private delegateUsed: 'GPU' | 'CPU' | 'off' = 'off'
+  private onFrameProcessedCb:
+    | ((nowMs: number, latencyMs: number, activeHands: number, delegate: 'GPU' | 'CPU' | 'off') => void)
+    | null = null
 
   constructor(video: HTMLVideoElement) {
     this.video = video
@@ -53,6 +58,23 @@ export class HandTracker {
 
   get isRunning(): boolean {
     return this.running
+  }
+
+  get delegate(): 'GPU' | 'CPU' | 'off' {
+    return this.delegateUsed
+  }
+
+  setOnFrameProcessed(
+    cb:
+      | ((
+          nowMs: number,
+          latencyMs: number,
+          activeHands: number,
+          delegate: 'GPU' | 'CPU' | 'off'
+        ) => void)
+      | null
+  ): void {
+    this.onFrameProcessedCb = cb
   }
 
   private stopStreamTracks(stream: MediaStream | null): void {
@@ -100,6 +122,7 @@ export class HandTracker {
           return
         }
         let lm: HandLandmarker
+        let chosenDelegate: 'GPU' | 'CPU' = 'GPU'
         try {
           lm = await HandLandmarker.createFromOptions(vision, {
             baseOptions: {
@@ -117,6 +140,7 @@ export class HandTracker {
             this.stop()
             return
           }
+          chosenDelegate = 'CPU'
           lm = await HandLandmarker.createFromOptions(vision, {
             baseOptions: {
               modelAssetPath: '/mediapipe/hand_landmarker.task',
@@ -135,8 +159,10 @@ export class HandTracker {
           return
         }
         this.landmarker = lm
+        this.initializedDelegate = chosenDelegate
       }
 
+      this.delegateUsed = this.initializedDelegate ?? 'GPU'
       this.running = true
       this.lastVideoTime = -1
       this.scheduleNextFrame()
@@ -149,6 +175,7 @@ export class HandTracker {
   stop(): void {
     this.startGen++
     this.running = false
+    this.delegateUsed = 'off'
     if (this.vfcId !== null && 'cancelVideoFrameCallback' in this.video) {
       ;(
         this.video as HTMLVideoElement & { cancelVideoFrameCallback(id: number): void }
@@ -203,6 +230,7 @@ export class HandTracker {
     if (this.video.currentTime === this.lastVideoTime) return
     this.lastVideoTime = this.video.currentTime
 
+    const detectStart = performance.now()
     let result
     try {
       result = this.landmarker.detectForVideo(this.video, nowMs)
@@ -218,6 +246,8 @@ export class HandTracker {
     }
 
     this.reconcileSlots(samples, lmList, worldList, nowMs)
+    const detectEnd = performance.now()
+    this.onFrameProcessedCb?.(detectEnd, detectEnd - detectStart, samples.length, this.delegateUsed)
   }
 
   private reconcileSlots(
