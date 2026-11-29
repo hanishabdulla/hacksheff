@@ -1700,22 +1700,3 @@
   }
 }
 
-/* ------------------------------------------------------- Guided lessons */
-
-.markr-lessons {
-  padding: 20px 24px;
-  border-radius: var(--md-shape-xl);
-  background: var(--md-surface-container-low);
-}
-
-.markr-lessons .markr-section-head {
-  margin-bottom: 6px;
-}
-
-.markr-section-sub {
-  max-width: 640px;
-  margin: 0 0 16px;
-  font-size: 13.5px;
-  line-height: 1.5;
-  color: var(--md-on-surface-variant);
-}

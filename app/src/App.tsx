@@ -403,12 +403,6 @@ export default function App() {
           onLibraryChange={setLibraryState}
           onOpenNote={openNote}
           onCreateNote={handleCreateNote}
-          onCreateLessonNotebook={(ids) => {
-            const created = createNote({ title: 'Guided lessons notebook', initialLessons: ids })
-            touchNote(created.id)
-            setLibraryState(loadLibrary())
-            setActiveNoteId(created.id)
-          }}
           onImportNotebookFile={handleImportFromHome}
           onRunLabIntent={handleRunLabIntent}
           onOpenClassLab={() => setClassLab(true)}
