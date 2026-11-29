@@ -1,0 +1,595 @@
+/* Pearce Copilot — Monochrome Black & White UI System + Dark Stage Variants */
+
+:root,
+.pearce-panel {
+  --cp-bg: rgba(255, 255, 255, 0.94);
+  --cp-bg-solid: #ffffff;
+  --cp-surface: rgba(244, 245, 247, 0.94);
+  --cp-ink: #111317;
+  --cp-muted: #525866;
+  --cp-subtle: #767d8c;
+  --cp-border: rgba(17, 19, 23, 0.16);
+  --cp-border-strong: rgba(17, 19, 23, 0.34);
+  --cp-inv-bg: #111317;
+  --cp-inv-fg: #ffffff;
+  --cp-hover-bg: rgba(17, 19, 23, 0.07);
+  --cp-shadow: 0 10px 28px rgba(17, 19, 23, 0.12);
+}
+
+.pearce-panel.is-dark-stage,
+.cp-onboarding.is-dark,
+.cp-caption-stack.is-dark,
+.cp-command-caption.is-dark,
+.cp-bargein-pill.is-dark,
+.cp-radial-dwell.is-dark,
+.cp-radial-menu.is-dark,
+.cp-tour-bar.is-dark,
+.cp-offline-bar.is-dark,
+.cp-dev-manifest.is-dark {
+  --cp-bg: rgba(13, 15, 19, 0.92);
+  --cp-bg-solid: #0d0f13;
+  --cp-surface: rgba(24, 27, 33, 0.92);
+  --cp-ink: #f5f6f8;
+  --cp-muted: #b0b6c2;
+  --cp-subtle: #888f9e;
+  --cp-border: rgba(255, 255, 255, 0.2);
+  --cp-border-strong: rgba(255, 255, 255, 0.42);
+  --cp-inv-bg: #f5f6f8;
+  --cp-inv-fg: #0d0f13;
+  --cp-hover-bg: rgba(255, 255, 255, 0.12);
+  --cp-shadow: 0 12px 32px rgba(0, 0, 0, 0.44);
+}
+
+/* 1. Judge Onboarding Quick-Start Card */
+.cp-onboarding {
+  position: absolute;
+  top: 56px;
+  left: 14px;
+  z-index: 9;
+  width: min(304px, calc(100% - 28px));
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-bg);
+  color: var(--cp-ink);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--cp-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+.cp-onboarding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cp-onboarding-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--cp-ink);
+}
+
+.cp-onboarding-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cp-onboarding-progress {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface);
+  color: var(--cp-muted);
+}
+
+.cp-onboarding-dismiss {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-bg-solid);
+  color: var(--cp-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.cp-onboarding-dismiss:hover {
+  background: var(--cp-hover-bg);
+  border-color: var(--cp-border-strong);
+  color: var(--cp-ink);
+}
+
+.cp-onboarding-sub {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--cp-muted);
+}
+
+.cp-onboarding-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cp-onboarding-fallback {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface);
+  color: var(--cp-ink);
+  font-size: 11px;
+  line-height: 1.38;
+  font-weight: 500;
+}
+
+.cp-onboarding-fallback svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--cp-muted);
+}
+
+.cp-step-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cp-step-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface);
+  color: var(--cp-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.cp-step-check {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--cp-subtle);
+}
+
+.cp-step-done {
+  background: var(--cp-inv-bg);
+  border-color: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+  font-weight: 600;
+}
+
+.cp-step-done .cp-step-check {
+  color: var(--cp-inv-fg);
+}
+
+/* 2. Command Caption & Barge-In Confirmation Pill (Top-center: clears .pearce-tutor-dock & .pearce-perf-hud) */
+.cp-caption-stack {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: min(560px, calc(100% - 28px));
+  pointer-events: none;
+}
+
+.cp-command-caption {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-bg);
+  color: var(--cp-ink);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  box-shadow: var(--cp-shadow);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.cp-command-caption svg {
+  flex-shrink: 0;
+  color: var(--cp-muted);
+}
+
+.cp-command-caption-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-bargein-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 5px 8px 5px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--cp-inv-bg);
+  background: var(--cp-bg-solid);
+  color: var(--cp-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  box-shadow: var(--cp-shadow);
+}
+
+.cp-bargein-pill svg {
+  flex-shrink: 0;
+}
+
+.cp-bargein-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 3. Radial Gesture Dwell & Menu */
+.cp-radial-dwell {
+  position: absolute;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid var(--cp-border-strong);
+  background: var(--cp-bg);
+  color: var(--cp-ink);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--cp-shadow);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.cp-radial-menu {
+  position: absolute;
+  width: 224px;
+  height: 224px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-bg);
+  color: var(--cp-ink);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--cp-shadow);
+  z-index: 11;
+  pointer-events: auto;
+}
+
+.cp-radial-sector {
+  position: absolute;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 70px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface);
+  color: var(--cp-ink);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.cp-radial-sector:hover,
+.cp-radial-sector.is-hovered {
+  background: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+  border-color: var(--cp-inv-bg);
+  transform: scale(1.06);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+}
+
+/* 4. Tour Bar, Offline Bar, Chips, Big Reset, Privacy Toggle & Dev Manifest */
+.cp-tour-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-bg);
+  color: var(--cp-ink);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--cp-shadow);
+  font-size: 11.5px;
+  font-weight: 600;
+  pointer-events: auto;
+}
+
+.cp-offline-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-surface);
+  color: var(--cp-ink);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  pointer-events: auto;
+}
+
+.cp-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-bg-solid);
+  color: var(--cp-ink);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.cp-chip:hover:not(:disabled) {
+  background: var(--cp-hover-bg);
+  border-color: var(--cp-ink);
+}
+
+.cp-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cp-chip.cp-chip-primary,
+.cp-chip.is-active {
+  background: var(--cp-inv-bg);
+  border-color: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+}
+
+.cp-chip.cp-chip-primary:hover:not(:disabled),
+.cp-chip.is-active:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.cp-big-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1.5px solid var(--cp-inv-bg);
+  background: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--cp-shadow);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.cp-big-reset:hover:not(:disabled) {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+
+.cp-big-reset:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cp-privacy-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-bg-solid);
+  color: var(--cp-ink);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.cp-privacy-toggle:hover {
+  background: var(--cp-hover-bg);
+}
+
+.cp-privacy-toggle.is-active,
+.cp-privacy-toggle[aria-pressed='true'] {
+  background: var(--cp-inv-bg);
+  border-color: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+}
+
+.cp-dev-manifest {
+  position: absolute;
+  top: 56px;
+  right: 14px;
+  bottom: 14px;
+  width: min(340px, calc(100% - 28px));
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--cp-border-strong);
+  background: var(--cp-bg);
+  color: var(--cp-ink);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--cp-shadow);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+/* 5. Explicit Dark-Stage Overrides inside .pearce-panel.is-dark-stage */
+.pearce-panel.is-dark-stage .cp-onboarding,
+.pearce-panel.is-dark-stage .cp-command-caption,
+.pearce-panel.is-dark-stage .cp-radial-dwell,
+.pearce-panel.is-dark-stage .cp-radial-menu,
+.pearce-panel.is-dark-stage .cp-tour-bar,
+.pearce-panel.is-dark-stage .cp-dev-manifest {
+  background: var(--cp-bg);
+  color: var(--cp-ink);
+  border-color: var(--cp-border-strong);
+}
+
+.pearce-panel.is-dark-stage .cp-step-item,
+.pearce-panel.is-dark-stage .cp-radial-sector,
+.pearce-panel.is-dark-stage .cp-offline-bar {
+  background: var(--cp-surface);
+  color: var(--cp-ink);
+  border-color: var(--cp-border);
+}
+
+.pearce-panel.is-dark-stage .cp-step-done {
+  background: var(--cp-inv-bg);
+  border-color: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+}
+
+.pearce-panel.is-dark-stage .cp-bargein-pill {
+  background: var(--cp-bg-solid);
+  color: var(--cp-ink);
+  border-color: var(--cp-inv-bg);
+}
+
+.pearce-panel.is-dark-stage .cp-radial-sector.is-hovered,
+.pearce-panel.is-dark-stage .cp-radial-sector:hover {
+  background: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+  border-color: var(--cp-inv-bg);
+}
+
+.pearce-panel.is-dark-stage .cp-chip,
+.pearce-panel.is-dark-stage .cp-privacy-toggle {
+  background: var(--cp-bg-solid);
+  color: var(--cp-ink);
+  border-color: var(--cp-border-strong);
+}
+
+.pearce-panel.is-dark-stage .cp-chip.cp-chip-primary,
+.pearce-panel.is-dark-stage .cp-chip.is-active,
+.pearce-panel.is-dark-stage .cp-big-reset,
+.pearce-panel.is-dark-stage .cp-privacy-toggle.is-active,
+.pearce-panel.is-dark-stage .cp-privacy-toggle[aria-pressed='true'] {
+  background: var(--cp-inv-bg);
+  border-color: var(--cp-inv-bg);
+  color: var(--cp-inv-fg);
+}
+
+/* 6. iPad / Coarse-Pointer Touch Targets & Reduced Motion */
+@media (hover: none), (pointer: coarse) {
+  .cp-chip,
+  .cp-privacy-toggle {
+    min-height: 36px;
+    padding: 0 13px;
+    font-size: 12px;
+  }
+
+  .cp-big-reset {
+    min-height: 44px;
+    padding: 0 18px;
+    font-size: 13px;
+  }
+
+  .cp-onboarding-dismiss {
+    width: 34px;
+    height: 34px;
+  }
+
+  .cp-radial-sector {
+    min-height: 40px;
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-onboarding-dismiss,
+  .cp-step-item,
+  .cp-radial-sector,
+  .cp-chip,
+  .cp-big-reset,
+  .cp-privacy-toggle {
+    transition: none;
+  }
+}
