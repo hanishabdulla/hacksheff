@@ -444,6 +444,7 @@ export function NotebookViewport({
         >
           <PagePreviewContext.Provider value={previews}>
             <Tldraw
+              licenseKey={import.meta.env.VITE_TLDRAW_LICENSE_KEY}
               assetUrls={localAssetUrls}
               hideUi
               getShapeVisibility={layerShapeVisibility}
