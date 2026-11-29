@@ -1,4 +1,5 @@
 @import 'tldraw/tldraw.css';
+@import './theme/tokens.css';
 
 :root {
   --sat: env(safe-area-inset-top, 0px);
@@ -16,8 +17,8 @@ body,
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-  background: #f9fafb;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+  background: var(--c-bg);
+  font-family: var(--c-font-display);
   -webkit-font-smoothing: antialiased;
 }
 

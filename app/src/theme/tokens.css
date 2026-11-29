@@ -1,0 +1,182 @@
+/* Google Material Design 3 (Material You / M3 Expressive) tokens for markr.
+ * Seeded from markr's cobalt-blue (#415F91), using tonal surface hierarchy over borders,
+ * tertiary plum (#705575) as the unified AI accent, and warm paper (#FFFEFA) for content.
+ */
+
+:root {
+  /* Typography (offline-safe M3 sans stack) */
+  --c-font-sans: 'Google Sans Text', 'Roboto Flex', 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --c-font-display: 'Google Sans', 'Roboto Flex', 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --c-font-brand: 'Google Sans', 'Roboto Flex', 'Roboto', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --c-font-mono: 'Roboto Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* Material 3 Expressive Color Roles (Light Scheme) */
+  --md-primary: #415f91;
+  --md-on-primary: #ffffff;
+  --md-primary-container: #d6e3ff;
+  --md-on-primary-container: #284777;
+
+  --md-secondary: #565f71;
+  --md-on-secondary: #ffffff;
+  --md-secondary-container: #dae2f9;
+  --md-on-secondary-container: #3e4759;
+
+  /* Tertiary reserved for AI features (Ask markr, tutor accents, this-device telemetry) */
+  --md-tertiary: #705575;
+  --md-on-tertiary: #ffffff;
+  --md-tertiary-container: #fad8fd;
+  --md-on-tertiary-container: #573e5c;
+
+  /* Tonal Surface Hierarchy */
+  --md-surface: #f9f9ff;
+  --md-surface-container-lowest: #ffffff;
+  --md-surface-container-low: #f3f3fa;
+  --md-surface-container: #ededf4;
+  --md-surface-container-high: #e7e8ee;
+  --md-surface-container-highest: #e2e2e9;
+
+  --md-on-surface: #191c20;
+  --md-on-surface-variant: #44474e;
+  --md-outline: #74777f;
+  --md-outline-variant: #c4c6d0;
+
+  --md-error: #ba1a1a;
+  --md-on-error: #ffffff;
+  --md-error-container: #ffdad6;
+  --md-on-error-container: #410002;
+
+  --md-inverse-surface: #2e3036;
+  --md-inverse-on-surface: #f0f0f7;
+  --md-inverse-primary: #aac7ff;
+
+  /* M3 Elevation Levels */
+  --md-elev-1: 0 1px 2px rgba(25, 28, 32, 0.12), 0 1px 3px 1px rgba(25, 28, 32, 0.06);
+  --md-elev-2: 0 1px 2px rgba(25, 28, 32, 0.14), 0 2px 6px 2px rgba(25, 28, 32, 0.08);
+  --md-elev-3: 0 1px 3px rgba(25, 28, 32, 0.16), 0 4px 12px 3px rgba(25, 28, 32, 0.10);
+
+  /* M3 State Layer Opacities */
+  --md-state-hover: 0.08;
+  --md-state-focus: 0.10;
+  --md-state-press: 0.10;
+
+  /* M3 Shape Scale */
+  --md-shape-sm: 8px;
+  --md-shape-md: 12px;
+  --md-shape-lg: 16px;
+  --md-shape-xl: 28px;
+  --md-shape-full: 999px;
+
+  /* M3 Motion */
+  --md-ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --md-ease-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+
+  /* Semantic Token Mapping */
+  --c-bg: var(--md-surface-container);
+  --c-surface: var(--md-surface-container-lowest);
+  --c-surface-subtle: var(--md-surface-container-low);
+  --c-surface-muted: var(--md-surface-container);
+  --c-surface-elevated: var(--md-surface-container-high);
+  --c-surface-hover: rgba(25, 28, 32, 0.08);
+  --c-surface-active: var(--md-secondary-container);
+  --c-workspace: var(--md-surface-container-low);
+  --c-paper: #fffefa;
+  --c-paper-line: #e9e5da;
+  --c-sidebar-bg: var(--md-surface-container-low);
+
+  /* Header / Chrome */
+  --c-header-bg: var(--md-surface-container);
+  --c-header-fg: var(--md-on-surface);
+  --c-header-muted: var(--md-on-surface-variant);
+
+  /* Ink / Text */
+  --c-ink-1: var(--md-on-surface);
+  --c-ink-2: var(--md-on-surface-variant);
+  --c-ink-3: #5d616b;
+  --c-notebook-ink: var(--md-on-surface);
+
+  /* Brand & Accents */
+  --c-accent: var(--md-primary);
+  --c-accent-hover: #35507d;
+  --c-accent-on: var(--md-on-primary);
+  --c-accent-soft: var(--md-primary-container);
+  --c-accent-ring: rgba(65, 95, 145, 0.18);
+  --c-accent-light: #6a86b8;
+  --c-accent-action: var(--md-primary);
+  --c-accent-active-bg: var(--md-secondary-container);
+  --c-accent-active-fg: var(--md-on-secondary-container);
+  --c-focus-ring: var(--md-secondary);
+
+  /* AI / Tertiary */
+  --c-ai: var(--md-tertiary);
+  --c-ai-soft: var(--md-tertiary-container);
+  --c-ai-border: rgba(112, 85, 117, 0.28);
+  --c-ai-live-bg: var(--md-tertiary-container);
+  --c-ai-live-fg: var(--md-on-tertiary-container);
+
+  /* Outlines / Dividers */
+  --c-outline: var(--md-outline-variant);
+  --c-outline-subtle: #dcdde6;
+  --c-outline-strong: var(--md-outline);
+  --c-outline-control: var(--md-outline-variant);
+
+  /* Semantic Status */
+  --c-danger: var(--md-error);
+  --c-danger-hover: #93000a;
+  --c-danger-soft: var(--md-error-container);
+  --c-danger-border: #ffb4ab;
+  --c-danger-ink: var(--md-on-error-container);
+  --c-warning-bg: #ffeedc;
+  --c-warning-border: #f0c294;
+  --c-warning-ink: #6e3900;
+
+  /* Overlays / Inverse */
+  --c-scrim: rgba(25, 28, 32, 0.34);
+  --c-scrim-light: rgba(25, 28, 32, 0.26);
+  --c-caption-bg: var(--md-inverse-surface);
+  --c-caption-fg: var(--md-inverse-on-surface);
+
+  /* Class Lab / Telemetry */
+  --c-lab-bg: var(--md-surface-container);
+  --c-lab-pill-bg: var(--md-secondary-container);
+  --c-lab-pill-border: transparent;
+  --c-lab-ink: var(--md-on-secondary-container);
+  --c-lab-fit: var(--md-secondary);
+  --c-lab-class: var(--md-primary);
+  --c-lab-sim: #8e9099;
+  --c-lab-device: var(--md-tertiary);
+
+  /* Pearce 3D */
+  --c-pearce-bg: var(--md-surface);
+  --c-pearce-surface: var(--md-surface-container);
+  --c-pearce-card: var(--md-surface-container-lowest);
+  --c-pearce-muted: var(--md-on-surface-variant);
+  --c-pearce-subtle: var(--md-outline);
+  --c-pearce-border: var(--md-outline-variant);
+  --c-pearce-border-strong: var(--md-outline);
+
+  /* Shape / Radii */
+  --r-xs: var(--md-shape-sm);
+  --r-sm: var(--md-shape-md);
+  --r-md: var(--md-shape-lg);
+  --r-lg: 20px;
+  --r-xl: var(--md-shape-xl);
+  --r-pill: var(--md-shape-full);
+
+  /* Elevation / Shadows */
+  --elev-1: var(--md-elev-1);
+  --elev-2: var(--md-elev-2);
+  --elev-3: var(--md-elev-3);
+  --elev-dialog: 0 8px 28px 4px rgba(25, 28, 32, 0.16), 0 2px 6px rgba(25, 28, 32, 0.12);
+
+  /* Motion */
+  --ease-standard: var(--md-ease-emphasized);
+  --ease-emphasized: var(--md-ease-emphasized);
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --md-outline-variant: #74777f;
+    --md-on-surface-variant: #191c20;
+    --c-ink-3: #2e3036;
+  }
+}

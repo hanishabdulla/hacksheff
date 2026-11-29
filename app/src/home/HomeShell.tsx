@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import {
   Boxes,
   Check,
+  ChevronLeft,
   ChevronRight,
   Cog,
   Ellipsis,
@@ -26,7 +27,6 @@ import {
   Settings,
   Sigma,
   Sparkles,
-  SquarePen,
   Timer,
   Trash2,
   Upload,
@@ -112,68 +112,69 @@ const LAB_DEMOS: LabDemo[] = [
     title: '2-Cylinder Engine · Pearce',
     subtitle: 'Voice-guided 3D copilot',
     icon: Cog,
-    tint: '#b45309',
-    bg: '#fffbeb',
+    tint: '#7c4800',
+    bg: '#ffddb3',
   },
   {
     intent: 'cad-piston',
     title: 'CAD Piston Assembly',
     subtitle: 'Explode, section and inspect',
     icon: Boxes,
-    tint: '#2563eb',
-    bg: '#eff6ff',
+    tint: '#284777',
+    bg: '#d6e3ff',
   },
   {
     intent: 'dijkstra',
     title: "Dijkstra's Algorithm",
     subtitle: 'Step through shortest paths',
     icon: Network,
-    tint: '#7c3aed',
-    bg: '#f5f3ff',
+    tint: '#573e5c',
+    bg: '#fad8fd',
   },
   {
     intent: 'derivative',
     title: 'Calculus Derivative',
     subtitle: 'Tangent lines, live',
     icon: Sigma,
-    tint: '#db2777',
-    bg: '#fdf2f8',
+    tint: '#6d354f',
+    bg: '#ffd8e8',
   },
   {
     intent: 'pendulum',
     title: 'Reference Pendulum',
     subtitle: 'Simulation · works offline',
     icon: Timer,
-    tint: '#059669',
-    bg: '#ecfdf5',
+    tint: '#18523a',
+    bg: '#c7edd9',
   },
   {
     intent: 'step-assembly',
     title: 'STEP Mechanical Assembly',
     subtitle: 'OpenCASCADE · local import',
     icon: Layers,
-    tint: '#0d9488',
-    bg: '#f0fdfa',
+    tint: '#00504a',
+    bg: '#bcece6',
   },
   {
     intent: 'gearbox',
     title: 'Gearbox Assembly',
     subtitle: 'Meshing gears in motion',
     icon: Cog,
-    tint: '#475569',
-    bg: '#f1f5f9',
+    tint: '#3e4759',
+    bg: '#dae2f9',
   },
 ]
 
 const VAULT_META: Record<VaultEntry['kind'], { label: string; icon: LucideIcon; tint: string; bg: string }> = {
-  world: { label: 'Simulation · saved offline', icon: FlaskConical, tint: '#059669', bg: '#ecfdf5' },
-  cad: { label: '3D model · saved offline', icon: Boxes, tint: '#2563eb', bg: '#eff6ff' },
-  widget: { label: 'Visual · saved offline', icon: Sparkles, tint: '#7c3aed', bg: '#f5f3ff' },
+  world: { label: 'Simulation · saved offline', icon: FlaskConical, tint: '#18523a', bg: '#c7edd9' },
+  cad: { label: '3D model · saved offline', icon: Boxes, tint: '#284777', bg: '#d6e3ff' },
+  widget: { label: 'Visual · saved offline', icon: Sparkles, tint: '#573e5c', bg: '#fad8fd' },
 }
 
 const SIDEBAR_RECENT_LIMIT = 5
 const HOME_RECENT_LIMIT = 12
 const IMPORT_ACCEPT = '.json,.markr.json,.chalk.json,application/json'
+const COMPACT_RAIL_QUERY = '(max-width: 1199px)'
 const DRAWER_QUERY = '(max-width: 879px)'
 
 function initials(name: string) {
@@ -199,21 +200,52 @@ function useNow(intervalMs = 60_000) {
   return now
 }
 
-function useIsDrawer() {
-  const [isDrawer, setIsDrawer] = useState(() =>
+/** Horizontal carousel state: which edges still have content, and paging by one viewport. */
+function useCarousel<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [edges, setEdges] = useState({ start: false, end: false })
+  const update = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    const max = el.scrollWidth - el.clientWidth
+    setEdges({ start: el.scrollLeft > 4, end: el.scrollLeft < max - 4 })
+  }, [])
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null
+    resize?.observe(el)
+    return () => {
+      el.removeEventListener('scroll', update)
+      resize?.disconnect()
+    }
+  })
+  const page = useCallback((dir: 1 | -1) => {
+    const el = ref.current
+    if (!el) return
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: reduce ? 'auto' : 'smooth' })
+  }, [])
+  return { ref, edges, page }
+}
+
+function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia(DRAWER_QUERY).matches
+      ? window.matchMedia(query).matches
       : false
   )
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
-    const media = window.matchMedia(DRAWER_QUERY)
-    const update = () => setIsDrawer(media.matches)
+    const media = window.matchMedia(query)
+    const update = () => setMatches(media.matches)
     update()
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
-  }, [])
-  return isDrawer
+  }, [query])
+  return matches
 }
 
 /** Inline text editor: Enter saves, Esc cancels, blur saves. */
@@ -331,7 +363,10 @@ export function HomeShell(props: HomeShellProps) {
   } = props
 
   const now = useNow()
-  const isDrawer = useIsDrawer()
+  const isCompactRail = useMediaQuery(COMPACT_RAIL_QUERY)
+  const isDrawer = useMediaQuery(DRAWER_QUERY)
+  const showMediumRail = isCompactRail && !isDrawer
+
   const [view, setView] = useState<View>({ kind: 'home' })
   const [query, setQuery] = useState('')
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -351,12 +386,12 @@ export function HomeShell(props: HomeShellProps) {
   const [avatarFailed, setAvatarFailed] = useState(false)
 
   const fileInput = useRef<HTMLInputElement>(null)
+  const labsCarousel = useCarousel<HTMLUListElement>()
   const searchInput = useRef<HTMLInputElement>(null)
   const confirmCancel = useRef<HTMLButtonElement>(null)
 
   const commit = useCallback(() => onLibraryChange(loadLibrary()), [onLibraryChange])
 
-  // If the folder being viewed disappears (deleted elsewhere), fall back home.
   useEffect(() => {
     if (view.kind === 'folder' && !library.folders.some((folder) => folder.id === view.id)) {
       setView({ kind: 'home' })
@@ -372,7 +407,6 @@ export function HomeShell(props: HomeShellProps) {
     setProfileOpen(false)
   }, [])
 
-  // Outside click + Escape close menus, popovers and the drawer.
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Element | null
@@ -398,8 +432,8 @@ export function HomeShell(props: HomeShellProps) {
   }, [confirm])
 
   useEffect(() => {
-    if (!isDrawer) setDrawerOpen(false)
-  }, [isDrawer])
+    if (!isCompactRail) setDrawerOpen(false)
+  }, [isCompactRail])
 
   const counts = useMemo(() => folderNoteCounts(library), [library])
   const folderById = useMemo(
@@ -424,7 +458,7 @@ export function HomeShell(props: HomeShellProps) {
   const navigate = (next: View) => {
     setView(next)
     closeMenus()
-    if (isDrawer) setDrawerOpen(false)
+    if (isCompactRail) setDrawerOpen(false)
   }
 
   const openNote = (id: string) => {
@@ -493,7 +527,7 @@ export function HomeShell(props: HomeShellProps) {
   } else if (activeFolder) {
     heading = (
       <>
-        <FolderDot color={activeFolder.color} size={10} />
+        <FolderDot color={activeFolder.color} size={11} />
         {activeFolder.name}
       </>
     )
@@ -501,7 +535,7 @@ export function HomeShell(props: HomeShellProps) {
   } else if (view.kind === 'unfiled') {
     heading = (
       <>
-        <Inbox size={18} className="markr-heading-icon" />
+        <Inbox size={20} className="markr-heading-icon" />
         Unfiled
       </>
     )
@@ -785,10 +819,10 @@ export function HomeShell(props: HomeShellProps) {
         ? { title: 'Nothing unfiled', body: 'Every note is tucked into a folder.' }
         : { title: 'No notes yet', body: 'A blank page is a good place to start.' }
 
-  const hideSidebar = isDrawer && !drawerOpen
+  const hideSidebar = isCompactRail && !drawerOpen
 
   return (
-    <div className={`markr-shell${drawerOpen ? ' is-drawer-open' : ''}`}>
+    <div className={`markr-shell${drawerOpen ? ' is-drawer-open' : ''}${showMediumRail ? ' has-compact-rail' : ''}`}>
       <input
         ref={fileInput}
         type="file"
@@ -802,7 +836,91 @@ export function HomeShell(props: HomeShellProps) {
         }}
       />
 
-      {/* ------------------------------------------------------------ Sidebar */}
+      {/* -------------------------------------- Medium M3 96px Navigation Rail (880-1199px) */}
+      {showMediumRail && (
+        <nav className="markr-rail-compact" aria-label="Quick navigation">
+          <div className="markr-rail-compact-top">
+            <button
+              type="button"
+              className="markr-icon-btn"
+              aria-label="Open navigation drawer"
+              aria-controls="markr-sidebar"
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen(true)}
+            >
+              <Menu size={22} />
+            </button>
+            <button
+              type="button"
+              className="markr-fab markr-fab-square"
+              aria-label="New note"
+              title="New note"
+              onClick={() => newNote()}
+            >
+              <Plus size={24} />
+            </button>
+          </div>
+
+          <div className="markr-rail-compact-items">
+            <button
+              type="button"
+              className={`markr-rail-dest${view.kind === 'home' && !searching ? ' is-active' : ''}`}
+              aria-current={view.kind === 'home' && !searching ? 'page' : undefined}
+              onClick={() => {
+                setQuery('')
+                navigate({ kind: 'home' })
+              }}
+            >
+              <span className="markr-rail-pill">
+                <House size={20} />
+              </span>
+              <span>Home</span>
+            </button>
+            <button
+              type="button"
+              className={`markr-rail-dest${view.kind === 'all' && !searching ? ' is-active' : ''}`}
+              aria-current={view.kind === 'all' && !searching ? 'page' : undefined}
+              onClick={() => {
+                setQuery('')
+                navigate({ kind: 'all' })
+              }}
+            >
+              <span className="markr-rail-pill">
+                <FileText size={20} />
+              </span>
+              <span>Notes</span>
+            </button>
+            <button
+              type="button"
+              className="markr-rail-dest"
+              onClick={onOpenClassLab}
+            >
+              <span className="markr-rail-pill">
+                <GraduationCap size={20} />
+              </span>
+              <span>Lab</span>
+            </button>
+          </div>
+
+          <div className="markr-rail-compact-bottom">
+            <button
+              type="button"
+              className={`markr-icon-btn markr-offgrid-btn${offGrid ? ' is-on' : ''}`}
+              aria-label={offGrid ? 'Turn Off-Grid mode off' : 'Turn Off-Grid mode on'}
+              aria-pressed={offGrid}
+              title={offGrid ? 'Off-Grid: local only' : 'Go Off-Grid'}
+              onClick={onToggleOffGrid}
+            >
+              <Plane size={19} />
+            </button>
+            <button type="button" className="markr-icon-btn" aria-label="Settings" title="Settings" onClick={onOpenSettings}>
+              <Settings size={19} />
+            </button>
+          </div>
+        </nav>
+      )}
+
+      {/* -------------------------------------------------- Expanded M3 Navigation Drawer / Rail */}
       <aside
         className="markr-sidebar"
         aria-label="Library"
@@ -814,21 +932,24 @@ export function HomeShell(props: HomeShellProps) {
           <span className="markr-wordmark" aria-label="markr">
             markr<span className="markr-wordmark-dot">.</span>
           </span>
-          <div className="markr-side-top-actions">
-            <button type="button" className="markr-icon-btn" aria-label="New note" title="New note" onClick={() => newNote()}>
-              <SquarePen size={18} />
+          {isCompactRail && (
+            <button
+              type="button"
+              className="markr-icon-btn"
+              aria-label="Close sidebar"
+              onClick={() => setDrawerOpen(false)}
+            >
+              <X size={20} />
             </button>
-            {isDrawer && (
-              <button
-                type="button"
-                className="markr-icon-btn"
-                aria-label="Close sidebar"
-                onClick={() => setDrawerOpen(false)}
-              >
-                <X size={18} />
-              </button>
-            )}
-          </div>
+          )}
+        </div>
+
+        {/* Iconic M3 Extended FAB */}
+        <div className="markr-fab-wrap">
+          <button type="button" className="markr-fab markr-fab-extended" onClick={() => newNote()}>
+            <Plus size={20} strokeWidth={2.2} />
+            <span>New note</span>
+          </button>
         </div>
 
         <div className="markr-side-scroll">
@@ -843,9 +964,24 @@ export function HomeShell(props: HomeShellProps) {
               }}
             >
               <span className="markr-row-icon">
-                <House size={16} />
+                <House size={18} />
               </span>
               <span className="markr-row-label">Home</span>
+            </button>
+            <button
+              type="button"
+              className={`markr-row${view.kind === 'all' && !searching ? ' is-active' : ''}`}
+              aria-current={view.kind === 'all' && !searching ? 'page' : undefined}
+              onClick={() => {
+                setQuery('')
+                navigate({ kind: 'all' })
+              }}
+            >
+              <span className="markr-row-icon">
+                <FileText size={18} />
+              </span>
+              <span className="markr-row-label">All notes</span>
+              <span className="markr-row-count">{library.notes.length}</span>
             </button>
             <button
               type="button"
@@ -856,42 +992,11 @@ export function HomeShell(props: HomeShellProps) {
               }}
             >
               <span className="markr-row-icon">
-                <GraduationCap size={16} />
+                <GraduationCap size={18} />
               </span>
               <span className="markr-row-label">Class Lab</span>
             </button>
           </nav>
-
-          <label className="markr-search">
-            <Search size={15} aria-hidden="true" />
-            <input
-              ref={searchInput}
-              type="search"
-              placeholder="Search by title"
-              aria-label="Search notes by title"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape' && query) {
-                  event.stopPropagation()
-                  setQuery('')
-                } else if (event.key === 'Enter' && isDrawer) setDrawerOpen(false)
-              }}
-            />
-            {query && (
-              <button
-                type="button"
-                className="markr-search-clear"
-                aria-label="Clear search"
-                onClick={() => {
-                  setQuery('')
-                  searchInput.current?.focus()
-                }}
-              >
-                <X size={13} />
-              </button>
-            )}
-          </label>
 
           <section className="markr-side-section" aria-labelledby="markr-side-recent">
             <header className="markr-side-head">
@@ -904,7 +1009,7 @@ export function HomeShell(props: HomeShellProps) {
                 onClick={pickImport}
                 disabled={importing}
               >
-                <Upload size={14} />
+                <Upload size={15} />
               </button>
             </header>
             {allRecent.length ? (
@@ -915,7 +1020,7 @@ export function HomeShell(props: HomeShellProps) {
                     <li key={note.id}>
                       <button type="button" className="markr-row markr-note-row" onClick={() => openNote(note.id)}>
                         <span className="markr-row-icon">
-                          <FileText size={15} />
+                          <FileText size={16} />
                         </span>
                         <span className="markr-row-label">{note.title}</span>
                         {folder && <FolderDot color={folder.color} size={6} />}
@@ -932,7 +1037,7 @@ export function HomeShell(props: HomeShellProps) {
                       onClick={() => setShowAllRecent((open) => !open)}
                     >
                       <span className="markr-row-icon">
-                        <Ellipsis size={15} />
+                        <Ellipsis size={16} />
                       </span>
                       <span className="markr-row-label">{showAllRecent ? 'Show less' : 'See more'}</span>
                     </button>
@@ -958,7 +1063,7 @@ export function HomeShell(props: HomeShellProps) {
                   setNewFolderName('')
                 }}
               >
-                <Plus size={15} />
+                <Plus size={16} />
               </button>
             </header>
 
@@ -1007,7 +1112,7 @@ export function HomeShell(props: HomeShellProps) {
                   }}
                 >
                   <span className="markr-row-icon">
-                    <Inbox size={15} />
+                    <Inbox size={16} />
                   </span>
                   <span className="markr-row-label">Unfiled</span>
                   <span className="markr-row-count">{counts.unfiled}</span>
@@ -1091,7 +1196,7 @@ export function HomeShell(props: HomeShellProps) {
             )}
           </div>
           <button type="button" className="markr-icon-btn" aria-label="Settings" title="Settings" onClick={onOpenSettings}>
-            <Settings size={17} />
+            <Settings size={18} />
           </button>
           <button
             type="button"
@@ -1101,19 +1206,20 @@ export function HomeShell(props: HomeShellProps) {
             title={offGrid ? 'Off-Grid: local only' : 'Go Off-Grid'}
             onClick={onToggleOffGrid}
           >
-            <Plane size={17} />
+            <Plane size={18} />
           </button>
         </div>
       </aside>
 
-      {isDrawer && drawerOpen && (
+      {isCompactRail && drawerOpen && (
         <div className="markr-scrim" aria-hidden="true" onClick={() => setDrawerOpen(false)} />
       )}
 
-      {/* --------------------------------------------------------------- Main */}
+      {/* -------------------------------------------------- Main M3 Rounded Surface Pane */}
       <main className="markr-main" aria-label="Notes">
-        <header className="markr-main-head">
-          <div className="markr-main-title">
+        {/* M3 Top Search Bar Row */}
+        <div className="markr-m3-searchbar-row">
+          <div className="markr-search-bar-wrap">
             {isDrawer && (
               <button
                 type="button"
@@ -1123,38 +1229,77 @@ export function HomeShell(props: HomeShellProps) {
                 aria-expanded={drawerOpen}
                 onClick={() => setDrawerOpen(true)}
               >
-                <Menu size={20} />
+                <Menu size={21} />
               </button>
             )}
-            <div className="markr-main-title-text">
-              <h1>{heading}</h1>
-              {subheading && <p>{subheading}</p>}
-            </div>
+            <label className="markr-search">
+              <Search size={18} aria-hidden="true" />
+              <input
+                ref={searchInput}
+                type="search"
+                placeholder="Search notes by title"
+                aria-label="Search notes by title"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && query) {
+                    event.stopPropagation()
+                    setQuery('')
+                  } else if (event.key === 'Enter' && isCompactRail) setDrawerOpen(false)
+                }}
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="markr-search-clear"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setQuery('')
+                    searchInput.current?.focus()
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </label>
           </div>
+
           <div className="markr-main-actions">
             {showOffline && (
               <span className="markr-badge" title={OFFLINE_STATUS_LABEL[offGrid ? 'off-grid' : offlineStatus]}>
-                {offGrid || offlineStatus === 'off-grid' ? <Plane size={12} /> : <WifiOff size={12} />}
-                {offGrid || offlineStatus === 'off-grid' ? 'Off-Grid' : 'Offline'}
+                {offGrid || offlineStatus === 'off-grid' ? <Plane size={13} /> : <WifiOff size={13} />}
+                <span>{offGrid || offlineStatus === 'off-grid' ? 'Off-Grid' : 'Offline'}</span>
               </span>
             )}
-            <button type="button" className="markr-btn markr-btn-outline" onClick={() => onRunLabIntent('pearce-2cyl')}>
-              <Cog size={15} />
+            <button type="button" className="markr-btn markr-btn-tonal" onClick={() => onRunLabIntent('pearce-2cyl')}>
+              <Cog size={16} />
               <span className="markr-btn-text">Pearce 3D</span>
             </button>
-            <button type="button" className="markr-btn markr-btn-primary" onClick={() => newNote()}>
-              <Plus size={16} />
+            <button type="button" className="markr-btn markr-btn-primary markr-head-new-btn" onClick={() => newNote()}>
+              <Plus size={17} />
               <span className="markr-btn-text">New note</span>
             </button>
           </div>
-        </header>
+        </div>
 
         <div className="markr-main-scroll">
-          <section className="markr-section" aria-label="Prepared lesson notebooks">
-            <h2>Guided lessons</h2>
-            <p>Five editable pages with prepared explanations and local experiments. Open “Five guided lessons” below, or choose pages for a new notebook.</p>
+          <header className="markr-main-head">
+            <div className="markr-main-title">
+              <div className="markr-main-title-text">
+                <h1>{heading}</h1>
+                {subheading && <p>{subheading}</p>}
+              </div>
+            </div>
+          </header>
+
+          <section className="markr-section markr-lessons" aria-labelledby="markr-main-lessons">
+            <header className="markr-section-head">
+              <h2 id="markr-main-lessons">Guided lessons</h2>
+            </header>
+            <p className="markr-section-sub">Five editable pages with prepared explanations and local experiments. Open “Five guided lessons” below, or choose pages for a new notebook.</p>
             <LessonPicker label="Create notebook with selected pages" onAdd={onCreateLessonNotebook} />
           </section>
+
           {(notice || importError) && (
             <div className="markr-notice" role="status">
               <span>{importError ?? notice}</span>
@@ -1167,7 +1312,7 @@ export function HomeShell(props: HomeShellProps) {
                   else onDismissNotice?.()
                 }}
               >
-                <X size={14} />
+                <X size={15} />
               </button>
             </div>
           )}
@@ -1182,7 +1327,7 @@ export function HomeShell(props: HomeShellProps) {
                   onClick={action.onClick}
                   disabled={action.label === 'Importing…'}
                 >
-                  <action.icon size={15} />
+                  <action.icon size={16} />
                   {action.label}
                 </button>
               ))}
@@ -1209,7 +1354,7 @@ export function HomeShell(props: HomeShellProps) {
                   <li className="markr-card markr-card-new">
                     <button type="button" className="markr-card-open" onClick={() => newNote()} aria-label="New note">
                       <span className="markr-thumb markr-thumb-new">
-                        <Plus size={26} strokeWidth={1.6} />
+                        <Plus size={28} strokeWidth={1.75} />
                       </span>
                     </button>
                     <div className="markr-card-meta">
@@ -1230,7 +1375,7 @@ export function HomeShell(props: HomeShellProps) {
                 <h3>{emptyMessage.title}</h3>
                 <p>{emptyMessage.body}</p>
                 <button type="button" className="markr-btn markr-btn-primary" onClick={() => newNote()}>
-                  <Plus size={16} /> New note
+                  <Plus size={17} /> New note
                 </button>
               </div>
             )}
@@ -1240,15 +1385,40 @@ export function HomeShell(props: HomeShellProps) {
             <section className="markr-section" aria-labelledby="markr-main-labs">
               <header className="markr-section-head">
                 <h2 id="markr-main-labs">Interactive Labs &amp; Study Materials</h2>
+                {(labsCarousel.edges.start || labsCarousel.edges.end) && (
+                  <div className="markr-carousel-nav">
+                    <button
+                      type="button"
+                      className="markr-carousel-btn"
+                      aria-label="Scroll labs left"
+                      disabled={!labsCarousel.edges.start}
+                      onClick={() => labsCarousel.page(-1)}
+                    >
+                      <ChevronLeft size={20} />
+                    </button>
+                    <button
+                      type="button"
+                      className="markr-carousel-btn"
+                      aria-label="Scroll labs right"
+                      disabled={!labsCarousel.edges.end}
+                      onClick={() => labsCarousel.page(1)}
+                    >
+                      <ChevronRight size={20} />
+                    </button>
+                  </div>
+                )}
               </header>
-              <ul className="markr-labs">
+              <ul
+                ref={labsCarousel.ref}
+                className={`markr-labs${labsCarousel.edges.start ? ' fade-start' : ''}${labsCarousel.edges.end ? ' fade-end' : ''}`}
+              >
                 {vault.map((entry) => {
                   const meta = VAULT_META[entry.kind]
                   return (
                     <li key={entry.id} className="markr-lab is-vault">
                       <button type="button" className="markr-lab-open" onClick={() => onOpenVaultEntry(entry)}>
                         <span className="markr-lab-icon" style={{ color: meta.tint, background: meta.bg }}>
-                          <meta.icon size={19} />
+                          <meta.icon size={20} />
                         </span>
                         <span className="markr-lab-text">
                           <span className="markr-lab-title">{entry.title}</span>
@@ -1262,7 +1432,7 @@ export function HomeShell(props: HomeShellProps) {
                         title="Remove from this device"
                         onClick={() => onRemoveVaultEntry(entry.id)}
                       >
-                        <X size={13} />
+                        <X size={14} />
                       </button>
                     </li>
                   )
@@ -1271,7 +1441,7 @@ export function HomeShell(props: HomeShellProps) {
                   <li key={demo.intent} className="markr-lab">
                     <button type="button" className="markr-lab-open" onClick={() => onRunLabIntent(demo.intent)}>
                       <span className="markr-lab-icon" style={{ color: demo.tint, background: demo.bg }}>
-                        <demo.icon size={19} />
+                        <demo.icon size={20} />
                       </span>
                       <span className="markr-lab-text">
                         <span className="markr-lab-title">{demo.title}</span>
@@ -1284,6 +1454,16 @@ export function HomeShell(props: HomeShellProps) {
             </section>
           )}
         </div>
+
+        {/* Fixed M3 FAB on compact phone screens */}
+        <button
+          type="button"
+          className="markr-fab markr-fab-mobile"
+          aria-label="New note"
+          onClick={() => newNote()}
+        >
+          <Plus size={24} />
+        </button>
       </main>
 
       {confirm && (
@@ -1307,7 +1487,7 @@ export function HomeShell(props: HomeShellProps) {
                   : 'This folder is empty. No notes are affected.'}
             </p>
             <div className="markr-dialog-actions">
-              <button ref={confirmCancel} type="button" className="markr-btn markr-btn-ghost" onClick={() => setConfirm(null)}>
+              <button ref={confirmCancel} type="button" className="markr-btn markr-btn-text-only" onClick={() => setConfirm(null)}>
                 Cancel
               </button>
               <button type="button" className="markr-btn markr-btn-danger" onClick={runConfirm}>
