@@ -8,17 +8,17 @@
   background:
     radial-gradient(circle at 18% 15%, rgba(70, 86, 117, 0.08), transparent 46%),
     radial-gradient(circle at 82% 85%, rgba(59, 130, 246, 0.06), transparent 44%),
-    #f5f6f8;
-  color: #1f2328;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    var(--c-surface-subtle);
+  color: var(--c-ink-1);
+  font-family: var(--c-font-sans);
 }
 
 .markr-auth-card {
   width: 100%;
   max-width: 420px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 18px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-outline);
+  border-radius: var(--r-xl);
   padding: 36px 32px 28px;
   box-shadow:
     0 12px 32px rgba(16, 24, 40, 0.08),
@@ -41,7 +41,7 @@
 }
 
 .markr-auth-spin {
-  color: #465675;
+  color: var(--c-accent);
   animation: markr-auth-rotate 0.85s linear infinite;
 }
 
@@ -52,16 +52,16 @@
 }
 
 .markr-auth-brand {
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--c-font-brand);
   font-size: 32px;
   font-weight: 600;
   letter-spacing: -1px;
-  color: #1f2328;
+  color: var(--c-ink-1);
   line-height: 1;
 }
 
 .markr-auth-brand span {
-  color: #465675;
+  color: var(--c-accent);
 }
 
 .markr-auth-card h1 {
@@ -70,22 +70,22 @@
   line-height: 1.28;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: #1f2328;
+  color: var(--c-ink-1);
 }
 
 .markr-auth-subtitle {
   margin: 0;
   font-size: 14px;
   line-height: 1.55;
-  color: #4b5563;
+  color: var(--c-ink-2);
 }
 
 .markr-auth-error {
   padding: 10px 12px;
-  border-radius: 10px;
-  background: #fef3f2;
-  border: 1px solid #fecdca;
-  color: #b42318;
+  border-radius: var(--r-md);
+  background: var(--c-danger-soft);
+  border: 1px solid var(--c-danger-border);
+  color: var(--c-danger-ink);
   font-size: 13px;
   line-height: 1.4;
 }
@@ -95,10 +95,10 @@
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 10px;
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
-  color: #9a3412;
+  border-radius: var(--r-md);
+  background: var(--c-warning-bg);
+  border: 1px solid var(--c-warning-border);
+  color: var(--c-warning-ink);
   font-size: 13px;
 }
 
@@ -112,7 +112,7 @@
 .markr-auth-primary,
 .markr-auth-secondary {
   height: 44px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   font-size: 14px;
   font-weight: 600;
   display: inline-flex;
@@ -124,24 +124,24 @@
 }
 
 .markr-auth-primary {
-  background: #465675;
-  color: #ffffff;
-  border: 1px solid #465675;
+  background: var(--c-accent);
+  color: var(--c-accent-on);
+  border: 1px solid var(--c-accent);
 }
 
 .markr-auth-primary:hover:not(:disabled) {
-  background: #3a4862;
-  border-color: #3a4862;
+  background: var(--c-accent-hover);
+  border-color: var(--c-accent-hover);
 }
 
 .markr-auth-secondary {
-  background: #ffffff;
-  color: #1f2328;
-  border: 1px solid #d1d5db;
+  background: var(--c-surface);
+  color: var(--c-ink-1);
+  border: 1px solid var(--c-outline-control);
 }
 
 .markr-auth-secondary:hover:not(:disabled) {
-  background: #f5f6f8;
+  background: var(--c-surface-subtle);
 }
 
 .markr-auth-primary:disabled,

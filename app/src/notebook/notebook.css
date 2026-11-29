@@ -1,11 +1,11 @@
 :root {
-  --header: #465675;
-  --toolbar: #f4f5f7;
-  --paper: #fffefa;
-  --ink: #30343b;
-  --accent: #8799b5;
-  --workspace: #e5e6e8;
-  --line: #d6dae0;
+  --header: var(--c-header-bg);
+  --toolbar: var(--c-surface-muted);
+  --paper: var(--c-paper);
+  --ink: var(--c-notebook-ink);
+  --accent: var(--c-accent-light);
+  --workspace: var(--c-workspace);
+  --line: var(--c-outline-strong);
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);

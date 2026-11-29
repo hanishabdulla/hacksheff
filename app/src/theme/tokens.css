@@ -1,0 +1,113 @@
+/* Shared semantic design tokens for markr.
+ * Initialized to the baseline palette so visual appearance is unchanged until a theme overrides them.
+ */
+
+:root {
+  /* Typography */
+  --c-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --c-font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+  --c-font-brand: Georgia, 'Times New Roman', serif;
+  --c-font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* Surfaces */
+  --c-bg: #f9fafb;
+  --c-surface: #ffffff;
+  --c-surface-subtle: #f5f6f8;
+  --c-surface-muted: #f4f5f7;
+  --c-surface-elevated: #fcfcfd;
+  --c-surface-hover: #eceef2;
+  --c-surface-active: #e6e9ef;
+  --c-workspace: #e5e6e8;
+  --c-paper: #fffefa;
+  --c-paper-line: #ebe8df;
+  --c-sidebar-bg: #f1f2f4;
+
+  /* Header / Chrome */
+  --c-header-bg: #465675;
+  --c-header-fg: #f4f6fb;
+  --c-header-muted: #b7c7df;
+
+  /* Ink / Text */
+  --c-ink-1: #1f2430;
+  --c-ink-2: #4b5363;
+  --c-ink-3: #8a909c;
+  --c-notebook-ink: #30343b;
+
+  /* Brand & Accents */
+  --c-accent: #465675;
+  --c-accent-hover: #3a4862;
+  --c-accent-on: #ffffff;
+  --c-accent-soft: #eef1f6;
+  --c-accent-ring: rgba(70, 86, 117, 0.14);
+  --c-accent-light: #8799b5;
+  --c-accent-action: #526e94;
+  --c-accent-active-bg: #e4eaf2;
+  --c-accent-active-fg: #3d608e;
+  --c-focus-ring: #829ec6;
+
+  /* AI / Tertiary */
+  --c-ai: #6d28d9;
+  --c-ai-soft: #f5f3ff;
+  --c-ai-border: #ddd6fe;
+  --c-ai-live-bg: #e8eeea;
+  --c-ai-live-fg: #456c59;
+
+  /* Outlines / Dividers */
+  --c-outline: #e5e7eb;
+  --c-outline-subtle: #eef0f3;
+  --c-outline-strong: #d6dae0;
+  --c-outline-control: #d1d5dc;
+
+  /* Semantic Status */
+  --c-danger: #dc2626;
+  --c-danger-hover: #b91c1c;
+  --c-danger-soft: #fef2f2;
+  --c-danger-border: #fecdca;
+  --c-danger-ink: #b42318;
+  --c-warning-bg: #fff7ed;
+  --c-warning-border: #fed7aa;
+  --c-warning-ink: #9a3412;
+
+  /* Overlays / Inverse */
+  --c-scrim: rgba(17, 24, 39, 0.32);
+  --c-scrim-light: rgba(17, 24, 39, 0.28);
+  --c-caption-bg: #101010;
+  --c-caption-fg: #f7f8fa;
+
+  /* Class Lab / Telemetry */
+  --c-lab-bg: #f0f5f3;
+  --c-lab-pill-bg: #f5f8f5;
+  --c-lab-pill-border: #d8e0dc;
+  --c-lab-ink: #486457;
+  --c-lab-fit: #577367;
+  --c-lab-class: #496685;
+  --c-lab-sim: #8a95a0;
+  --c-lab-device: #16725d;
+
+  /* Pearce 3D */
+  --c-pearce-bg: #f6f4ee;
+  --c-pearce-surface: #fafbfc;
+  --c-pearce-card: #fffefa;
+  --c-pearce-muted: #657082;
+  --c-pearce-subtle: #8994a5;
+  --c-pearce-border: #dce1e8;
+  --c-pearce-border-strong: #c4cdd9;
+
+  /* Shape / Radii */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --r-pill: 999px;
+
+  /* Elevation / Shadows */
+  --elev-1: 0 1px 2px rgba(17, 24, 39, 0.06), 0 1px 1px rgba(17, 24, 39, 0.04);
+  --elev-2: 0 10px 24px -8px rgba(17, 24, 39, 0.18), 0 2px 6px rgba(17, 24, 39, 0.06);
+  --elev-3: 0 12px 32px -6px rgba(17, 24, 39, 0.2), 0 2px 6px rgba(17, 24, 39, 0.08);
+  --elev-dialog: 0 24px 60px -12px rgba(17, 24, 39, 0.35);
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.32, 0.72, 0, 1);
+}
