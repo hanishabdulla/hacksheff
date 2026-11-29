@@ -1278,8 +1278,10 @@ function SearchPanel({
           onClick={() => {
             onSwitch(m.page.id)
             editor.select(m.shape.id)
-            const bounds = editor.getShapePageBounds(m.shape)
-            if (bounds) editor.zoomToBounds(bounds, { inset: 150 })
+            if (!editor.getContainer().dataset.notebookScroll) {
+              const bounds = editor.getShapePageBounds(m.shape)
+              if (bounds) editor.zoomToBounds(bounds, { inset: 150 })
+            }
             close()
           }}
         >

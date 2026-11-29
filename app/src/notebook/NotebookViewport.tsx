@@ -19,6 +19,7 @@ import {
   clampToPaper,
   PAGE_PADDING,
 } from './scroll-layout'
+
 const SHAPES = [WidgetShapeUtil, AttachmentShapeUtil]
 const COMPONENTS = { Background: Paper }
 /** Native vertical scrolling owns document position; tldraw only edits the active sheet. */
@@ -42,102 +43,215 @@ export function NotebookViewport({
   const layout = notebookLayout(size.w, size.h, pages.length, manualZoom)
   const state = useRef({ layout, pages, size })
   state.current = { layout, pages, size }
+  const prevPitch = useRef<number | null>(null)
   const acceptedScroll = useRef(0)
   const scrollAllowedUntil = useRef(0)
+  const lastAllowedScrollAt = useRef(0)
   const selectedByScroll = useRef<TLPageId | null>(null)
   const inkPointer = useRef<number | null>(null)
   const blockedPointers = useRef(new Set<number>())
+  const enforcingCamera = useRef(false)
+  const gestureBaseZoom = useRef<number | null>(null)
   const applyPosition = useRef(() => {})
+
   useLayoutEffect(() => {
     const node = scroll.current
     if (!node) return
-    const resize = () => setSize({ w: node.clientWidth, h: node.clientHeight })
+    const resize = () => {
+      const w = node.clientWidth
+      const h = node.clientHeight
+      if (w <= 0 || h <= 0) return
+      setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }))
+    }
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(node)
     return () => observer.disconnect()
   }, [])
+
   useLayoutEffect(() => {
     if (!editor || !scroll.current) return
     const node = scroll.current
+    const livePages = editor.getPages()
     const index = Math.max(
       0,
-      pages.findIndex((p) => p.id === editor.getCurrentPageId())
+      livePages.findIndex((p) => p.id === editor.getCurrentPageId())
     )
-    node.scrollTop = index * layout.pitch
+    const maxScroll = Math.max(0, layout.totalHeight - size.h)
+    if (prevPitch.current !== null && prevPitch.current > 0 && prevPitch.current !== layout.pitch) {
+      // Preserve relative document scroll position smoothly when zooming or resizing.
+      const ratio = acceptedScroll.current / prevPitch.current
+      node.scrollTop = Math.max(0, Math.min(maxScroll, ratio * layout.pitch))
+    } else {
+      node.scrollTop = Math.max(0, Math.min(maxScroll, index * layout.pitch))
+    }
+    prevPitch.current = layout.pitch
     acceptedScroll.current = node.scrollTop
     editor.getContainer().dataset.notebookScroll = 'true'
     editor.setCameraOptions({ isLocked: true, wheelBehavior: 'none' })
+
     const position = () => {
-      const { layout, pages } = state.current
-      const index = Math.max(
+      if (enforcingCamera.current) return
+      const { layout: currentLayout, size: currentSize } = state.current
+      if (!Number.isFinite(currentLayout.zoom) || currentLayout.zoom <= 0) return
+      const currentPages = editor.getPages()
+      const currentIndex = Math.max(
         0,
-        pages.findIndex((p) => p.id === editor.getCurrentPageId())
+        currentPages.findIndex((p) => p.id === editor.getCurrentPageId())
       )
-      editor.updateViewportScreenBounds(editor.getContainer())
-      editor.setCamera(
-        {
-          x: layout.left / layout.zoom,
-          y: (PAGE_PADDING + index * layout.pitch - node.scrollTop) / layout.zoom,
-          z: layout.zoom,
-        },
-        { force: true, immediate: true }
-      )
+      const currentMaxScroll = Math.max(0, currentLayout.totalHeight - currentSize.h)
+      const clampedTop = Math.max(0, Math.min(currentMaxScroll, node.scrollTop))
+      if (Math.abs(node.scrollTop - clampedTop) > 1) {
+        node.scrollTop = clampedTop
+        acceptedScroll.current = clampedTop
+      }
+      const targetX = currentLayout.left / currentLayout.zoom
+      const targetY = (PAGE_PADDING + currentIndex * currentLayout.pitch - clampedTop) / currentLayout.zoom
+      const targetZ = currentLayout.zoom
+      enforcingCamera.current = true
+      try {
+        editor.updateViewportScreenBounds(editor.getContainer())
+        const cam = editor.getCamera()
+        if (
+          Math.abs(cam.x - targetX) > 0.01 ||
+          Math.abs(cam.y - targetY) > 0.01 ||
+          Math.abs(cam.z - targetZ) > 0.0001
+        ) {
+          editor.setCamera(
+            { x: targetX, y: targetY, z: targetZ },
+            { force: true, immediate: true }
+          )
+        }
+      } finally {
+        enforcingCamera.current = false
+      }
     }
     applyPosition.current = position
     position()
-  }, [editor, size.w, size.h, layout.zoom, pages.length])
+  }, [editor, size.w, size.h, layout.zoom, layout.pitch, layout.totalHeight, pages.length])
+
   useEffect(() => {
     if (!editor || !scroll.current) return
     const node = scroll.current
     let previous = editor.getCurrentPageId()
+
     const unsubscribe = editor.store.listen(() => {
       const id = editor.getCurrentPageId()
-      if (previous === id) return
-      previous = id
-      if (selectedByScroll.current === id) selectedByScroll.current = null
-      else {
-        const index = state.current.pages.findIndex((p) => p.id === id)
-        node.scrollTop = Math.max(0, index) * state.current.layout.pitch
-        acceptedScroll.current = node.scrollTop
+      const livePages = editor.getPages()
+      if (previous !== id) {
+        previous = id
+        if (selectedByScroll.current === id) selectedByScroll.current = null
+        else {
+          const { layout: curLayout, size: curSize } = state.current
+          const nextLayout = notebookLayout(curSize.w, curSize.h, livePages.length, curLayout.zoom)
+          const index = livePages.findIndex((p) => p.id === id)
+          const maxScroll = Math.max(0, nextLayout.totalHeight - curSize.h)
+          node.scrollTop = Math.max(0, Math.min(maxScroll, Math.max(0, index) * nextLayout.pitch))
+          acceptedScroll.current = node.scrollTop
+        }
+        applyPosition.current()
+        return
       }
-      applyPosition.current()
+      // Self-heal if IndexedDB hydration, BroadcastChannel sync, search, or a gesture mutates the camera.
+      if (!enforcingCamera.current) {
+        const { layout: curLayout } = state.current
+        const index = Math.max(0, livePages.findIndex((p) => p.id === id))
+        const expectedX = curLayout.left / curLayout.zoom
+        const expectedY = (PAGE_PADDING + index * curLayout.pitch - node.scrollTop) / curLayout.zoom
+        const cam = editor.getCamera()
+        if (
+          !Number.isFinite(cam.x) ||
+          !Number.isFinite(cam.y) ||
+          !Number.isFinite(cam.z) ||
+          Math.abs(cam.x - expectedX) > 0.5 ||
+          Math.abs(cam.y - expectedY) > 0.5 ||
+          Math.abs(cam.z - curLayout.zoom) > 0.002
+        ) {
+          applyPosition.current()
+        }
+      }
     })
+
     const fit = () => {
       setManualZoom(undefined)
-      const index = state.current.pages.findIndex((p) => p.id === editor.getCurrentPageId())
-      node.scrollTop = Math.max(0, index) * state.current.layout.pitch
+      const { size: curSize } = state.current
+      const livePages = editor.getPages()
+      const fitLayout = notebookLayout(curSize.w, curSize.h, livePages.length, undefined)
+      const index = Math.max(0, livePages.findIndex((p) => p.id === editor.getCurrentPageId()))
+      const maxScroll = Math.max(0, fitLayout.totalHeight - curSize.h)
+      node.scrollTop = Math.max(0, Math.min(maxScroll, index * fitLayout.pitch))
+      prevPitch.current = fitLayout.pitch
       acceptedScroll.current = node.scrollTop
       applyPosition.current()
     }
     editor.getContainer().addEventListener('chalk-fit-page', fit)
+
     // Capture before tldraw's gesture listeners: ordinary scrolling never pans its camera.
     const wheel = (event: WheelEvent) => {
       if ((event.target as HTMLElement).closest('.context-explore,input,textarea,select')) return
       event.stopPropagation()
-      scrollAllowedUntil.current = performance.now() + 600
+      const now = performance.now()
+      scrollAllowedUntil.current = now + 2500
+      lastAllowedScrollAt.current = now
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault()
-        const { layout } = state.current
+        const { layout: curLayout } = state.current
+        const delta = Math.max(-120, Math.min(120, event.deltaY))
         setManualZoom(
           Math.max(
-            layout.fitZoom * 0.5,
-            Math.min(layout.maxZoom, layout.zoom * Math.exp(-event.deltaY * 0.004))
+            curLayout.fitZoom * 0.5,
+            Math.min(curLayout.maxZoom, curLayout.zoom * Math.exp(-delta * 0.004))
           )
         )
       }
     }
     node.addEventListener('wheel', wheel, { capture: true, passive: false })
+
+    // Capture WebKit/macOS trackpad GestureEvents before tldraw's useGestureEvents can hijack camera (x, y, z).
+    const onGestureStart = (event: Event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      gestureBaseZoom.current = state.current.layout.zoom
+    }
+    const onGestureChange = (event: Event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const scale = Number((event as Event & { scale?: number }).scale)
+      if (!Number.isFinite(scale) || scale <= 0) return
+      const { layout: curLayout } = state.current
+      const base = gestureBaseZoom.current ?? curLayout.zoom
+      setManualZoom(
+        Math.max(curLayout.fitZoom * 0.5, Math.min(curLayout.maxZoom, base * scale))
+      )
+    }
+    const onGestureEnd = (event: Event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      gestureBaseZoom.current = null
+    }
+    node.addEventListener('gesturestart', onGestureStart, { capture: true, passive: false })
+    node.addEventListener('gesturechange', onGestureChange, { capture: true, passive: false })
+    node.addEventListener('gestureend', onGestureEnd, { capture: true, passive: false })
+
     // Wheel/touch inside a sandboxed widget never reaches this document, but the browser still
     // chains an unconsumed scroll to the notebook. The widget bridge reports that intent so the
     // focus-scroll guard in onScroll accepts it instead of snapping the page back.
     const widgetScroll = (event: MessageEvent) => {
       const message = readWidgetMessage(event, WIDGET_SCROLL_MESSAGE, node)
       if (!message) return
-      scrollAllowedUntil.current =
-        performance.now() + (message.data.kind === 'touch' ? 1800 : 600)
+      const now = performance.now()
+      scrollAllowedUntil.current = now + (message.data.kind === 'touch' ? 2500 : 1200)
+      lastAllowedScrollAt.current = now
     }
     window.addEventListener('message', widgetScroll)
+
+    // Re-sync camera whenever tab regains focus or visibility so GPU/compositor states never stay blank.
+    const resync = () => {
+      if (!document.hidden) requestAnimationFrame(() => applyPosition.current())
+    }
+    document.addEventListener('visibilitychange', resync)
+    window.addEventListener('focus', resync)
+
     // A resting palm must not start native scrolling during an active Pencil stroke.
     const rejectPalm = (event: TouchEvent) => {
       if (
@@ -152,7 +266,9 @@ export function NotebookViewport({
         node.contains(event.target) &&
         event.type === 'touchmove'
       ) {
-        scrollAllowedUntil.current = performance.now() + 1800
+        const now = performance.now()
+        scrollAllowedUntil.current = now + 2500
+        lastAllowedScrollAt.current = now
       }
     }
     const ownerDocument = node.ownerDocument
@@ -162,27 +278,35 @@ export function NotebookViewport({
       unsubscribe()
       editor.getContainer().removeEventListener('chalk-fit-page', fit)
       node.removeEventListener('wheel', wheel, true)
+      node.removeEventListener('gesturestart', onGestureStart, true)
+      node.removeEventListener('gesturechange', onGestureChange, true)
+      node.removeEventListener('gestureend', onGestureEnd, true)
       window.removeEventListener('message', widgetScroll)
+      document.removeEventListener('visibilitychange', resync)
+      window.removeEventListener('focus', resync)
       ownerDocument.removeEventListener('touchstart', rejectPalm, true)
       ownerDocument.removeEventListener('touchmove', rejectPalm, true)
       delete editor.getContainer().dataset.notebookScroll
     }
   }, [editor])
+
   const onScroll = () => {
     if (!editor || !scroll.current) return
+    const now = performance.now()
     const top = scroll.current.scrollTop
-    // Focus/scrollIntoView inside a sticky canvas must not silently navigate the book.
-    if (
-      Math.abs(top - acceptedScroll.current) > 1 &&
-      performance.now() > scrollAllowedUntil.current
-    ) {
+    const withinAllowedWindow =
+      now <= scrollAllowedUntil.current || now - lastAllowedScrollAt.current <= 220
+    // Focus/scrollIntoView inside a sticky canvas must not silently navigate the book while drawing.
+    if (Math.abs(top - acceptedScroll.current) > 1 && !withinAllowedWindow) {
       scroll.current.scrollTop = acceptedScroll.current
+      applyPosition.current()
       return
     }
+    lastAllowedScrollAt.current = now
     acceptedScroll.current = top
-    const { layout, pages, size } = state.current
-    const index = pageAtScroll(scroll.current.scrollTop, size.h, layout.pitch, pages.length)
-    const next = pages[index]?.id
+    const { layout: curLayout, pages: curPages, size: curSize } = state.current
+    const index = pageAtScroll(scroll.current.scrollTop, curSize.h, curLayout.pitch, curPages.length)
+    const next = curPages[index]?.id
     if (next && next !== editor.getCurrentPageId()) {
       if (editor.inputs.isPointing) editor.complete()
       selectedByScroll.current = next
@@ -190,6 +314,7 @@ export function NotebookViewport({
     }
     applyPosition.current()
   }
+
   const isControl = (target: EventTarget) =>
     target instanceof Element && !!target.closest('button,input,textarea,select,a,.context-explore')
   const touchCanEdit = (target: EventTarget) =>
@@ -197,6 +322,7 @@ export function NotebookViewport({
     (!!target.closest('.chalk-explore-lasso-target') ||
       !!target.closest('.notebook-attachment') ||
       (editor?.getCurrentToolId() === 'select' && !!target.closest('.chalk-widget-header')))
+
   const pointerDown = (event: ReactPointerEvent) => {
     if (!editor || isControl(event.target)) return
     if (event.pointerType === 'touch' && !touchCanEdit(event.target)) {
@@ -212,20 +338,20 @@ export function NotebookViewport({
     if (!isOnPaper(point, 4)) {
       // Clicking another visible sheet selects that sheet without creating a stray mark.
       if (scroll.current) {
-        const { layout, pages } = state.current,
+        const { layout: curLayout, pages: curPages } = state.current,
           rect = scroll.current.getBoundingClientRect()
         const y = event.clientY - rect.top + scroll.current.scrollTop - PAGE_PADDING
-        const index = Math.floor(y / layout.pitch),
-          within = y - index * layout.pitch
+        const index = Math.floor(y / curLayout.pitch),
+          within = y - index * curLayout.pitch
         if (
-          event.clientX - rect.left >= layout.left &&
-          event.clientX - rect.left <= layout.left + 960 * layout.zoom &&
+          event.clientX - rect.left >= curLayout.left &&
+          event.clientX - rect.left <= curLayout.left + 960 * curLayout.zoom &&
           within >= 0 &&
-          within < 1320 * layout.zoom &&
-          pages[index]
+          within < 1320 * curLayout.zoom &&
+          curPages[index]
         ) {
-          selectedByScroll.current = pages[index].id
-          editor.setCurrentPage(pages[index].id)
+          selectedByScroll.current = curPages[index].id
+          editor.setCurrentPage(curPages[index].id)
           applyPosition.current()
           if (['draw', 'highlight', 'eraser', 'text'].includes(editor.getCurrentToolId()))
             inkPointer.current = event.pointerId
@@ -239,6 +365,7 @@ export function NotebookViewport({
     if (['draw', 'highlight', 'eraser', 'text'].includes(editor.getCurrentToolId()))
       inkPointer.current = event.pointerId
   }
+
   const pointerMove = (event: ReactPointerEvent) => {
     if (!editor) return
     if (blockedPointers.current.has(event.pointerId)) {
@@ -262,10 +389,12 @@ export function NotebookViewport({
     inkPointer.current = null
     blockedPointers.current.add(event.pointerId)
   }
+
   const pointerUp = (event: ReactPointerEvent) => {
     blockedPointers.current.delete(event.pointerId)
     if (inkPointer.current === event.pointerId) inkPointer.current = null
   }
+
   return (
     <div
       ref={scroll}
@@ -276,15 +405,24 @@ export function NotebookViewport({
       onScroll={onScroll}
       onPointerDownCapture={(event) => {
         const rect = event.currentTarget.getBoundingClientRect()
-        if (event.clientX >= rect.right - 18) scrollAllowedUntil.current = performance.now() + 10000
-        else if (event.pointerType !== 'touch') scrollAllowedUntil.current = 0
+        // Allow scrollbar dragging anywhere near the right gutter (macOS overlay scrollbars can be up to 24px).
+        if (event.clientX >= rect.right - 26) {
+          const now = performance.now()
+          scrollAllowedUntil.current = now + 15000
+          lastAllowedScrollAt.current = now
+        } else if (event.pointerType !== 'touch' && inkPointer.current !== null) {
+          scrollAllowedUntil.current = 0
+        }
       }}
       onKeyDownCapture={(event) => {
         if (
           !isControl(event.target) &&
           ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)
-        )
-          scrollAllowedUntil.current = performance.now() + 600
+        ) {
+          const now = performance.now()
+          scrollAllowedUntil.current = now + 1200
+          lastAllowedScrollAt.current = now
+        }
       }}
     >
       <div className="notebook-scroll-content" style={{ height: layout.totalHeight }}>

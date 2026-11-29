@@ -1505,7 +1505,9 @@ select:focus-visible {
   position: sticky;
   top: 0;
   width: 100%;
-  overflow: hidden;
+  overflow: clip;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
   touch-action: pan-y;
 }
 .notebook-editor .tl-container,
