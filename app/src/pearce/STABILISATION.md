@@ -2,6 +2,14 @@
 
 CAD inspection keeps the existing Pearce renderer, pointer/camera controls, local conversion and notebook presentation. Scientific simulation attachments remain a separate destination.
 
+## Integration with main 124caca
+
+The new parametric/vector-lift pipeline shares `PearceSavedAsset` with persisted image IDs. Parametric assemblies hydrate their appended image components before applying `chalkCadState`; the source crop itself is not added as a duplicate solid. Save View increments the asset revision, and background Gemini refinement refuses to replace an assembly with saved manual state. Parametric AI generation uses the authenticated shared service, including CSRF and cancellation, rather than a separate browser provider client.
+
+`PARAMETRIC_BASE=1` runs the existing CAD persistence browser gate with a validated local parametric base and appended contour components. Its output is isolated under `artifacts/stabilisation/cad-persistence-parametric/`. This fixture tests rendering/persistence integration, not live AI recognition. The drag check finds an unobscured raycast hit before dispatching real pointer events, and reopening reads the saved attachment title so renamed parametric assemblies remain testable.
+
+The combined build passed 175 unit tests, TypeScript, the production build, the complete notebook/workshop browser suite and emulated iPad interactions. The production parametric persistence gate passed actual disconnected reload, component transforms/additions/removals, STEP/IGES/GLB offline reopening and OCCT worker recreation, with no page or CSP errors. Fresh provider calls were not used for this merge; earlier live-provider evidence below remains historical.
+
 ## Persistent interface
 
 `attachment.meta.chalkCadState` is a version-1 JSON-only `CadAssemblyState` (`persistence.ts`). No required tldraw shape props were added, so existing notebooks need no destructive schema migration. An absent or invalid state leaves saved source assets available and uses the existing view defaults.

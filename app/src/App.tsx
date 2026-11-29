@@ -42,7 +42,7 @@ import { type AttachmentOpenDetail } from './notebook/AttachmentShape'
 import {
   addAttachment,
   addCadCatalogAttachment,
-  addSpatialAttachment,
+  addSketch3DAttachment,
   updateAttachmentScene,
 } from './notebook/attachments'
 import {
@@ -125,11 +125,20 @@ export default function App() {
   const previewRevision = useRef(0)
   const vaultTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const partQuestionAbort = useRef<AbortController | null>(null)
+  const expandedRef = useRef(expanded)
+  expandedRef.current = expanded
+  const apiKeyRef = useRef(apiKey)
+  apiKeyRef.current = apiKey
+  const proxyAvailableRef = useRef(proxyAvailable)
+  proxyAvailableRef.current = proxyAvailable
+  const offlineRef = useRef(offline)
+  offlineRef.current = offline
   const attach = useCallback(
     (
       scene: ScientificScene | null,
       selection: DiagramSelection | null,
-      spatial?: SpatialWidgetPreset | null
+      spatial?: SpatialWidgetPreset | null,
+      prompt?: string
     ) => {
       const version = generation.current,
         revision = ++previewRevision.current
@@ -141,8 +150,19 @@ export default function App() {
           const isCurrent = () =>
             version === generation.current && revision === previewRevision.current
           try {
-            if (!scene && spatial) {
-              await addSpatialAttachment(editor, selection, spatial, isCurrent)
+            if (!scene) {
+              await addSketch3DAttachment(editor, selection, {
+                preset: spatial,
+                prompt,
+                isCurrent,
+                ai: {
+                  apiKey: apiKeyRef.current,
+                  useProxy: proxyAvailableRef.current,
+                  model: MODEL,
+                  online: offlineRef.current !== 'offline',
+                },
+                isViewerOpen: (id) => expandedRef.current?.id === id,
+              })
             } else {
               await addAttachment(editor, selection, scene, undefined, isCurrent)
             }
@@ -222,7 +242,7 @@ export default function App() {
       clearTimeout(vaultTimer.current)
       vaultTimer.current = setTimeout(() => saveVaultEntry({ kind: 'world', scene }), 400)
     },
-    onInspect: (selection, spatial) => attach(null, selection, spatial),
+    onInspect: (selection, spatial, prompt) => attach(null, selection, spatial, prompt),
     onInterrupt: () => {
       generation.current++
       voice.current?.dismiss()
@@ -322,8 +342,6 @@ export default function App() {
       voice.current?.dismiss()
     }
   }, [])
-  const proxyAvailableRef = useRef(proxyAvailable)
-  proxyAvailableRef.current = proxyAvailable
   // Widget iframes report runtime errors; Gemini repairs once, then a verified local widget takes over.
   useEffect(() => {
     if (!editor) return
@@ -563,17 +581,6 @@ export default function App() {
                 onPrompt={(prompt) => {
                   voice.current?.unlock()
                   worlds.recordCancel()
-                  // Off-the-grid local fallback: clicking "3D" works without a Gemini key or network
-                  if (
-                    (!proxyAvailable || offline === 'offline') &&
-                    /3D inspection|Pearce/i.test(prompt) &&
-                    worlds.selection
-                  ) {
-                    const source = worlds.selection
-                    worlds.dismiss()
-                    attach(null, source)
-                    return
-                  }
                   void worlds.runPrompt(prompt)
                 }}
                 onRecordStart={() => {

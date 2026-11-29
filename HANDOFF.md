@@ -1,3 +1,25 @@
+# Main integration — 29 November 2026
+
+User explicitly authorized merging and pushing stabilisation to newest main, then continuing on a fresh branch based on updated main. This integration combines origin/main **124caca2c07afe542c2adc7541497c344ca9cb1a** (parametric CAD/vector lift, PR #6) with stabilisation **3fe45cb** and audit docs **cb027af**. It is recorded by the merge commit containing this checkpoint. Next working branch: **feature/chalk-next-20261129**, created from the resulting main. No force push or destructive reset.
+
+## Integration decisions and changes
+- Resolved App/notebook/Pearce conflicts preserving scientific simulations, source synchronisation, uploads, CAD state and the incoming parametric pipeline. Shared `PearceSavedAsset` retains persistent optional image IDs.
+- `worlds/interpretation.ts` structured parametric generation now uses the authenticated shared AI service (CSRF, bounded timeout and cancellation), replacing obsolete proxy calls/direct browser transport. `pearce/parametricAi.test.ts` proves authenticated source/image forwarding, validated output, unsupported-geometry rejection and pre-request cancellation with a mocked provider.
+- `PearcePanel.tsx` hydrates a parametric base and its appended image components before applying saved CAD state; the source sketch is not duplicated as a solid. Stable base identity survives reopening. Asset revisions advance on manual conversion/Save View, and background refinement refuses to overwrite saved manual CAD state.
+- `scripts/cad-persistence-smoke.mjs` supports PARAMETRIC_BASE=1. Pointer testing finds an actual unobscured solid; reopening reads the saved title rather than assuming the pre-save name. Two initial fixture failures (covered hit point, renamed title) are retained in integration logs. The final run passed all assertions.
+
+## Fresh verification of the combined code
+- **175/175 unit tests**, TypeScript and production build passed; existing bundle-size warning remains. Logs: app/artifacts/stabilisation/{unit-main-integration,build-main-integration}.log.
+- Full `BASE_URL=http://localhost:5187 npm run test:browser` passed: notebook bounds/scrolling/tap-only mic, voice and scientific routing fixtures, transparent attachments, source edits/reload, workshop camera/parameter/gear controls and Pearce integration. Log: browser-main-integration.log. Providers mocked in these gates.
+- Emulated iPad 3D interactions passed with zero errors: mobile-main-integration.log. No physical iPad/Safari claim.
+- Production `BASE_URL=http://localhost:4186 EXPECT_OFFLINE_RELOAD=1 PARAMETRIC_BASE=1 node scripts/cad-persistence-smoke.mjs` passed: actual disconnected reload, source components and manual transforms/removals preserved, fourth component addition, invalid-image refusal, STEP/IGES/GLB offline reopening and a newly created OCCT worker after disconnected reload. Zero page/CSP errors. Evidence: cad-parametric-main-integration-final.log and cad-persistence-parametric/result.json plus desktop/portrait/landscape screenshots. Parametric geometry is a local validated fixture, not live recognition.
+- Known-secret scan of 482 tracked/build files found zero matches for the two configured credentials: redaction-main-integration.json. No credentials committed.
+- No fresh live provider run was needed for the merge. Real-provider evidence in the historical record below predates this integration; do not relabel it as a fresh result. Existing hardware/deployment limitations remain.
+
+Fetch origin again immediately before pushing main; normal push must fail safely if the remote advances. Preserve user's server on 5173; stop only dedicated 5187/4186 integration servers. Original audit remains immutable. The previous completion record below is historical, including its former no-push status.
+
+---
+
 # Chalk stabilisation — completed 29 November 2026
 
 Repository `/Users/joe/Desktop/shefhack/hacksheff` (`app/` contains the application). Working branch **feature/chalk-stabilisation**. Implementation commit **3fe45cb12fc822d9dc279dae9babb15092c20c97**, based on fetched main09b0c64971be503b24fdc09dc753873f6e0da0e2. A following documentation commit adds the original/postfix audits, tracker and this handoff. No push/main merge/deployment. Original feature/chalk-next remains661d244; isolated pre-change audit worktree `/Users/joe/.codex/worktrees/chalk-audit-09b0c64` retained.

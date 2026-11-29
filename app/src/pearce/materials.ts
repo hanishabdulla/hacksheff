@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { RenderMode } from './types'
+import { APPEARANCE_PALETTE, isAppearanceToken, type AppearanceToken } from './parametric3d'
 
 export interface StyledMeshRecord {
   mesh: THREE.Mesh
@@ -37,6 +38,9 @@ export class ChalkCadMaterials {
   readonly highlightEdgeMat: THREE.LineBasicMaterial
 
   readonly sectionCapMat: THREE.ShaderMaterial
+
+  private readonly appearanceCache = new Map<string, THREE.MeshStandardMaterial>()
+  private clipEnabled = false
 
   constructor(clippingPlane: THREE.Plane) {
     this.clippingPlanes = [clippingPlane]
@@ -237,7 +241,33 @@ export class ChalkCadMaterials {
     })
   }
 
+  private getAppearanceMaterial(
+    token: AppearanceToken,
+    mode: 'paper' | 'machined'
+  ): THREE.MeshStandardMaterial {
+    const key = `${mode}:${token}`
+    const cached = this.appearanceCache.get(key)
+    if (cached) return cached
+    const style = APPEARANCE_PALETTE[token]
+    const mat = new THREE.MeshStandardMaterial({
+      color: style.hex,
+      metalness: mode === 'paper' ? style.paperMetalness : style.machinedMetalness,
+      roughness: mode === 'paper' ? style.paperRoughness : style.machinedRoughness,
+      polygonOffset: true,
+      polygonOffsetFactor: mode === 'paper' ? 1.5 : 1,
+      polygonOffsetUnits: mode === 'paper' ? 1.5 : 1,
+      clippingPlanes: this.clipEnabled ? this.clippingPlanes : [],
+      transparent: Boolean(style.transparent),
+      opacity: style.transparent ? (style.opacity ?? 0.34) : 1,
+      depthWrite: !style.transparent,
+      side: style.transparent ? THREE.DoubleSide : THREE.FrontSide,
+    })
+    this.appearanceCache.set(key, mat)
+    return mat
+  }
+
   syncClipPlane(plane: THREE.Plane, enabled: boolean): void {
+    this.clipEnabled = enabled
     const v = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant)
     const flag = enabled ? 1.0 : 0.0
     this.xrayMat.uniforms.uClipPlane.value.copy(v)
@@ -259,6 +289,9 @@ export class ChalkCadMaterials {
     this.highlightLightMat.clippingPlanes = active
     this.highlightDarkMat.clippingPlanes = active
     this.highlightEdgeMat.clippingPlanes = active
+    for (const mat of this.appearanceCache.values()) {
+      mat.clippingPlanes = active
+    }
   }
 
   instrumentObject(root: THREE.Object3D, renderMode: RenderMode): StyledMeshRecord[] {
@@ -343,20 +376,28 @@ export class ChalkCadMaterials {
       }
 
       switch (mode) {
-        case 'paper':
-          rec.mesh.material = this.paperMat
+        case 'paper': {
+          const token = rec.mesh.userData?.chalkAppearance
+          rec.mesh.material = isAppearanceToken(token)
+            ? this.getAppearanceMaterial(token, 'paper')
+            : this.paperMat
           if (rec.edges) {
-            rec.edges.visible = true
+            rec.edges.visible = token !== 'glass'
             rec.edges.material = this.paperEdgeMat
           }
           break
-        case 'machined':
-          rec.mesh.material = this.machinedMat
+        }
+        case 'machined': {
+          const token = rec.mesh.userData?.chalkAppearance
+          rec.mesh.material = isAppearanceToken(token)
+            ? this.getAppearanceMaterial(token, 'machined')
+            : this.machinedMat
           if (rec.edges) {
-            rec.edges.visible = true
+            rec.edges.visible = token !== 'glass'
             rec.edges.material = this.machinedEdgeMat
           }
           break
+        }
         case 'blueprint':
           rec.mesh.material = this.blueprintMat
           if (rec.edges) {
@@ -398,5 +439,7 @@ export class ChalkCadMaterials {
     this.highlightDarkMat.dispose()
     this.highlightEdgeMat.dispose()
     this.sectionCapMat.dispose()
+    for (const mat of this.appearanceCache.values()) mat.dispose()
+    this.appearanceCache.clear()
   }
 }

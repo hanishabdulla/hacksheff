@@ -14,6 +14,7 @@ import {
   type Diagram2DParams,
 } from './diagram2d'
 import type { ModelCatalogItem, ModelFormat } from './types'
+import { APPEARANCE_PALETTE, isAppearanceToken, type AppearanceToken } from './parametric3d'
 import {
   getSharedPreviewRenderer,
   PREVIEW_HEIGHT,
@@ -267,6 +268,27 @@ export function renderObjectToTransparentPng(sourceRoot: THREE.Object3D): string
     polygonOffsetFactor: 1.5,
     polygonOffsetUnits: 1.5,
   })
+  const tokenMats = new Map<AppearanceToken, THREE.MeshStandardMaterial>()
+  const getTokenPreviewMat = (token: AppearanceToken): THREE.MeshStandardMaterial => {
+    const existing = tokenMats.get(token)
+    if (existing) return existing
+    const style = APPEARANCE_PALETTE[token]
+    // Offscreen preview stage has no environment map; clamp metalness so metallic parts stay bright.
+    const mat = new THREE.MeshStandardMaterial({
+      color: style.hex,
+      metalness: Math.min(0.32, style.paperMetalness),
+      roughness: Math.max(0.32, style.paperRoughness),
+      polygonOffset: true,
+      polygonOffsetFactor: 1.5,
+      polygonOffsetUnits: 1.5,
+      transparent: Boolean(style.transparent),
+      opacity: style.transparent ? (style.opacity ?? 0.34) : 1,
+      depthWrite: !style.transparent,
+      side: style.transparent ? THREE.DoubleSide : THREE.FrontSide,
+    })
+    tokenMats.set(token, mat)
+    return mat
+  }
   const edgeMat = new THREE.LineBasicMaterial({
     color: 0x30343b,
     transparent: true,
@@ -282,11 +304,12 @@ export function renderObjectToTransparentPng(sourceRoot: THREE.Object3D): string
   })
 
   for (const m of meshes) {
-    m.material = solidMat
+    const token = m.userData?.chalkAppearance
+    m.material = isAppearanceToken(token) ? getTokenPreviewMat(token) : solidMat
     const triCount = m.geometry.index
       ? m.geometry.index.count / 3
       : (m.geometry.attributes.position?.count ?? 0) / 3
-    if (triCount > 0 && triCount <= 120_000) {
+    if (token !== 'glass' && triCount > 0 && triCount <= 120_000) {
       const eg = new THREE.EdgesGeometry(m.geometry, 28)
       disposableGeoms.push(eg)
       m.add(new THREE.LineSegments(eg, edgeMat))
@@ -316,6 +339,7 @@ export function renderObjectToTransparentPng(sourceRoot: THREE.Object3D): string
   } finally {
     solidMat.dispose()
     edgeMat.dispose()
+    for (const mat of tokenMats.values()) mat.dispose()
     for (const g of disposableGeoms) g.dispose()
   }
 }

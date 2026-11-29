@@ -1,6 +1,7 @@
 import { Box, createShapeId, type Editor, type TLPageId, type TLShapeId } from 'tldraw'
 import type { DiagramSelection } from '../worlds/contracts'
 import type { SpatialWidgetPreset } from '../pearce/spatialPresets'
+import type { PearceSavedAsset } from '../pearce/types'
 import type { SceneInput } from '../simulation/contracts'
 import { normalizeScene } from '../simulation/validation'
 import {
@@ -14,19 +15,18 @@ import {
 import type { AttachmentShape } from './AttachmentShape'
 import { placeAttachment, type Rect } from './placement'
 export { recordAttachmentParameterOverride }
-export interface ModelAssetRequest {
-  version: 1
-  kind?: 'diagram2d' | 'catalog' | 'cad'
-  catalogId?: string
-  destination: 'new' | TLShapeId
-  spatialPreset?: SpatialWidgetPreset
-  diagramParams?: { mode?: 'extrude' | 'revolve' | 'relief' }
-  assets: Array<{
-    id?: string
-    name: string
-    mimeType: string
-    dataUrl: string }>
-  status: 'ready' | 'pending_integration'
+export type ModelAssetRequest = PearceSavedAsset
+export interface Sketch3DOptions {
+  preset?: SpatialWidgetPreset | null
+  prompt?: string
+  isCurrent?: () => boolean
+  ai?: {
+    apiKey: string
+    useProxy: boolean
+    model: string
+    online: boolean
+  }
+  isViewerOpen?: (id: TLShapeId) => boolean
 }
 export interface AttachmentSceneUpdateOptions {
   selection?: DiagramSelection
@@ -354,17 +354,87 @@ export async function addCadCatalogAttachment(
   return id
 }
 
+async function exportShapesToPngDataUrl(
+  editor: Editor,
+  shapeIds: string[],
+  bounds: Rect
+): Promise<string> {
+  const { blob } = await editor.toImage(shapeIds as TLShapeId[], {
+    format: 'png',
+    background: false,
+    padding: 0,
+    bounds: new Box(bounds.x, bounds.y, bounds.w, bounds.h),
+  })
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = reject
+    reader.readAsDataURL(blob)
+  })
+}
+
+async function extractRasterCrop(
+  editor: Editor,
+  selection: DiagramSelection
+): Promise<{ dataUrl: string; hasImageShape: boolean }> {
+  const allIds = selection.shapeIds as TLShapeId[]
+  const shapes = allIds
+    .map((sid) => editor.getShape(sid))
+    .filter((s): s is NonNullable<typeof s> => Boolean(s))
+  const hasImageShape = shapes.some((s) => s.type === 'image')
+  const nonLabelShapes = shapes.filter(
+    (s) => s.type !== 'text' && s.type !== 'note' && s.type !== 'arrow'
+  )
+  const targetShapes = nonLabelShapes.length > 0 ? nonLabelShapes : shapes
+  const targetIds = targetShapes.map((s) => s.id)
+
+  let cropBounds = selection.bounds
+  if (nonLabelShapes.length > 0 && nonLabelShapes.length < shapes.length) {
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const s of targetShapes) {
+      const b = editor.getShapePageBounds(s)
+      if (!b) continue
+      if (b.minX < minX) minX = b.minX
+      if (b.minY < minY) minY = b.minY
+      if (b.maxX > maxX) maxX = b.maxX
+      if (b.maxY > maxY) maxY = b.maxY
+    }
+    if (Number.isFinite(minX) && maxX > minX && maxY > minY) {
+      const pad = 12
+      cropBounds = {
+        x: minX - pad,
+        y: minY - pad,
+        w: maxX - minX + pad * 2,
+        h: maxY - minY + pad * 2,
+      }
+    }
+  }
+
+  const dataUrl = await exportShapesToPngDataUrl(editor, targetIds, cropBounds)
+  return { dataUrl, hasImageShape }
+}
+
 /**
- * Places an AI-summoned or Explore-summoned Pearce 3D spatial widget on the page,
- * routing either to a bundled local CAD assembly or a 2D-to-3D conversion of the circled sketch
- * while persisting its initial interaction mode, render style, and exploded state.
+ * Unified 3D sketch-to-model pipeline:
+ * 1. Catalog presets open bundled local STEP/GLB CAD assemblies directly.
+ * 2. Vector ink is lifted immediately (0 ms, offline) via high-precision semantic recognizers
+ *    or clean vector primitives — excluding text labels, arrows, and construction lines.
+ * 3. Filled silhouettes / pasted images use the hardened stroke-preserving 2D→3D pipeline
+ *    with text/note/arrow shapes stripped before raster export.
+ * 4. When online with a Gemini key or server proxy, arbitrary sketches (or custom prompts)
+ *    receive a non-blocking background ParametricSpec refinement guarded by page/revision/viewer checks.
  */
-export async function addSpatialAttachment(
+export async function addSketch3DAttachment(
   editor: Editor,
   selection: DiagramSelection | null,
-  preset?: SpatialWidgetPreset | null,
-  isCurrent: () => boolean = () => true
-) {
+  options: Sketch3DOptions = {}
+): Promise<TLShapeId | undefined> {
+  const isCurrent = options.isCurrent ?? (() => true)
+  const preset = options.preset ?? null
+
   if (preset?.source === 'catalog' && preset.catalogId) {
     return addCadCatalogAttachment(editor, preset.catalogId, preset.title || '', {
       nearBounds: selection?.bounds,
@@ -373,59 +443,266 @@ export async function addSpatialAttachment(
     })
   }
 
-  const id = await addAttachment(editor, selection, null, undefined, isCurrent)
-  if (!id || !preset) return id
-
-  const shape = editor.getShape<AttachmentShape>(id)
-  if (!shape) return id
-
-  let parsed: ModelAssetRequest[] = []
-  try {
-    const raw = JSON.parse(shape.props.assets || '[]')
-    if (Array.isArray(raw)) parsed = raw
-  } catch {
-    parsed = []
+  if (!selection || selection.shapeIds.length === 0) {
+    return addAttachment(editor, selection, null, undefined, isCurrent)
   }
 
-  const updatedAssets: ModelAssetRequest[] =
-    parsed.length > 0
-      ? parsed.map((entry, idx) =>
+  const page = editor.getCurrentPageId()
+  if (!isCurrent()) return
+
+  const { extractInk, shouldUseRaster, liftToSpec } = await import('../pearce/vectorLift')
+  const { renderObjectToTransparentPng, synthesizeDiagramFromDataUrl } =
+    await import('../pearce/load')
+  const { disposeObjectTree } = await import('../simulation/offscreen-renderer')
+
+  const records = extractInk(editor, selection.shapeIds)
+  let fullCropDataUrl = selection.imageDataUrl?.startsWith('data:image/')
+    ? selection.imageDataUrl
+    : ''
+  if (!fullCropDataUrl) {
+    try {
+      fullCropDataUrl = await exportShapesToPngDataUrl(editor, selection.shapeIds, selection.bounds)
+    } catch {
+      fullCropDataUrl = ''
+    }
+  }
+  if (page !== editor.getCurrentPageId() || !isCurrent()) return
+
+  const useRaster = shouldUseRaster(records)
+  const lift = useRaster ? null : liftToSpec(records)
+
+  let preview = fullCropDataUrl
+  let title = preset?.title || 'Selected model'
+  let assetEntry: PearceSavedAsset
+
+  if (lift) {
+    title = preset?.title || lift.spec.title
+    try {
+      const { buildParametricAssembly } = await import('../pearce/parametric3d')
+      const group = buildParametricAssembly(lift.spec)
+      try {
+        preview = renderObjectToTransparentPng(group)
+      } finally {
+        disposeObjectTree(group)
+      }
+    } catch {
+      /* Preserve cropped image preview if offscreen WebGL is unavailable */
+    }
+    assetEntry = {
+      version: 1,
+      kind: 'parametric',
+      destination: 'new',
+      parametricSpec: lift.spec,
+      specSource: lift.recognized ? 'recognizer' : 'vector',
+      assetsRevision: 1,
+      ...(preset ? { spatialPreset: preset } : {}),
+      assets: fullCropDataUrl
+        ? [{ name: title, mimeType: 'image/png', dataUrl: fullCropDataUrl }]
+        : [],
+      status: 'ready',
+    }
+  } else {
+    let rasterDataUrl = fullCropDataUrl
+    let hasImageShape = false
+    try {
+      const cropped = await extractRasterCrop(editor, selection)
+      rasterDataUrl = cropped.dataUrl
+      hasImageShape = cropped.hasImageShape
+    } catch {
+      /* Keep fullCropDataUrl if filtered export fails */
+    }
+    const preserveStrokes = !hasImageShape
+    let resolvedMode = preset?.convertMode
+    if (rasterDataUrl) {
+      preview = rasterDataUrl
+      try {
+        const synth = await synthesizeDiagramFromDataUrl(rasterDataUrl, title, {
+          ...(preset?.convertMode ? { mode: preset.convertMode } : {}),
+          preserveStrokes,
+        })
+        resolvedMode = preset?.convertMode ?? synth.recommendedMode
+        try {
+          preview = renderObjectToTransparentPng(synth.group)
+        } finally {
+          disposeObjectTree(synth.group)
+        }
+      } catch {
+        /* Preserve cropped sketch if local contour conversion fails */
+      }
+    }
+    assetEntry = {
+      version: 1,
+      kind: 'diagram2d',
+      destination: 'new',
+      assetsRevision: 1,
+      ...(preset ? { spatialPreset: preset } : {}),
+      diagramParams: {
+        ...(resolvedMode ? { mode: resolvedMode } : {}),
+        preserveStrokes,
+      },
+      assets: rasterDataUrl
+        ? [{ name: title, mimeType: 'image/png', dataUrl: rasterDataUrl }]
+        : [],
+      status: 'ready',
+    }
+  }
+
+  if (page !== editor.getCurrentPageId() || !isCurrent()) return
+  const occupied = editor
+    .getCurrentPageShapes()
+    .map((s) => editor.getShapePageBounds(s))
+    .filter((b) => !!b)
+  const position = placeAttachment(selection.bounds, occupied)
+  if (!position) {
+    throw new Error(
+      'There is no clear space for this model. Add a blank page or move some notes, then try again.'
+    )
+  }
+
+  const ai = options.ai
+  const hasCustomPrompt = Boolean(
+    options.prompt?.trim() &&
+      !/^(Open this selection for 3D inspection|Prepare this selected drawing for 3D inspection)/i.test(
+        options.prompt.trim()
+      )
+  )
+  const willRefine = Boolean(
+    ai &&
+      ai.online &&
+      (ai.apiKey.trim() || ai.useProxy) &&
+      fullCropDataUrl.startsWith('data:image/') &&
+      (!lift || lift.recognized === null || hasCustomPrompt)
+  )
+
+  const id = createShapeId()
+  editor.createShape<AttachmentShape>({
+    id,
+    type: 'attachment',
+    x: position.x,
+    y: position.y,
+    props: {
+      w: position.w,
+      h: position.h,
+      title,
+      mode: 'inspection',
+      preview,
+      scene: '',
+      sourceIds: JSON.stringify(selection.shapeIds),
+      status: 'ready',
+      assets: JSON.stringify([assetEntry]),
+    },
+    meta: willRefine ? { chalkSync: { status: 'syncing', error: '' } } : {},
+  })
+
+  if (willRefine && ai) {
+    // Non-blocking background Gemini upgrade: runs outside the placement queue and drops silently
+    // if the shape is removed, edited (assetsRevision changed), or opened in Pearce.
+    void (async () => {
+      const readUnmodifiedTarget = (): {
+        shape: AttachmentShape
+        entries: PearceSavedAsset[]
+      } | null => {
+        const target = editor.getShape<AttachmentShape>(id)
+        if (!target || target.type !== 'attachment' || editor.getAncestorPageId(target) !== page) {
+          return null
+        }
+        if (options.isViewerOpen?.(id)) return null
+        if (target.meta?.chalkCadState) return null
+        try {
+          const parsed = JSON.parse(target.props.assets || '[]')
+          if (!Array.isArray(parsed) || parsed.length === 0) return null
+          const first = parsed[0] as PearceSavedAsset
+          if ((first.assetsRevision ?? 1) !== 1) return null
+          return { shape: target, entries: parsed as PearceSavedAsset[] }
+        } catch {
+          return null
+        }
+      }
+
+      const clearSyncBadge = () => {
+        const target = editor.getShape<AttachmentShape>(id)
+        if (!target || target.type !== 'attachment' || editor.getAncestorPageId(target) !== page) {
+          return
+        }
+        const sync = target.meta?.chalkSync as { status?: string } | undefined
+        if (sync?.status !== 'syncing') return
+        editor.run(
+          () =>
+            editor.updateShape({
+              id,
+              type: 'attachment',
+              meta: { ...target.meta, chalkSync: { status: 'idle', error: '' } },
+            }),
+          { ignoreShapeLock: true, history: 'ignore' }
+        )
+      }
+
+      try {
+        const { refineSpecWithGemini } = await import('../pearce/parametricAi')
+        const refined = await refineSpecWithGemini({
+          cropDataUrl: fullCropDataUrl,
+          records,
+          draft: lift?.spec ?? null,
+          prompt: options.prompt,
+          apiKey: ai.apiKey,
+          useProxy: ai.useProxy,
+          model: ai.model,
+        })
+
+        if (!readUnmodifiedTarget()) {
+          clearSyncBadge()
+          return
+        }
+
+        const { buildParametricAssembly } = await import('../pearce/parametric3d')
+        const group = buildParametricAssembly(refined.spec)
+        let refinedPreview = preview
+        try {
+          refinedPreview = renderObjectToTransparentPng(group)
+        } finally {
+          disposeObjectTree(group)
+        }
+
+        const checked = readUnmodifiedTarget()
+        if (!checked) {
+          clearSyncBadge()
+          return
+        }
+
+        const updatedEntries: PearceSavedAsset[] = checked.entries.map((entry, idx) =>
           idx === 0
             ? {
                 ...entry,
-                spatialPreset: preset,
-                ...(preset.convertMode
-                  ? { diagramParams: { ...(entry.diagramParams || {}), mode: preset.convertMode,
-                      },
-                    }
-                  : {}),
+                kind: 'parametric',
+                parametricSpec: refined.spec,
+                specSource: 'gemini',
+                assetsRevision: 2,
+                status: 'ready',
               }
             : entry
         )
-      : [
-          {
-            version: 1,
-            kind: 'diagram2d',
-            destination: 'new',
-            spatialPreset: preset,
-            ...(preset.convertMode ? { diagramParams: { mode: preset.convertMode } } : {}),
-            assets: [],
-            status: 'ready',
-          },
-        ]
 
-  editor.run(
-    () =>
-      editor.updateShape({
-        id,
-        type: 'attachment',
-        props: {
-          ...(preset.title ? { title: preset.title } : {}),
-          assets: JSON.stringify(updatedAssets),
-        },
-      }),
-    { ignoreShapeLock: true }
-  )
+        editor.run(
+          () =>
+            editor.updateShape({
+              id,
+              type: 'attachment',
+              props: {
+                title: preset?.title || refined.spec.title,
+                preview: refinedPreview,
+                assets: JSON.stringify(updatedEntries),
+              },
+              meta: { ...checked.shape.meta, chalkSync: { status: 'idle', error: '' } },
+            }),
+          { ignoreShapeLock: true, history: 'ignore' }
+        )
+      } catch {
+        // Keep the already-working offline 3D model and quietly clear the refining indicator.
+        clearSyncBadge()
+      }
+    })()
+  }
+
   return id
 }
 
@@ -492,4 +769,18 @@ export async function appendCadAssetRequest(
     { ignoreShapeLock: true }
   )
   return { attachmentId: id, addedComponents: saved.assets.length }
+}
+
+/**
+ * Places an AI-summoned or Explore-summoned Pearce 3D spatial widget on the page,
+ * routing either to a bundled local CAD assembly or the upgraded 3D sketch pipeline
+ * while persisting its initial interaction mode, render style, and exploded state.
+ */
+export async function addSpatialAttachment(
+  editor: Editor,
+  selection: DiagramSelection | null,
+  preset?: SpatialWidgetPreset | null,
+  isCurrent: () => boolean = () => true
+) {
+  return addSketch3DAttachment(editor, selection, { preset, isCurrent })
 }

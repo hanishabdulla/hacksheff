@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-const output = resolve('artifacts/stabilisation/cad-persistence')
+const parametricBase = process.env.PARAMETRIC_BASE === '1'
+const output = resolve(`artifacts/stabilisation/cad-persistence${parametricBase ? '-parametric' : ''}`)
 mkdirSync(output, { recursive: true })
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const browser = await chromium.launch({
@@ -56,7 +57,11 @@ async function state() {
   await viewer()
   return page.evaluate(() => window.persistenceViewer.captureAssemblyState())
 }
-async function open(title = 'flange-1') {
+async function open() {
+  const title = await page.evaluate(
+    (id) => window.persistenceEditor.getShape(id).props.title,
+    result.attachmentId
+  )
   await page.getByRole('button', { name: 'Select', exact: true }).click()
   const card = page
     .locator('.notebook-attachment')
@@ -149,6 +154,23 @@ try {
   )
   await upload(2, result.attachmentId)
   await upload(3, result.attachmentId)
+  if (parametricBase) {
+    // Exercise the new-main parametric hydration path with the existing saved-state/addition gates.
+    await page.evaluate((id) => {
+      const editor = window.persistenceEditor
+      const shape = editor.getShape(id)
+      const entries = JSON.parse(shape.props.assets)
+      entries[0] = {
+        ...entries[0], kind: 'parametric', specSource: 'vector', assetsRevision: 1,
+        parametricSpec: {
+          version: 1, title: 'Red sphere',
+          parts: [{ id: 'sphere', name: 'Sphere', kind: 'sphere', appearance: 'red', position: [0, 0, 0], radius: 0.3 }],
+        },
+      }
+      editor.updateShape({ id, type: 'attachment', props: { assets: JSON.stringify(entries) } })
+    }, result.attachmentId)
+    result.parametricBase = true
+  }
   console.log('[cad-persistence] Three local image components saved')
   await open()
   assert.equal((await state()).parts.length, 3)
@@ -159,19 +181,27 @@ try {
     await page.getByRole('button', { name: ['RX', 'RY', 'RZ'][i], exact: true }).click()
     await page.getByRole('button', { name: i === 2 ? '−' : '+', exact: true }).click()
   }
-  // Pull an actual solid via the canvas pointer path; use a non-hole point on the first part.
+  // Pull an actual solid through pointer events. Find a visible hit rather than assuming
+  // the first contour's sample point remains exposed for every supported base geometry.
   const point = await page.evaluate(async () => {
-    const v = window.persistenceViewer,
-      p = v.exploder.parts[0]
-    p.object.updateWorldMatrix(true, true)
-    const geometry = p.meshes[0].geometry
-    geometry.computeBoundingBox()
-    const box = geometry.boundingBox.clone().setFromObject(p.object),
-      q = box.getCenter(p.size.clone())
-    q.x += box.getSize(p.size.clone()).x * 0.25
-    q.project(v.camera)
+    const v = window.persistenceViewer
     const r = v.canvas.getBoundingClientRect()
-    return { x: r.x + ((q.x + 1) * r.width) / 2, y: r.y + ((1 - q.y) * r.height) / 2 }
+    v.modelContainer.updateMatrixWorld(true)
+    for (const p of v.exploder.parts) {
+      p.meshes[0].geometry.computeBoundingBox()
+      const box = p.meshes[0].geometry.boundingBox.clone().setFromObject(p.object)
+      for (const dx of [0.25, -0.25, 0, 0.4, -0.4]) {
+        const q = box.getCenter(p.size.clone())
+        q.x += box.getSize(p.size.clone()).x * dx
+        q.project(v.camera)
+        const x = r.x + ((q.x + 1) * r.width) / 2
+        const y = r.y + ((1 - q.y) * r.height) / 2
+        if (document.elementFromPoint(x, y) !== v.canvas) continue
+        v.pickPartAt((x - r.x) / r.width, (y - r.y) / r.height)
+        if (v.hoveredPart) return { x, y }
+      }
+    }
+    throw new Error('No unobscured solid available for the pointer drag check')
   })
   const beforePull = await state()
   await page.mouse.move(point.x, point.y)
@@ -200,6 +230,11 @@ try {
     result.attachmentId
   )
   assert.ok(saved)
+  if (parametricBase) {
+    assert.ok(await page.evaluate((id) =>
+      JSON.parse(window.persistenceEditor.getShape(id).props.assets)[0].assetsRevision > 1,
+    result.attachmentId), 'Saving a manual parametric view must invalidate pending AI refinement')
+  }
   result.saved = saved
   assert.notEqual(
     await page.evaluate(

@@ -14,6 +14,8 @@ export interface Diagram2DParams {
   assemblyScale: number
   orientation: OrientationPreset
   denoise: boolean
+  /** Keep thin 1–2px strokes (e.g. pendulum rods, bonds) instead of eroding them during denoise. */
+  preserveStrokes?: boolean
 }
 
 export interface ContourLoop {
@@ -52,6 +54,7 @@ export const DEFAULT_DIAGRAM_PARAMS: Diagram2DParams = {
   assemblyScale: 0.55,
   orientation: 'upright',
   denoise: true,
+  preserveStrokes: false,
 }
 
 const MAX_PROC_DIM = 360
@@ -284,14 +287,67 @@ function labelComponents(mask: Uint8Array, w: number, h: number): {
   return { labels, counts }
 }
 
-function recoverOutlineSolidMask(inkRaw: Uint8Array, w: number, h: number, denoise: boolean): Uint8Array {
+function expandHysteresisInk(
+  gray: Uint8Array,
+  w: number,
+  h: number,
+  darkInk: boolean,
+  strong: Uint8Array,
+  bgLum: number
+): { mask: Uint8Array; count: number } {
+  const weakT = darkInk
+    ? Math.min(244, Math.round(bgLum - 22))
+    : Math.max(11, Math.round(bgLum + 22))
+  const mask = new Uint8Array(strong)
+  const queue = new Int32Array(w * h)
+  let head = 0
+  let tail = 0
+  for (let i = 0; i < w * h; i++) {
+    if (mask[i]) queue[tail++] = i
+  }
+  const tryPush = (idx: number) => {
+    if (mask[idx]) return
+    const isWeak = darkInk ? gray[idx] < weakT : gray[idx] > weakT
+    if (isWeak) {
+      mask[idx] = 1
+      queue[tail++] = idx
+    }
+  }
+  while (head < tail) {
+    const idx = queue[head++]
+    const x = idx % w
+    const y = (idx - x) / w
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy
+      if (ny < 0 || ny >= h) continue
+      const row = ny * w
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue
+        const nx = x + dx
+        if (nx < 0 || nx >= w) continue
+        tryPush(row + nx)
+      }
+    }
+  }
+  return { mask, count: tail }
+}
+
+function recoverOutlineSolidMask(
+  inkRaw: Uint8Array,
+  w: number,
+  h: number,
+  denoise: boolean,
+  preserveStrokes = false
+): Uint8Array {
   const wall = erode(dilate(inkRaw, w, h, 2), w, h, 1)
   let cleanWall = wall
   if (denoise) {
     const { labels, counts } = labelComponents(wall, w, h)
     let maxCount = 0
     for (let i = 1; i < counts.length; i++) if (counts[i] > maxCount) maxCount = counts[i]
-    const minKeep = Math.max(24, maxCount * 0.015)
+    const minKeep = preserveStrokes
+      ? Math.max(12, maxCount * 0.008)
+      : Math.max(24, maxCount * 0.015)
     cleanWall = new Uint8Array(w * h)
     for (let i = 0; i < w * h; i++) {
       const l = labels[i]
@@ -379,9 +435,21 @@ function recoverOutlineSolidMask(inkRaw: Uint8Array, w: number, h: number, denoi
 
   if (denoise) {
     const opened = dilate(erode(solid, w, h, 2), w, h, 2)
-    let kept = 0
-    for (let i = 0; i < opened.length; i++) if (opened[i]) kept++
-    if (kept > w * h * 0.004) return opened
+    if (preserveStrokes) {
+      const merged = new Uint8Array(w * h)
+      let kept = 0
+      for (let i = 0; i < w * h; i++) {
+        if (opened[i] || cleanWall[i]) {
+          merged[i] = 1
+          kept++
+        }
+      }
+      if (kept > w * h * 0.002) return merged
+    } else {
+      let kept = 0
+      for (let i = 0; i < opened.length; i++) if (opened[i]) kept++
+      if (kept > w * h * 0.004) return opened
+    }
   }
   return solid
 }
@@ -549,12 +617,13 @@ export function analyzeDiagram(
 ): DiagramAnalysis {
   let borderSum = 0
   for (let x = 0; x < w; x++) borderSum += gray[x] + gray[(h - 1) * w + x]
-  const darkInk = borderSum / (2 * w) >= 128
+  const bgLum = borderSum / (2 * w)
+  const darkInk = bgLum >= 128
 
   const autoT = otsuThreshold(gray)
   const t = Math.max(15, Math.min(240, Math.round(autoT + params.thresholdBias * 255)))
 
-  const ink = new Uint8Array(w * h)
+  let ink = new Uint8Array(w * h)
   let inkPixels = 0
   for (let i = 0; i < w * h; i++) {
     const isInk = darkInk ? gray[i] < t : gray[i] > t
@@ -562,6 +631,12 @@ export function analyzeDiagram(
       ink[i] = 1
       inkPixels++
     }
+  }
+
+  if (params.preserveStrokes && inkPixels > 0) {
+    const expanded = expandHysteresisInk(gray, w, h, darkInk, ink, bgLum)
+    ink = expanded.mask
+    inkPixels = expanded.count
   }
 
   let detectedStyle: 'outline' | 'silhouette'
@@ -588,9 +663,11 @@ export function analyzeDiagram(
 
   const solidMask =
     detectedStyle === 'outline'
-      ? recoverOutlineSolidMask(ink, w, h, params.denoise)
+      ? recoverOutlineSolidMask(ink, w, h, params.denoise, Boolean(params.preserveStrokes))
       : params.denoise
-        ? dilate(erode(ink, w, h, 1), w, h, 1)
+        ? params.preserveStrokes
+          ? ink
+          : dilate(erode(ink, w, h, 1), w, h, 1)
         : ink
 
   let sMinX = w,

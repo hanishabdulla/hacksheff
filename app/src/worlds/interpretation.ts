@@ -267,6 +267,54 @@ function geminiRequestError(error: unknown): Error {
   return new Error('Gemini could not read the diagram. Check your connection and try again.')
 }
 
+export function imageDataUrlToPart(imageDataUrl: string): Part {
+  return imagePart(imageDataUrl)
+}
+
+export interface CallGeminiJsonOptions {
+  apiKey: string
+  model: string
+  parts: Part[]
+  systemInstruction: string
+  schema: Record<string, unknown>
+  temperature?: number
+  thinkingBudget?: number
+  timeoutMs?: number
+  signal?: AbortSignal
+  useProxy?: boolean
+  proxyUrl?: string
+}
+
+/** Structured CAD generation uses the same authenticated, bounded transport as the tutor. */
+export async function callGeminiJson({
+  model,
+  parts,
+  systemInstruction,
+  schema,
+  temperature = 0.2,
+  thinkingBudget,
+  timeoutMs: reqTimeoutMs = 15_000,
+  signal,
+  proxyUrl = '/api/gemini',
+}: CallGeminiJsonOptions): Promise<string | undefined> {
+  if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError')
+  if (!model.trim()) throw new Error('No Gemini model configured.')
+  const ai = createAIClient({ baseUrl: proxyUrl, timeoutMs: reqTimeoutMs })
+  const response = await ai.models.generateContent({
+    model,
+    contents: [{ role: 'user', parts }],
+    config: {
+      abortSignal: signal,
+      systemInstruction,
+      responseMimeType: 'application/json',
+      responseJsonSchema: schema,
+      temperature,
+      ...(typeof thinkingBudget === 'number' ? { thinkingConfig: { thinkingBudget } } : {}),
+    },
+  })
+  return response.text
+}
+
 export async function interpretDiagram({
   apiKey,
   model,
