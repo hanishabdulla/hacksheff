@@ -493,6 +493,34 @@ export default function App() {
       })
       .catch((e) => setNotice(e instanceof Error ? e.message : 'Could not add the 3D model.'))
   }
+  const pearceQueryOpened = useRef(false)
+  const launch2CylinderCopilot = useCallback(() => {
+    if (!editor) return
+    setLibrary(false)
+    setWelcome(false)
+    void addCadCatalogAttachment(editor, '2cylinder-engine', '2-Cylinder Engine')
+      .then((id) => {
+        if (id) {
+          saveVaultEntry({ kind: 'cad', catalogId: '2cylinder-engine', title: '2-Cylinder Engine' })
+          const b = editor.getShapePageBounds(id)
+          setExpanded({
+            id: id as AttachmentOpenDetail['id'],
+            bounds: b
+              ? { x: b.x, y: b.y, width: b.w, height: b.h }
+              : { x: 120, y: 120, width: 320, height: 240 },
+          })
+        }
+      })
+      .catch((e) => setNotice(e instanceof Error ? e.message : 'Could not open 2-Cylinder Engine.'))
+  }, [editor])
+  useEffect(() => {
+    if (!editor || pearceQueryOpened.current) return
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('pearce') === '1') {
+      pearceQueryOpened.current = true
+      launch2CylinderCopilot()
+    }
+  }, [editor, launch2CylinderCopilot])
   const insertSaved = (entry: VaultEntry) => {
     setLibrary(false)
     if (!editor) return
@@ -750,6 +778,9 @@ export default function App() {
           <p>
             My science notebook <Check size={15} />
           </p>
+          <button onClick={launch2CylinderCopilot}>
+            <Boxes size={17} /> 2-Cylinder Engine · Pearce Copilot
+          </button>
           <button onClick={sample}>
             <FlaskConical size={17} /> Add science sample pages
           </button>

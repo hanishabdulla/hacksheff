@@ -9,6 +9,12 @@ interface HandSlot {
   pinchFilter: OneEuroFilter
   x: number
   y: number
+  prevX: number
+  prevY: number
+  targetX: number
+  targetY: number
+  prevDetectMs: number
+  detectIntervalMs: number
   vx: number
   vy: number
   pinchRatio: number
@@ -18,11 +24,13 @@ interface HandSlot {
   pinching: boolean
   pinchOnFrames: number
   pinchOffSinceMs: number | null
+  palmFacing: boolean
   present: boolean
   lastSeenMs: number
   firstSeenMs: number
   alpha: number
   edges: EdgeProximity
+  view: TrackedHand
 }
 
 const ZERO_EDGES: EdgeProximity = { left: 0, right: 0, top: 0, bottom: 0 }
@@ -32,6 +40,15 @@ const PINCH_RELEASE_GRACE_MS = 120
 const FADE_IN_MS = 150
 const FADE_OUT_MS = 300
 const MAX_MATCH_DIST = 0.35
+const MIN_DETECT_INTERVAL_MS = 32
+
+function isTouchAppleDevice(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  )
+}
 
 export class HandTracker {
   private video: HTMLVideoElement
@@ -41,11 +58,37 @@ export class HandTracker {
   private disposed = false
   private startGen = 0
   private lastVideoTime = -1
+  private lastDetectMs = 0
   private vfcId: number | null = null
   private rafId: number | null = null
   private nextSlotId = 1
   private slots: HandSlot[] = []
   private lastUpdateMs = 0
+  private initializedDelegate: 'GPU' | 'CPU' | null = null
+  private delegateUsed: 'GPU' | 'CPU' | 'off' = 'off'
+  private onFrameProcessedCb:
+    | ((
+        nowMs: number,
+        latencyMs: number,
+        activeHands: number,
+        delegate: 'GPU' | 'CPU' | 'off'
+      ) => void)
+    | null = null
+
+  private readonly reusableSamples: RawHandSample[] = []
+  private readonly reusablePairs: Array<{ slot: HandSlot; sIdx: number; dist: number }> = []
+  private readonly matchedSlotIds = new Set<number>()
+  private readonly matchedSampleIdx = new Set<number>()
+  private readonly reusableAlive: HandSlot[] = []
+  private readonly reusablePresent: HandSlot[] = []
+  private readonly reusableHands: TrackedHand[] = []
+  private readonly reusableEdges: EdgeProximity = { left: 0, right: 0, top: 0, bottom: 0 }
+  private readonly reusableSnapshot: TrackingSnapshot = {
+    timestamp: 0,
+    hands: this.reusableHands,
+    activeCount: 0,
+    edges: this.reusableEdges,
+  }
 
   constructor(video: HTMLVideoElement) {
     this.video = video
@@ -53,6 +96,23 @@ export class HandTracker {
 
   get isRunning(): boolean {
     return this.running
+  }
+
+  get delegate(): 'GPU' | 'CPU' | 'off' {
+    return this.delegateUsed
+  }
+
+  setOnFrameProcessed(
+    cb:
+      | ((
+          nowMs: number,
+          latencyMs: number,
+          activeHands: number,
+          delegate: 'GPU' | 'CPU' | 'off'
+        ) => void)
+      | null
+  ): void {
+    this.onFrameProcessedCb = cb
   }
 
   private stopStreamTracks(stream: MediaStream | null): void {
@@ -68,13 +128,14 @@ export class HandTracker {
 
     const gen = ++this.startGen
     const stale = () => this.disposed || gen !== this.startGen
+    const compact = isTouchAppleDevice()
 
     const stream = await navigator.mediaDevices.getUserMedia({
       video: {
-        width: { ideal: 640 },
-        height: { ideal: 480 },
+        width: { ideal: compact ? 480 : 640 },
+        height: { ideal: compact ? 360 : 480 },
         facingMode: 'user',
-        frameRate: { ideal: 30, max: 60 },
+        frameRate: { ideal: 30, max: compact ? 30 : 60 },
       },
       audio: false,
     })
@@ -100,6 +161,7 @@ export class HandTracker {
           return
         }
         let lm: HandLandmarker
+        let chosenDelegate: 'GPU' | 'CPU' = 'GPU'
         try {
           lm = await HandLandmarker.createFromOptions(vision, {
             baseOptions: {
@@ -117,6 +179,7 @@ export class HandTracker {
             this.stop()
             return
           }
+          chosenDelegate = 'CPU'
           lm = await HandLandmarker.createFromOptions(vision, {
             baseOptions: {
               modelAssetPath: '/mediapipe/hand_landmarker.task',
@@ -135,10 +198,13 @@ export class HandTracker {
           return
         }
         this.landmarker = lm
+        this.initializedDelegate = chosenDelegate
       }
 
+      this.delegateUsed = this.initializedDelegate ?? 'GPU'
       this.running = true
       this.lastVideoTime = -1
+      this.lastDetectMs = 0
       this.scheduleNextFrame()
     } catch (err) {
       this.stop()
@@ -149,6 +215,7 @@ export class HandTracker {
   stop(): void {
     this.startGen++
     this.running = false
+    this.delegateUsed = 'off'
     if (this.vfcId !== null && 'cancelVideoFrameCallback' in this.video) {
       ;(
         this.video as HTMLVideoElement & { cancelVideoFrameCallback(id: number): void }
@@ -162,7 +229,7 @@ export class HandTracker {
     this.stopStreamTracks(this.stream)
     this.stream = null
     this.video.srcObject = null
-    this.slots = []
+    this.slots.length = 0
   }
 
   dispose(): void {
@@ -201,15 +268,19 @@ export class HandTracker {
   private processVideoFrame(nowMs: number): void {
     if (!this.running || !this.landmarker || this.video.readyState < 2) return
     if (this.video.currentTime === this.lastVideoTime) return
+    if (this.lastDetectMs > 0 && nowMs - this.lastDetectMs < MIN_DETECT_INTERVAL_MS) return
     this.lastVideoTime = this.video.currentTime
+    this.lastDetectMs = nowMs
 
+    const detectStart = performance.now()
     let result
     try {
       result = this.landmarker.detectForVideo(this.video, nowMs)
     } catch {
       return
     }
-    const samples: RawHandSample[] = []
+    const samples = this.reusableSamples
+    samples.length = 0
     const lmList = result.landmarks ?? []
     const worldList = result.worldLandmarks ?? []
 
@@ -218,6 +289,8 @@ export class HandTracker {
     }
 
     this.reconcileSlots(samples, lmList, worldList, nowMs)
+    const detectEnd = performance.now()
+    this.onFrameProcessedCb?.(detectEnd, detectEnd - detectStart, samples.length, this.delegateUsed)
   }
 
   private reconcileSlots(
@@ -231,23 +304,26 @@ export class HandTracker {
     this.lastUpdateMs = nowMs
     const nowSec = nowMs / 1000
 
-    const matchedSlotIds = new Set<number>()
-    const matchedSampleIdx = new Set<number>()
+    this.matchedSlotIds.clear()
+    this.matchedSampleIdx.clear()
+    const pairs = this.reusablePairs
+    pairs.length = 0
 
-    const pairs: Array<{ slot: HandSlot; sIdx: number; dist: number }> = []
-    for (const slot of this.slots) {
+    for (let s = 0; s < this.slots.length; s++) {
+      const slot = this.slots[s]
       for (let i = 0; i < initialSamples.length; i++) {
-        const s = initialSamples[i]
-        const dist = Math.hypot(slot.x - s.x, slot.y - s.y)
+        const sample = initialSamples[i]
+        const dist = Math.hypot(slot.targetX - sample.x, slot.targetY - sample.y)
         if (dist <= MAX_MATCH_DIST) pairs.push({ slot, sIdx: i, dist })
       }
     }
-    pairs.sort((a, b) => a.dist - b.dist)
+    if (pairs.length > 1) pairs.sort((a, b) => a.dist - b.dist)
 
-    for (const p of pairs) {
-      if (matchedSlotIds.has(p.slot.id) || matchedSampleIdx.has(p.sIdx)) continue
-      matchedSlotIds.add(p.slot.id)
-      matchedSampleIdx.add(p.sIdx)
+    for (let i = 0; i < pairs.length; i++) {
+      const p = pairs[i]
+      if (this.matchedSlotIds.has(p.slot.id) || this.matchedSampleIdx.has(p.sIdx)) continue
+      this.matchedSlotIds.add(p.slot.id)
+      this.matchedSampleIdx.add(p.sIdx)
       const sample = classifyHandSample(
         p.slot.id,
         lmList[p.sIdx],
@@ -258,41 +334,66 @@ export class HandTracker {
     }
 
     for (let i = 0; i < initialSamples.length; i++) {
-      if (matchedSampleIdx.has(i)) continue
+      if (this.matchedSampleIdx.has(i)) continue
       const s = initialSamples[i]
       const posFilter = new OneEuroVec2(1.0, 0.035, 1.0)
       const pinchFilter = new OneEuroFilter(1.8, 0.02, 1.0)
       const fPos = posFilter.filter(s.x, s.y, nowSec)
       const fPinch = pinchFilter.filter(s.pinchRatio, nowSec)
+      const id = this.nextSlotId++
+      const initPose: PoseKind = s.rawPose === 'pinch' ? 'open' : s.rawPose
 
       const newSlot: HandSlot = {
-        id: this.nextSlotId++,
+        id,
         posFilter,
         pinchFilter,
         x: fPos.x,
         y: fPos.y,
+        prevX: fPos.x,
+        prevY: fPos.y,
+        targetX: fPos.x,
+        targetY: fPos.y,
+        prevDetectMs: nowMs,
+        detectIntervalMs: 33,
         vx: 0,
         vy: 0,
         pinchRatio: fPinch,
-        pose: s.rawPose === 'pinch' ? 'open' : s.rawPose,
+        pose: initPose,
         candidatePose: s.rawPose,
         candidateFrames: 1,
         pinching: false,
         pinchOnFrames: s.pinchRatio < PINCH_ENGAGE_RATIO ? 1 : 0,
         pinchOffSinceMs: null,
+        palmFacing: s.palmFacing,
         present: true,
         lastSeenMs: nowMs,
         firstSeenMs: nowMs,
         alpha: 0.05,
         edges: s.edges,
+        view: {
+          id,
+          x: fPos.x,
+          y: fPos.y,
+          vx: 0,
+          vy: 0,
+          pinchRatio: fPinch,
+          pose: initPose,
+          pinching: false,
+          palmFacing: s.palmFacing,
+          alpha: 0.05,
+          present: true,
+          side: fPos.x < 0.5 ? 'left' : 'right',
+        },
       }
       this.slots.push(newSlot)
-      matchedSlotIds.add(newSlot.id)
+      this.matchedSlotIds.add(id)
     }
 
-    for (const slot of this.slots) {
-      if (!matchedSlotIds.has(slot.id)) {
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i]
+      if (!this.matchedSlotIds.has(slot.id)) {
         slot.present = false
+        slot.palmFacing = false
         slot.edges = ZERO_EDGES
         slot.vx *= 0.5
         slot.vy *= 0.5
@@ -307,17 +408,25 @@ export class HandTracker {
     nowSec: number,
     dtSec: number
   ): void {
-    const prevX = slot.x
-    const prevY = slot.y
+    const prevTargetX = slot.targetX
+    const prevTargetY = slot.targetY
     const filtered = slot.posFilter.filter(sample.x, sample.y, nowSec)
-    slot.x = filtered.x
-    slot.y = filtered.y
-    slot.vx = (slot.x - prevX) / dtSec
-    slot.vy = (slot.y - prevY) / dtSec
+    slot.prevX = slot.x
+    slot.prevY = slot.y
+    slot.targetX = filtered.x
+    slot.targetY = filtered.y
+    const deltaDetect = nowMs - slot.prevDetectMs
+    slot.detectIntervalMs =
+      deltaDetect > 0 ? Math.max(16, Math.min(67, deltaDetect)) : 33
+    slot.prevDetectMs = nowMs
+
+    slot.vx = (slot.targetX - prevTargetX) / dtSec
+    slot.vy = (slot.targetY - prevTargetY) / dtSec
     slot.pinchRatio = slot.pinchFilter.filter(sample.pinchRatio, nowSec)
     slot.present = true
     slot.lastSeenMs = nowMs
     slot.edges = sample.edges
+    slot.palmFacing = sample.palmFacing
 
     if (!slot.pinching) {
       if (sample.rawPose === 'pinch' || slot.pinchRatio < PINCH_ENGAGE_RATIO) {
@@ -358,48 +467,93 @@ export class HandTracker {
   }
 
   getSnapshot(nowMs: number): TrackingSnapshot {
-    const alive: HandSlot[] = []
-    const edges: EdgeProximity = { left: 0, right: 0, top: 0, bottom: 0 }
+    const alive = this.reusableAlive
+    const presentSlots = this.reusablePresent
+    const hands = this.reusableHands
+    const edges = this.reusableEdges
 
-    for (const slot of this.slots) {
+    alive.length = 0
+    presentSlots.length = 0
+    hands.length = 0
+    edges.left = 0
+    edges.right = 0
+    edges.top = 0
+    edges.bottom = 0
+
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i]
       if (slot.present) {
         slot.alpha = Math.min(1, (nowMs - slot.firstSeenMs) / FADE_IN_MS)
+        // Interpolate smoothly at display rate between ~30 Hz tracking samples
+        const t = Math.max(
+          0,
+          Math.min(1, (nowMs - slot.prevDetectMs) / Math.max(16, slot.detectIntervalMs))
+        )
+        slot.x = slot.prevX + (slot.targetX - slot.prevX) * t
+        slot.y = slot.prevY + (slot.targetY - slot.prevY) * t
+
         alive.push(slot)
-        edges.left = Math.max(edges.left, slot.edges.left)
-        edges.right = Math.max(edges.right, slot.edges.right)
-        edges.top = Math.max(edges.top, slot.edges.top)
-        edges.bottom = Math.max(edges.bottom, slot.edges.bottom)
+        presentSlots.push(slot)
+        if (slot.edges.left > edges.left) edges.left = slot.edges.left
+        if (slot.edges.right > edges.right) edges.right = slot.edges.right
+        if (slot.edges.top > edges.top) edges.top = slot.edges.top
+        if (slot.edges.bottom > edges.bottom) edges.bottom = slot.edges.bottom
       } else {
         const elapsed = nowMs - slot.lastSeenMs
         slot.alpha = Math.max(0, 1 - elapsed / FADE_OUT_MS)
         if (slot.alpha > 0.005) alive.push(slot)
       }
     }
-    this.slots = alive
 
-    const presentSlots = alive.filter((s) => s.present).sort((a, b) => a.x - b.x)
-    const sideById = new Map<number, 'left' | 'right'>()
+    this.slots.length = 0
+    for (let i = 0; i < alive.length; i++) this.slots.push(alive[i])
+
+    let leftId = -1
+    let rightId = -1
     if (presentSlots.length === 1) {
-      sideById.set(presentSlots[0].id, presentSlots[0].x < 0.5 ? 'left' : 'right')
+      const s = presentSlots[0]
+      if (s.x < 0.5) leftId = s.id
+      else rightId = s.id
     } else if (presentSlots.length >= 2) {
-      sideById.set(presentSlots[0].id, 'left')
-      sideById.set(presentSlots[1].id, 'right')
+      let minA = presentSlots[0]
+      let minB = presentSlots[1]
+      if (minB.x < minA.x) {
+        const tmp = minA
+        minA = minB
+        minB = tmp
+      }
+      for (let i = 2; i < presentSlots.length; i++) {
+        const s = presentSlots[i]
+        if (s.x < minA.x) {
+          minB = minA
+          minA = s
+        } else if (s.x < minB.x) {
+          minB = s
+        }
+      }
+      leftId = minA.id
+      rightId = minB.id
     }
 
-    const hands: TrackedHand[] = alive.map((s) => ({
-      id: s.id,
-      x: s.x,
-      y: s.y,
-      vx: s.vx,
-      vy: s.vy,
-      pinchRatio: s.pinchRatio,
-      pose: s.pose,
-      pinching: s.pinching,
-      alpha: s.alpha,
-      present: s.present,
-      side: sideById.get(s.id) ?? (s.x < 0.5 ? 'left' : 'right'),
-    }))
+    for (let i = 0; i < alive.length; i++) {
+      const s = alive[i]
+      const v = s.view
+      v.x = s.x
+      v.y = s.y
+      v.vx = s.vx
+      v.vy = s.vy
+      v.pinchRatio = s.pinchRatio
+      v.pose = s.pose
+      v.pinching = s.pinching
+      v.palmFacing = s.palmFacing
+      v.alpha = s.alpha
+      v.present = s.present
+      v.side = s.id === leftId ? 'left' : s.id === rightId ? 'right' : s.x < 0.5 ? 'left' : 'right'
+      hands.push(v)
+    }
 
-    return { timestamp: nowMs, hands, activeCount: presentSlots.length, edges }
+    this.reusableSnapshot.timestamp = nowMs
+    this.reusableSnapshot.activeCount = presentSlots.length
+    return this.reusableSnapshot
   }
 }

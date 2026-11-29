@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import type { SectionAxis } from '../copilot/types'
+
+const SECTION_HALF_EXTENT = 1.125
 
 export class SectionController {
   readonly plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.2)
@@ -6,6 +9,7 @@ export class SectionController {
 
   private frameLine: THREE.LineLoop
   private active = false
+  private axis: SectionAxis = 'y'
   private targetOffset = 0.05
   private currentOffset = 0.05
 
@@ -41,25 +45,57 @@ export class SectionController {
     })
     this.frameGroup.add(new THREE.LineSegments(tickGeom, tickMat))
     this.frameGroup.visible = false
+    this.syncTransform()
   }
 
   get isActive(): boolean {
     return this.active
   }
 
+  get axisName(): SectionAxis {
+    return this.axis
+  }
+
   get offset(): number {
     return this.currentOffset
   }
 
-  saveState() {
-    return { current: this.currentOffset, target: this.targetOffset }
+  get normalizedOffset(): number {
+    return this.currentOffset / SECTION_HALF_EXTENT
   }
 
-  restoreState(state: { current: number; target: number }): void {
+  get isAnimating(): boolean {
+    return Math.abs(this.targetOffset - this.currentOffset) > 0.0005
+  }
+
+  private syncTransform(): void {
+    if (this.axis === 'x') {
+      this.plane.normal.set(-1, 0, 0)
+      this.frameGroup.rotation.set(0, 0, -Math.PI / 2)
+      this.frameGroup.position.set(this.currentOffset, 0, 0)
+    } else if (this.axis === 'z') {
+      this.plane.normal.set(0, 0, -1)
+      this.frameGroup.rotation.set(Math.PI / 2, 0, 0)
+      this.frameGroup.position.set(0, 0, this.currentOffset)
+    } else {
+      this.plane.normal.set(0, -1, 0)
+      this.frameGroup.rotation.set(0, 0, 0)
+      this.frameGroup.position.set(0, this.currentOffset, 0)
+    }
+    this.plane.constant = this.currentOffset
+  }
+
+  saveState() {
+    return this.axis === 'y'
+      ? { current: this.currentOffset, target: this.targetOffset }
+      : { axis: this.axis, current: this.currentOffset, target: this.targetOffset }
+  }
+
+  restoreState(state: { axis?: SectionAxis; current: number; target: number }): void {
+    this.axis = state.axis === 'x' || state.axis === 'z' ? state.axis : 'y'
     this.currentOffset = state.current
     this.targetOffset = state.target
-    this.plane.constant = state.current
-    this.frameGroup.position.y = state.current
+    this.syncTransform()
   }
 
   setActive(active: boolean): void {
@@ -72,6 +108,18 @@ export class SectionController {
     this.targetOffset = (0.5 - clamped) * 2.25
   }
 
+  setAxisAndOffset(axis: SectionAxis, normalizedOffset: number): void {
+    this.axis = axis
+    const clamped = Math.max(-1, Math.min(1, normalizedOffset))
+    this.targetOffset = clamped * SECTION_HALF_EXTENT
+    this.syncTransform()
+  }
+
+  applyDragDeltaY(deltaY: number): void {
+    const next = this.targetOffset - deltaY * 2.25
+    this.targetOffset = Math.max(-SECTION_HALF_EXTENT, Math.min(SECTION_HALF_EXTENT, next))
+  }
+
   setDarkTheme(isDark: boolean): void {
     const col = isDark ? 0xe6edf8 : 0x465675
     ;(this.frameLine.material as THREE.LineBasicMaterial).color.setHex(col)
@@ -80,15 +128,26 @@ export class SectionController {
   }
 
   reset(): void {
+    this.axis = 'y'
     this.targetOffset = 0.05
+    this.syncTransform()
   }
 
-  update(dt: number): void {
+  update(dt: number): boolean {
+    const prev = this.currentOffset
+    const diff = this.targetOffset - this.currentOffset
+    if (Math.abs(diff) <= 0.0005) {
+      this.currentOffset = this.targetOffset
+      this.syncTransform()
+      return Math.abs(this.currentOffset - prev) > 0
+    }
     const alpha = 1 - Math.exp(-14 * dt)
-    this.currentOffset += (this.targetOffset - this.currentOffset) * alpha
-    this.plane.normal.set(0, -1, 0)
-    this.plane.constant = this.currentOffset
-    this.frameGroup.position.y = this.currentOffset
+    this.currentOffset += diff * alpha
+    if (Math.abs(this.targetOffset - this.currentOffset) <= 0.0005) {
+      this.currentOffset = this.targetOffset
+    }
+    this.syncTransform()
+    return true
   }
 
   dispose(): void {

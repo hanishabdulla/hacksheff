@@ -5,6 +5,8 @@ export interface AssemblyPart {
   id: number
   stableId: string
   parentId?: string
+  manifestPartId?: string
+  partGroup?: string
   name: string
   object: THREE.Object3D
   meshes: THREE.Mesh[]
@@ -49,7 +51,7 @@ function cleanPartName(raw: string, index: number): string {
   if (!trimmed || trimmed.toLowerCase() === 'mesh' || trimmed.toLowerCase() === 'object') {
     return `Part ${String(index + 1).padStart(2, '0')}`
   }
-  return trimmed.slice(0, 28)
+  return trimmed.slice(0, 48)
 }
 
 export class AssemblyExploder {
@@ -59,6 +61,8 @@ export class AssemblyExploder {
   private currentFactor = 0
   private targetFactor = 0
   private velocity = 0
+  private partFactorCurrent = new Map<number, number>()
+  private partFactorTarget = new Map<number, number>()
 
   get factor(): number {
     return this.currentFactor
@@ -68,12 +72,28 @@ export class AssemblyExploder {
     return this.targetFactor
   }
 
+  get isAnimating(): boolean {
+    if (Math.abs(this.targetFactor - this.currentFactor) > 0.0005 || Math.abs(this.velocity) > 0.0005) {
+      return true
+    }
+    for (const [partId, target] of this.partFactorTarget) {
+      const curr = this.partFactorCurrent.get(partId) ?? this.currentFactor
+      if (Math.abs(target - curr) > 0.0005) return true
+    }
+    for (const part of this.parts) {
+      if (part.pullOffset.distanceToSquared(part.pullTarget) > 1e-6) return true
+    }
+    return false
+  }
+
   setup(root: THREE.Object3D): AssemblyPart[] {
     this.parts = []
     this.meshToPart.clear()
     this.currentFactor = 0
     this.targetFactor = 0
     this.velocity = 0
+    this.partFactorCurrent.clear()
+    this.partFactorTarget.clear()
 
     root.updateMatrixWorld(true)
 
@@ -171,11 +191,21 @@ export class AssemblyExploder {
         ancestor = ancestor.parent
       }
       const source = String(root.userData.chalkSourceId || 'legacy-base')
+      const manifestPartId =
+        typeof node.userData?.manifestPartId === 'string' ? node.userData.manifestPartId : undefined
+      const partGroup =
+        typeof node.userData?.partGroup === 'string' ? node.userData.partGroup : undefined
+      const rawDisplayName =
+        typeof node.userData?.manifestDisplayName === 'string' && node.userData.manifestDisplayName.trim()
+          ? node.userData.manifestDisplayName.trim()
+          : node.name || meshes[0].name
       const part: AssemblyPart = {
         id: idx,
         stableId: `${source}/part/${path.join('.') || 'root'}`,
         parentId: `${source}/node/${path.slice(0, -1).join('.') || 'root'}`,
-        name: cleanPartName(node.name || meshes[0].name, idx),
+        manifestPartId,
+        partGroup,
+        name: cleanPartName(rawDisplayName, idx),
         object: node,
         meshes,
         basePosition: node.position.clone(),
@@ -229,15 +259,38 @@ export class AssemblyExploder {
     this.currentFactor = current
     this.targetFactor = target
     this.velocity = 0
+    this.partFactorCurrent.clear()
+    this.partFactorTarget.clear()
   }
 
-  setTarget(factor: number): void {
+  setTarget(factor: number, partIds?: string[]): void {
     const clamped = Math.max(0, Math.min(1, factor))
-    this.targetFactor = clamped < 0.04 ? 0 : clamped
+    const finalFactor = clamped < 0.01 ? 0 : clamped
+    if (!partIds || partIds.length === 0) {
+      this.targetFactor = finalFactor
+      this.partFactorTarget.clear()
+      return
+    }
+    const wanted = new Set(partIds)
+    for (const part of this.parts) {
+      if (
+        (part.manifestPartId && wanted.has(part.manifestPartId)) ||
+        wanted.has(part.stableId) ||
+        wanted.has(part.name) ||
+        wanted.has(String(part.id))
+      ) {
+        if (!this.partFactorCurrent.has(part.id)) {
+          this.partFactorCurrent.set(part.id, this.currentFactor)
+        }
+        this.partFactorTarget.set(part.id, finalFactor)
+      }
+    }
   }
 
   addDelta(delta: number): void {
-    this.setTarget(this.targetFactor + delta)
+    this.partFactorTarget.clear()
+    const next = Math.max(0, Math.min(1, this.targetFactor + delta))
+    this.targetFactor = delta < 0 && next < 0.01 ? 0 : next
   }
 
   toggle(): void {
@@ -258,6 +311,7 @@ export class AssemblyExploder {
 
   resetAll(): void {
     this.targetFactor = 0
+    this.partFactorTarget.clear()
     for (const part of this.parts) part.pullTarget.set(0, 0, 0)
   }
 
@@ -351,27 +405,71 @@ export class AssemblyExploder {
     return removed
   }
 
-  update(dt: number): void {
+  update(dt: number): boolean {
+    let changed = false
     const stiffness = 120
     const damping = 2 * Math.sqrt(stiffness)
-    const force = (this.targetFactor - this.currentFactor) * stiffness - this.velocity * damping
-    this.velocity += force * dt
-    this.currentFactor += this.velocity * dt
     if (
-      Math.abs(this.targetFactor - this.currentFactor) < 0.0005 &&
-      Math.abs(this.velocity) < 0.0005
+      Math.abs(this.targetFactor - this.currentFactor) >= 0.0005 ||
+      Math.abs(this.velocity) >= 0.0005
     ) {
-      this.currentFactor = this.targetFactor
-      this.velocity = 0
+      changed = true
+      const force = (this.targetFactor - this.currentFactor) * stiffness - this.velocity * damping
+      this.velocity += force * dt
+      this.currentFactor += this.velocity * dt
+      if (
+        Math.abs(this.targetFactor - this.currentFactor) < 0.0005 &&
+        Math.abs(this.velocity) < 0.0005
+      ) {
+        this.currentFactor = this.targetFactor
+        this.velocity = 0
+      }
     }
 
     const pullAlpha = 1 - Math.exp(-16 * dt)
     for (const part of this.parts) {
-      part.pullOffset.lerp(part.pullTarget, pullAlpha)
+      const targetPartFactor = this.partFactorTarget.get(part.id)
+      let partFactor = this.currentFactor
+      if (targetPartFactor !== undefined) {
+        let curr = this.partFactorCurrent.get(part.id) ?? this.currentFactor
+        const diff = targetPartFactor - curr
+        if (Math.abs(diff) >= 0.0005) {
+          changed = true
+          curr += diff * pullAlpha
+          if (Math.abs(targetPartFactor - curr) < 0.0005) curr = targetPartFactor
+        } else {
+          curr = targetPartFactor
+        }
+        this.partFactorCurrent.set(part.id, curr)
+        partFactor = curr
+      } else if (this.partFactorCurrent.has(part.id)) {
+        // Blend smoothly back to global factor when selective target is cleared
+        let curr = this.partFactorCurrent.get(part.id)!
+        const diff = this.currentFactor - curr
+        if (Math.abs(diff) >= 0.0005) {
+          changed = true
+          curr += diff * pullAlpha
+          this.partFactorCurrent.set(part.id, curr)
+          partFactor = curr
+        } else {
+          this.partFactorCurrent.delete(part.id)
+          partFactor = this.currentFactor
+        }
+      }
+
+      if (part.pullOffset.distanceToSquared(part.pullTarget) > 1e-6) {
+        changed = true
+        part.pullOffset.lerp(part.pullTarget, pullAlpha)
+        if (part.pullOffset.distanceToSquared(part.pullTarget) <= 1e-6) {
+          part.pullOffset.copy(part.pullTarget)
+        }
+      }
+
       part.object.position
         .copy(part.basePosition)
-        .addScaledVector(part.explodeOffset, this.currentFactor)
+        .addScaledVector(part.explodeOffset, partFactor)
         .add(part.pullOffset)
     }
+    return changed
   }
 }

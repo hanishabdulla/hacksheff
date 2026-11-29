@@ -4,7 +4,9 @@ import type { SpatialWidgetPreset } from './spatialPresets'
 
 export type PoseKind = 'open' | 'pinch' | 'fist' | 'point'
 
-export type InteractionMode = 'VIEW' | 'SECTION' | 'INSPECT'
+export type InteractionMode = 'VIEW' | 'SECTION' | 'INSPECT' | 'EXPLODE'
+
+export type RadialMenuItem = 'VIEW' | 'SECTION' | 'INSPECT' | 'EXPLODE' | 'RESET'
 
 /** Chalk-native render styles: Paper (default) matches Chalk's warm ivory sheet */
 export type RenderMode = 'paper' | 'machined' | 'blueprint' | 'xray'
@@ -40,6 +42,7 @@ export interface RawHandSample {
   palmY: number
   pinchRatio: number
   rawPose: PoseKind
+  palmFacing: boolean
   edges: EdgeProximity
 }
 
@@ -52,6 +55,7 @@ export interface TrackedHand {
   pinchRatio: number
   pose: PoseKind
   pinching: boolean
+  palmFacing: boolean
   alpha: number
   present: boolean
   side: 'left' | 'right'
@@ -73,6 +77,7 @@ export type ActiveAction =
   | 'inspect_hover'
   | 'inspect_grab'
   | 'dwell'
+  | 'radial_menu'
 
 export interface GestureFrame {
   action: ActiveAction
@@ -88,6 +93,7 @@ export interface GestureFrame {
     totalScaleRatio: number
   } | null
   explodeDelta: number | null
+  sectionDragDeltaY: number | null
   pointer: Vec2 | null
   inspectGrabbing: boolean
   inspectGrabDelta: Vec2 | null
@@ -96,6 +102,16 @@ export interface GestureFrame {
     progress: number
     anchor: Vec2
   } | null
+  radialDwell: {
+    progress: number
+    anchor: Vec2
+  } | null
+  radialMenu: {
+    anchor: Vec2
+    pointer: Vec2
+    hovered: RadialMenuItem | null
+  } | null
+  radialSelected: RadialMenuItem | null
   cycleModeTriggered: boolean
   resetTriggered: boolean
   connector: {

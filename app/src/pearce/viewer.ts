@@ -1,11 +1,25 @@
 import * as THREE from 'three'
 import { readCadState, type CadAssemblyState, type SavedCadPart } from './persistence'
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { ChalkCadMaterials, type StyledMeshRecord } from './materials'
 import { AssemblyExploder, type AssemblyPart } from './explode'
 import { SectionController } from './section'
-import type { GestureFrame, InteractionMode, PartCallout, PartSummary, RenderMode, Vec2,
+import type {
+  GestureFrame,
+  InteractionMode,
+  PartCallout,
+  PartSummary,
+  RenderMode,
+  Vec2,
 } from './types'
+import type {
+  CopilotSceneAdapter,
+  CopilotViewState,
+  PartBoundsMm,
+  PartScreenAnchor,
+  SectionAxis,
+} from '../copilot/types'
+
+export type ViewerQualityTier = 'full' | 'reduced-dpr' | 'no-edges'
 
 interface QuatSample {
   timeMs: number
@@ -51,8 +65,6 @@ export class PearceStageViewer {
   private renderer: THREE.WebGLRenderer
   private scene: THREE.Scene
   private camera: THREE.PerspectiveCamera
-  private pmrem: THREE.PMREMGenerator
-  private envTex: THREE.Texture
   private resizeObserver: ResizeObserver
 
   private materials: ChalkCadMaterials
@@ -75,7 +87,10 @@ export class PearceStageViewer {
   private inertiaVel = 0
   private quatHistory: QuatSample[] = []
   private lastInteractMs = 0
+  private hasUserInteracted = false
   private resetting = false
+  private focusAnimating = false
+  private dirty = true
 
   private renderMode: RenderMode = 'paper'
   private interactionMode: InteractionMode = 'VIEW'
@@ -84,8 +99,14 @@ export class PearceStageViewer {
   private grabbedPart: AssemblyPart | null = null
   private pinnedPartId: number | null = null
   private isolatedPartId: number | null = null
+  private explicitIsolated = false
   private mmPerUnit = 100
   private hasRealUnits = false
+
+  private qualityTier: ViewerQualityTier = 'full'
+  private onQualityTierChangeCb: ((tier: ViewerQualityTier) => void) | null = null
+  private lowFpsSeconds = 0
+  private highFpsSeconds = 0
 
   private mouseDragging = false
   private mousePanning = false
@@ -108,12 +129,26 @@ export class PearceStageViewer {
   private reassemblyChallengeActive = false
   private lastNotifiedInteractMs = 0
   private liveFrameCanvas: HTMLCanvasElement | null = null
+  private pendingFrameCaptureResolvers: Array<(b64: string | null) => void> = []
   private width = 640
   private height = 480
 
   private readonly tmpVecA = new THREE.Vector3()
   private readonly tmpVecB = new THREE.Vector3()
+  private readonly tmpCenter = new THREE.Vector3()
+  private readonly tmpSize = new THREE.Vector3()
+  private readonly tmpWorldDelta = new THREE.Vector3()
+  private readonly tmpNdc = new THREE.Vector2()
+  private readonly tmpBox = new THREE.Box3()
+  private readonly tmpBoxInner = new THREE.Box3()
   private readonly tmpQuat = new THREE.Quaternion()
+  private readonly tmpCallout: PartCallout = {
+    name: '',
+    dimensions: '',
+    anchorScreen: { x: 0, y: 0 },
+    grabbed: false,
+  }
+  private readonly partAnchorsCache: PartScreenAnchor[] = []
   private cleanupPointers: () => void = () => {}
   private cleanupContextListeners: () => void = () => {}
 
@@ -136,7 +171,7 @@ export class PearceStageViewer {
       alpha: true,
       powerPreference: 'high-performance',
     })
-    this.renderer.setPixelRatio(preferredDpr())
+    this.renderer.setPixelRatio(this.effectiveDpr())
     this.renderer.setSize(this.width, this.height, false)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.NeutralToneMapping
@@ -150,11 +185,6 @@ export class PearceStageViewer {
     this.camera.position.set(0, 0.35, 5.2)
     this.camera.lookAt(0, 0, 0)
 
-    this.pmrem = new THREE.PMREMGenerator(this.renderer)
-    this.envTex = this.buildEnvironmentTexture()
-    this.scene.environment = this.envTex
-    this.scene.environmentIntensity = 0.68
-
     const onContextLost = (e: Event) => {
       e.preventDefault()
       this.contextLost = true
@@ -163,12 +193,8 @@ export class PearceStageViewer {
     const onContextRestored = () => {
       this.contextLost = false
       try {
-        this.envTex.dispose()
-        this.pmrem.dispose()
-        this.pmrem = new THREE.PMREMGenerator(this.renderer)
-        this.envTex = this.buildEnvironmentTexture()
-        this.scene.environment = this.envTex
         this.handleResize()
+        this.dirty = true
       } catch {
         /* ignore transient rebuild errors */
       }
@@ -181,14 +207,14 @@ export class PearceStageViewer {
       canvas.removeEventListener('webglcontextrestored', onContextRestored, false)
     }
 
-    const hemi = new THREE.HemisphereLight(0xfffdf8, 0xb8c0cc, 1.1)
+    const hemi = new THREE.HemisphereLight(0xfffdf8, 0xb8c0cc, 1.35)
     this.scene.add(hemi)
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.3)
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.35)
     keyLight.position.set(-3.5, 4.5, 4.0)
     this.scene.add(keyLight)
 
-    const rimLight = new THREE.DirectionalLight(0xe4ecf8, 1.35)
+    const rimLight = new THREE.DirectionalLight(0xe4ecf8, 1.45)
     rimLight.position.set(3.8, 2.2, -4.5)
     this.scene.add(rimLight)
 
@@ -214,13 +240,40 @@ export class PearceStageViewer {
     this.resizeObserver.observe(container)
   }
 
-  private buildEnvironmentTexture(): THREE.Texture {
-    const roomEnv = new RoomEnvironment()
-    try {
-      return this.pmrem.fromScene(roomEnv, 0.04).texture
-    } finally {
-      roomEnv.dispose()
-    }
+  private effectiveDpr(): number {
+    return this.qualityTier === 'full' ? preferredDpr() : 1
+  }
+
+  markDirty(): void {
+    this.dirty = true
+  }
+
+  private markInteracted(nowMs = performance.now()): void {
+    this.hasUserInteracted = true
+    this.lastInteractMs = nowMs
+    this.dirty = true
+  }
+
+  setOnQualityTierChange(cb: ((tier: ViewerQualityTier) => void) | null): void {
+    this.onQualityTierChangeCb = cb
+    if (cb) cb(this.qualityTier)
+  }
+
+  setEdgesEnabled(enabled: boolean): void {
+    this.materials.setEdgesEnabled(enabled)
+    this.refreshMaterialHighlights()
+    this.dirty = true
+  }
+
+  private applyQualityTier(tier: ViewerQualityTier): void {
+    if (this.qualityTier === tier) return
+    this.qualityTier = tier
+    this.renderer.setPixelRatio(this.effectiveDpr())
+    this.renderer.setSize(this.width, this.height, false)
+    this.materials.setEdgesEnabled(tier !== 'no-edges')
+    this.refreshMaterialHighlights()
+    this.dirty = true
+    this.onQualityTierChangeCb?.(tier)
   }
 
   setOnContextLost(cb: ((lost: boolean) => void) | null): void {
@@ -257,12 +310,21 @@ export class PearceStageViewer {
     const parts = this.exploder.parts
     const asNum = Number(q)
     return (
+      parts.find((p) => p.manifestPartId?.toLowerCase() === q) ||
+      parts.find((p) => p.stableId.toLowerCase() === q) ||
       (Number.isInteger(asNum) ? parts.find((p) => p.id === asNum) : undefined) ||
       parts.find((p) => p.name.toLowerCase() === q) ||
       parts.find((p) => p.name.toLowerCase().includes(q)) ||
       parts.find((p) => q.includes(p.name.toLowerCase())) ||
       null
     )
+  }
+
+  getPartByKey(partId: string): AssemblyPart | null {
+    const exact =
+      this.exploder.parts.find((p) => p.manifestPartId === partId || p.stableId === partId) ?? null
+    if (exact) return exact
+    return this.findPartByQuery(partId)
   }
 
   getAssemblyStatus(): {
@@ -298,11 +360,12 @@ export class PearceStageViewer {
     this.exploder.disassemblePart(match.id, distanceFactor)
     this.setInteractionMode('INSPECT')
     this.isolatedPartId = null
+    this.explicitIsolated = false
     for (const p of this.exploder.parts) p.object.visible = true
     this.pinnedPartId = match.id
     this.refreshMaterialHighlights()
     this.onPartSelectedCb?.(match.id)
-    this.lastInteractMs = performance.now()
+    this.markInteracted()
     return this.getPartSummary(match.id)
   }
 
@@ -313,7 +376,7 @@ export class PearceStageViewer {
     this.pinnedPartId = part.id
     this.refreshMaterialHighlights()
     this.onPartSelectedCb?.(part.id)
-    this.lastInteractMs = performance.now()
+    this.markInteracted()
     const summary = this.getPartSummary(part.id)
     if (summary && wasDisassembled) {
       const status = this.getAssemblyStatus()
@@ -334,12 +397,13 @@ export class PearceStageViewer {
   startReassemblyChallenge(): { totalParts: number; partNames: string[] } {
     this.reassemblyChallengeActive = true
     this.isolatedPartId = null
+    this.explicitIsolated = false
     this.pinnedPartId = null
     this.setInteractionMode('INSPECT')
     this.exploder.disassembleAll(0.95)
     this.refreshMaterialHighlights()
     this.onPartSelectedCb?.(null)
-    this.lastInteractMs = performance.now()
+    this.markInteracted()
     return {
       totalParts: this.exploder.parts.length,
       partNames: this.exploder.parts.map((p) => p.name),
@@ -353,6 +417,7 @@ export class PearceStageViewer {
       this.pinnedPartId = null
       this.refreshMaterialHighlights()
       this.onPartSelectedCb?.(null)
+      this.markInteracted()
     }
   }
 
@@ -369,7 +434,7 @@ export class PearceStageViewer {
   }
 
   setSectionNormalized(normY: number): void {
-    this.lastInteractMs = performance.now()
+    this.markInteracted()
     this.section.setNormalizedHeight(normY)
   }
 
@@ -403,6 +468,14 @@ export class PearceStageViewer {
 
   get isDarkTheme(): boolean {
     return this.renderMode === 'blueprint' || this.renderMode === 'xray'
+  }
+
+  getRenderStats(): { drawCalls: number; triangles: number; pixelRatio: number } {
+    return {
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      pixelRatio: this.renderer.getPixelRatio(),
+    }
   }
 
   private setDefaultOrientation(): void {
@@ -460,6 +533,7 @@ export class PearceStageViewer {
     this.grabbedPart = null
     this.pinnedPartId = null
     this.isolatedPartId = null
+    this.explicitIsolated = false
     this.mmPerUnit = mmPerUnit
     this.hasRealUnits = hasRealUnits
 
@@ -468,7 +542,9 @@ export class PearceStageViewer {
     this.exploder.setup(root)
 
     this.resetView(true)
+    this.hasUserInteracted = false
     this.refreshMaterialHighlights()
+    this.markDirty()
     return this.exploder.parts.length
   }
 
@@ -518,7 +594,8 @@ export class PearceStageViewer {
     const added = this.exploder.addPart(wrapper, name)
     this.pinnedPartId = added.id
     this.isolatedPartId = null
-    this.lastInteractMs = performance.now()
+    this.explicitIsolated = false
+    this.markInteracted()
     this.refreshMaterialHighlights()
     return added.id
   }
@@ -575,7 +652,9 @@ export class PearceStageViewer {
       this.exploder.parts.find((p) => p.stableId === state.selectedId)?.id ?? null
     this.isolatedPartId =
       this.exploder.parts.find((p) => p.stableId === state.isolatedId)?.id ?? null
+    this.explicitIsolated = this.isolatedPartId !== null
     this.refreshMaterialHighlights()
+    this.markDirty()
     return true
   }
 
@@ -593,16 +672,19 @@ export class PearceStageViewer {
     if (!part) return
     part.object.visible = !part.object.visible
     this.isolatedPartId = null
+    this.explicitIsolated = false
     this.refreshMaterialHighlights()
+    this.markDirty()
   }
 
   setPinnedPart(partId: number | null): void {
     this.pinnedPartId = partId
     this.refreshMaterialHighlights()
+    this.markDirty()
   }
 
   toggleIsolateActivePart(): boolean {
-    if (this.isolatedPartId !== null) {
+    if (this.isolatedPartId !== null || this.explicitIsolated) {
       this.showAllParts()
       return false
     }
@@ -614,16 +696,20 @@ export class PearceStageViewer {
         : null)
     if (!active) return false
     this.isolatedPartId = active.id
+    this.explicitIsolated = true
     for (const p of this.exploder.parts) p.object.visible = p.id === active.id
     this.refreshMaterialHighlights()
+    this.markDirty()
     return true
   }
 
   showAllParts(): void {
     this.isolatedPartId = null
+    this.explicitIsolated = false
     this.pinnedPartId = null
     for (const p of this.exploder.parts) p.object.visible = true
     this.refreshMaterialHighlights()
+    this.markDirty()
   }
 
   rotatePinnedPart(axis: 'x' | 'y' | 'z', radians: number): void {
@@ -633,7 +719,7 @@ export class PearceStageViewer {
         : null
     if (!part) return
     part.object.rotation[axis] += radians
-    this.lastInteractMs = performance.now()
+    this.markInteracted()
   }
 
   scalePinnedPart(factor: number): void {
@@ -644,7 +730,7 @@ export class PearceStageViewer {
     if (!part) return
     const next = Math.max(0.15, Math.min(4, part.object.scale.x * factor))
     part.object.scale.setScalar(next)
-    this.lastInteractMs = performance.now()
+    this.markInteracted()
   }
 
   removePinnedPart(): boolean {
@@ -672,6 +758,7 @@ export class PearceStageViewer {
     this.hoveredPart = null
     this.grabbedPart = null
     this.refreshMaterialHighlights()
+    this.markInteracted()
     return true
   }
 
@@ -692,6 +779,7 @@ export class PearceStageViewer {
     this.floorGrid.uniforms.uOpacity.value = dark ? 0.08 : 0.11
     this.section.setDarkTheme(dark)
     this.refreshMaterialHighlights()
+    this.markDirty()
   }
 
   setInteractionMode(mode: InteractionMode): void {
@@ -704,10 +792,11 @@ export class PearceStageViewer {
       this.grabbedPart = null
     }
     this.refreshMaterialHighlights()
+    this.markDirty()
   }
 
   cycleInteractionMode(): InteractionMode {
-    const order: InteractionMode[] = ['VIEW', 'SECTION', 'INSPECT']
+    const order: InteractionMode[] = ['VIEW', 'SECTION', 'INSPECT', 'EXPLODE']
     const next = order[(order.indexOf(this.interactionMode) + 1) % order.length]
     this.setInteractionMode(next)
     return next
@@ -715,18 +804,18 @@ export class PearceStageViewer {
 
   toggleExplode(): void {
     this.exploder.toggle()
-    this.lastInteractMs = performance.now()
+    this.markInteracted()
   }
 
   setExploded(exploded: boolean): void {
     this.exploder.setTarget(exploded ? 0.72 : 0)
-    this.lastInteractMs = performance.now()
+    this.markInteracted()
   }
 
-  setExplodeAmount(amount: number): void {
+  setExplodeAmount(amount: number, partIds?: string[]): void {
     const clamped = Math.max(0, Math.min(1, Number.isFinite(amount) ? amount : 0))
-    this.exploder.setTarget(clamped)
-    this.lastInteractMs = performance.now()
+    this.exploder.setTarget(clamped, partIds)
+    this.markInteracted()
   }
 
   setCameraView(view: 'isometric' | 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom'): void {
@@ -760,36 +849,65 @@ export class PearceStageViewer {
     }
     this.inertiaVel = 0
     this.resetting = true
-    this.lastInteractMs = performance.now()
+    this.markInteracted()
   }
 
   focusPartByQuery(query: string, isolate = false): PartSummary | null {
-    const q = query.trim().toLowerCase()
-    if (!q) return null
-    const parts = this.exploder.parts
-    const asNum = Number(q)
-    const match =
-      (Number.isInteger(asNum) ? parts.find((p) => p.id === asNum) : undefined) ||
-      parts.find((p) => p.name.toLowerCase() === q) ||
-      parts.find((p) => p.name.toLowerCase().includes(q)) ||
-      parts.find((p) => q.includes(p.name.toLowerCase()))
+    const match = this.findPartByQuery(query)
     if (!match) return null
 
     this.setInteractionMode('INSPECT')
-    for (const p of parts) {
+    for (const p of this.exploder.parts) {
       p.object.visible = isolate ? p.id === match.id : true
     }
     this.isolatedPartId = isolate ? match.id : null
+    this.explicitIsolated = isolate
     this.pinnedPartId = match.id
     this.refreshMaterialHighlights()
     this.onPartSelectedCb?.(match.id)
-    this.lastInteractMs = performance.now()
+    this.markInteracted()
     return {
       id: match.id,
       name: match.name,
       visible: match.object.visible,
       dimensions: this.formatDims(match.size),
     }
+  }
+
+  focusPart(partKey: string): boolean {
+    const match = this.getPartByKey(partKey)
+    if (!match) return false
+    match.object.visible = true
+    this.isolatedPartId = null
+    this.explicitIsolated = false
+    this.pinnedPartId = match.id
+    this.refreshMaterialHighlights()
+    this.onPartSelectedCb?.(match.id)
+
+    this.pivot.updateMatrixWorld(true)
+    this.tmpBox.makeEmpty()
+    for (const m of match.meshes) this.tmpBox.expandByObject(m)
+    if (!this.tmpBox.isEmpty()) {
+      this.tmpBox.getCenter(this.tmpCenter)
+      this.tmpBox.getSize(this.tmpSize)
+      // Shift pivot so focused part center moves closer to origin without clipping out of view
+      const offsetX = this.tmpCenter.x - this.pivot.position.x
+      const offsetY = this.tmpCenter.y - this.pivot.position.y
+      this.targetPos.set(
+        Math.max(-1.4, Math.min(1.4, -offsetX)),
+        Math.max(-1.0, Math.min(1.0, -offsetY)),
+        0
+      )
+      const partSpan = Math.max(0.28, this.tmpSize.length())
+      const desiredZoom = Math.max(1.0, Math.min(2.2, 0.95 / partSpan))
+      this.targetScaleLog = Math.max(
+        Math.log(MIN_SCALE),
+        Math.min(Math.log(MAX_SCALE), Math.log(desiredZoom))
+      )
+      this.focusAnimating = true
+    }
+    this.markInteracted()
+    return true
   }
 
   getLiveTelemetry(): {
@@ -849,6 +967,76 @@ export class PearceStageViewer {
     return idx >= 0 ? dataUrl.slice(idx + 1) : null
   }
 
+  /**
+   * Captures an async, low-resolution JPEG frame (320x180 by default) off the hot path
+   * right after a rendered frame using canvas.toBlob — never synchronous toDataURL.
+   */
+  captureLiveFrameJpegAsync(maxW = 320, maxH = 180, quality = 0.55): Promise<string | null> {
+    if (this.contextLost || this.canvas.width < 4 || this.canvas.height < 4) {
+      return Promise.resolve(null)
+    }
+    if (this.pendingFrameCaptureResolvers.length >= 2) {
+      return Promise.resolve(null)
+    }
+    return new Promise((resolve) => {
+      const cw = this.canvas.width
+      const ch = this.canvas.height
+      const scale = Math.min(1, maxW / cw, maxH / ch)
+      const dw = Math.max(2, Math.round(cw * scale))
+      const dh = Math.max(2, Math.round(ch * scale))
+      if (!this.liveFrameCanvas) {
+        this.liveFrameCanvas = document.createElement('canvas')
+      }
+      if (this.liveFrameCanvas.width !== dw || this.liveFrameCanvas.height !== dh) {
+        this.liveFrameCanvas.width = dw
+        this.liveFrameCanvas.height = dh
+      }
+      const onRendered = (b64: string | null) => {
+        clearTimeout(timeoutId)
+        resolve(b64)
+      }
+      const captureTask = (_ignored: string | null) => {
+        const ctx = this.liveFrameCanvas?.getContext('2d')
+        if (!ctx || !this.liveFrameCanvas) {
+          onRendered(null)
+          return
+        }
+        ctx.drawImage(this.canvas, 0, 0, dw, dh)
+        this.liveFrameCanvas.toBlob(
+          async (blob) => {
+            if (!blob) {
+              onRendered(null)
+              return
+            }
+            try {
+              const buf = await blob.arrayBuffer()
+              const bytes = new Uint8Array(buf)
+              let binary = ''
+              const chunk = 0x8000
+              for (let i = 0; i < bytes.length; i += chunk) {
+                binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+              }
+              onRendered(btoa(binary))
+            } catch {
+              onRendered(null)
+            }
+          },
+          'image/jpeg',
+          quality
+        )
+      }
+      const timeoutId = setTimeout(() => {
+        const idx = this.pendingFrameCaptureResolvers.indexOf(captureTask)
+        if (idx >= 0) {
+          this.pendingFrameCaptureResolvers.splice(idx, 1)
+          resolve(null)
+        }
+      }, 350)
+      this.pendingFrameCaptureResolvers.push(captureTask)
+      this.dirty = true
+    })
+  }
+
   getPartSummary(partId: number): PartSummary | null {
     const part = this.exploder.parts.find((p) => p.id === partId)
     if (!part) return null
@@ -866,14 +1054,17 @@ export class PearceStageViewer {
     this.targetScaleLog = 0
     this.inertiaVel = 0
     this.quatHistory = []
+    this.focusAnimating = false
     this.exploder.resetAll()
     this.section.reset()
     this.hoveredPart = null
     this.grabbedPart = null
     this.pinnedPartId = null
     this.isolatedPartId = null
+    this.explicitIsolated = false
     for (const p of this.exploder.parts) p.object.visible = true
     this.refreshMaterialHighlights()
+    this.dirty = true
 
     if (immediate) {
       this.pivot.quaternion.copy(this.targetQuat)
@@ -883,6 +1074,174 @@ export class PearceStageViewer {
       this.resetting = false
     } else {
       this.resetting = true
+      this.markInteracted()
+    }
+  }
+
+  createCopilotSceneAdapter(getMeta: () => { modelId: string; modelTitle: string }): CopilotSceneAdapter {
+    const resolveKeys = (keys: string[]): Set<AssemblyPart> => {
+      const out = new Set<AssemblyPart>()
+      for (const k of keys) {
+        const part = this.getPartByKey(k)
+        if (part) out.add(part)
+      }
+      return out
+    }
+    const partKey = (p: AssemblyPart): string => p.manifestPartId ?? p.stableId
+
+    return {
+      explode: (factor, partIds) => {
+        this.setExplodeAmount(factor, partIds)
+      },
+      isolate: (partIds) => {
+        const wanted = resolveKeys(partIds)
+        if (wanted.size === 0) return
+        for (const p of this.exploder.parts) {
+          p.object.visible = wanted.has(p)
+        }
+        this.explicitIsolated = wanted.size < this.exploder.parts.length
+        this.isolatedPartId = wanted.size === 1 ? [...wanted][0].id : -1
+        this.pinnedPartId = wanted.size === 1 ? [...wanted][0].id : null
+        this.refreshMaterialHighlights()
+        this.markInteracted()
+      },
+      show: (partIds) => {
+        const showAll =
+          partIds.length === 0 || partIds.some((id) => id === '*' || id.toLowerCase() === 'all')
+        if (showAll) {
+          this.showAllParts()
+          return
+        }
+        const wanted = resolveKeys(partIds)
+        for (const p of wanted) p.object.visible = true
+        const anyHidden = this.exploder.parts.some((p) => !p.object.visible)
+        if (!anyHidden) {
+          this.isolatedPartId = null
+          this.explicitIsolated = false
+        }
+        this.refreshMaterialHighlights()
+        this.markInteracted()
+      },
+      hide: (partIds) => {
+        const drop = resolveKeys(partIds)
+        for (const p of drop) {
+          p.object.visible = false
+          if (this.pinnedPartId === p.id) this.pinnedPartId = null
+          if (this.isolatedPartId === p.id) this.isolatedPartId = null
+        }
+        this.refreshMaterialHighlights()
+        this.markInteracted()
+      },
+      highlight: (partId) => {
+        if (!partId) {
+          this.setPinnedPart(null)
+          return
+        }
+        const match = this.getPartByKey(partId)
+        if (!match) return
+        this.setPinnedPart(match.id)
+      },
+      focus: (partId) => {
+        this.focusPart(partId)
+      },
+      section: (axis, offset) => {
+        this.interactionMode = 'SECTION'
+        this.section.setActive(true)
+        this.section.setAxisAndOffset(axis, offset)
+        this.materials.syncClipPlane(this.section.plane, true)
+        this.refreshMaterialHighlights()
+        this.markInteracted()
+      },
+      reset: () => {
+        this.setInteractionMode('VIEW')
+        this.resetView(false)
+      },
+      select: (partId) => {
+        if (!partId) {
+          this.setPinnedPart(null)
+          this.onPartSelectedCb?.(null)
+          return
+        }
+        const match = this.getPartByKey(partId)
+        if (!match) return
+        this.setPinnedPart(match.id)
+        this.onPartSelectedCb?.(match.id)
+      },
+      getPartBoundsMm: (partId): PartBoundsMm | null => {
+        const match = this.getPartByKey(partId)
+        if (!match) return null
+        this.pivot.updateMatrixWorld(true)
+        this.tmpBox.makeEmpty()
+        for (const m of match.meshes) this.tmpBox.expandByObject(m)
+        if (this.tmpBox.isEmpty()) return null
+        // Convert back to pivot-local coordinates so measurements stay invariant to zoom/pan
+        this.tmpBoxInner.makeEmpty()
+        for (const m of match.meshes) {
+          m.geometry.computeBoundingBox()
+          const b = m.geometry.boundingBox
+          if (!b) continue
+          this.tmpBoxInner.union(b)
+        }
+        const box = this.tmpBoxInner.isEmpty() ? this.tmpBox : this.tmpBoxInner
+        box.getCenter(this.tmpCenter)
+        box.getSize(this.tmpSize)
+        const s = this.mmPerUnit
+        return {
+          partId: partKey(match),
+          centerMm: [
+            Number((this.tmpCenter.x * s).toFixed(2)),
+            Number((this.tmpCenter.y * s).toFixed(2)),
+            Number((this.tmpCenter.z * s).toFixed(2)),
+          ],
+          minMm: [
+            Number((box.min.x * s).toFixed(2)),
+            Number((box.min.y * s).toFixed(2)),
+            Number((box.min.z * s).toFixed(2)),
+          ],
+          maxMm: [
+            Number((box.max.x * s).toFixed(2)),
+            Number((box.max.y * s).toFixed(2)),
+            Number((box.max.z * s).toFixed(2)),
+          ],
+          sizeMm: [
+            Number((this.tmpSize.x * s).toFixed(2)),
+            Number((this.tmpSize.y * s).toFixed(2)),
+            Number((this.tmpSize.z * s).toFixed(2)),
+          ],
+        }
+      },
+      getState: (): CopilotViewState => {
+        const meta = getMeta()
+        const visiblePartIds: string[] = []
+        const hiddenPartIds: string[] = []
+        for (const p of this.exploder.parts) {
+          const k = partKey(p)
+          if (p.object.visible) visiblePartIds.push(k)
+          else hiddenPartIds.push(k)
+        }
+        const pinned =
+          this.pinnedPartId !== null
+            ? (this.exploder.parts.find((p) => p.id === this.pinnedPartId) ?? null)
+            : null
+        return {
+          modelId: meta.modelId,
+          modelTitle: meta.modelTitle,
+          interactionMode: this.interactionMode,
+          renderMode: this.renderMode,
+          explodeFactor: Number(this.exploder.factor.toFixed(3)),
+          section: {
+            active: this.section.isActive,
+            axis: this.section.axisName,
+            offset: Number(this.section.normalizedOffset.toFixed(3)),
+          },
+          selectedPartId: pinned ? partKey(pinned) : null,
+          highlightedPartId: pinned ? partKey(pinned) : null,
+          isolatedPartIds: this.explicitIsolated ? visiblePartIds : [],
+          hiddenPartIds,
+          visiblePartIds,
+          partCount: this.exploder.parts.length,
+        }
+      },
     }
   }
 
@@ -929,9 +1288,15 @@ export class PearceStageViewer {
   }
 
   applyGestureFrame(g: GestureFrame, nowMs: number, dt: number): void {
-    if (g.action !== 'idle') {
-      this.lastInteractMs = nowMs
+    const mutating =
+      g.action !== 'idle' ||
+      g.clutchStarted ||
+      g.explodeDelta !== null ||
+      g.sectionDragDeltaY !== null
+    if (mutating) {
+      this.markInteracted(nowMs)
       this.resetting = false
+      this.focusAnimating = false
     }
 
     if (g.clutchStarted) {
@@ -959,6 +1324,7 @@ export class PearceStageViewer {
         this.tmpQuat.setFromAxisAngle(axis, angle)
         this.targetQuat.premultiply(this.tmpQuat).normalize()
         this.pivot.quaternion.copy(this.targetQuat)
+        this.dirty = true
 
         const angVel = Math.min(angle / Math.max(dt, 1 / 120), 8.0)
         this.quatHistory.push({
@@ -985,6 +1351,7 @@ export class PearceStageViewer {
       if (chosen) {
         this.targetQuat.copy(chosen.quat)
         this.pivot.quaternion.copy(chosen.quat)
+        this.dirty = true
         if (chosen.angVel > 0.25) {
           this.inertiaAxis.copy(chosen.angAxis)
           this.inertiaVel = Math.min(chosen.angVel * 0.72, 5.5)
@@ -1015,11 +1382,16 @@ export class PearceStageViewer {
         this.targetQuat.premultiply(this.tmpQuat).normalize()
         this.pivot.quaternion.copy(this.targetQuat)
       }
+      this.dirty = true
     }
 
-    if (g.explodeDelta !== null) this.exploder.addDelta(g.explodeDelta)
-    if (this.interactionMode === 'SECTION' && g.pointer) {
-      this.section.setNormalizedHeight(g.pointer.y)
+    if (g.explodeDelta !== null) {
+      this.exploder.addDelta(g.explodeDelta)
+      this.dirty = true
+    }
+    if (this.interactionMode === 'SECTION' && g.sectionDragDeltaY !== null) {
+      this.section.applyDragDeltaY(g.sectionDragDeltaY)
+      this.dirty = true
     }
 
     if (this.interactionMode === 'INSPECT') {
@@ -1031,13 +1403,18 @@ export class PearceStageViewer {
             g.inspectGrabDelta.x,
             g.inspectGrabDelta.y
           )
+          this.dirty = true
         }
       } else {
-        this.grabbedPart = null
+        if (this.grabbedPart !== null) {
+          this.grabbedPart = null
+          this.dirty = true
+        }
         if (g.pointer) this.pickPartAt(g.pointer.x, g.pointer.y)
         else if (this.hoveredPart !== null) {
           this.hoveredPart = null
           this.refreshMaterialHighlights()
+          this.dirty = true
         }
       }
     }
@@ -1051,16 +1428,18 @@ export class PearceStageViewer {
 
     const right = this.tmpVecA.set(1, 0, 0).applyQuaternion(this.camera.quaternion)
     const up = this.tmpVecB.set(0, 1, 0).applyQuaternion(this.camera.quaternion)
-    const worldDelta = new THREE.Vector3()
+    this.tmpWorldDelta
+      .set(0, 0, 0)
       .addScaledVector(right, dx * viewWidth)
       .addScaledVector(up, -dy * viewHeight)
-    this.exploder.dragPartWorld(part, worldDelta)
+    this.exploder.dragPartWorld(part, this.tmpWorldDelta)
+    this.dirty = true
   }
 
   private pickPartAt(normX: number, normY: number): void {
     if (this.modelContainer.children.length === 0) return
-    const ndc = new THREE.Vector2(normX * 2 - 1, -(normY * 2 - 1))
-    this.raycaster.setFromCamera(ndc, this.camera)
+    this.tmpNdc.set(normX * 2 - 1, -(normY * 2 - 1))
+    this.raycaster.setFromCamera(this.tmpNdc, this.camera)
     const hits = this.raycaster.intersectObject(this.modelContainer, true)
 
     let hitPart: AssemblyPart | null = null
@@ -1077,6 +1456,7 @@ export class PearceStageViewer {
     if (hitPart !== this.hoveredPart) {
       this.hoveredPart = hitPart
       this.refreshMaterialHighlights()
+      this.dirty = true
     }
   }
 
@@ -1093,6 +1473,7 @@ export class PearceStageViewer {
       set,
       this.section.isActive
     )
+    this.dirty = true
   }
 
   getActivePartCallout(): PartCallout | null {
@@ -1103,55 +1484,167 @@ export class PearceStageViewer {
     const part = this.grabbedPart ?? this.hoveredPart ?? pinned
     if (!part || !part.object.visible) return null
 
-    const box = new THREE.Box3()
-    for (const m of part.meshes) box.expandByObject(m)
-    const center = box.getCenter(new THREE.Vector3())
-    const projected = center.project(this.camera)
-    if (projected.z > 1) return null
+    this.tmpBox.makeEmpty()
+    for (const m of part.meshes) this.tmpBox.expandByObject(m)
+    if (this.tmpBox.isEmpty()) return null
+    this.tmpBox.getCenter(this.tmpCenter)
+    this.tmpCenter.project(this.camera)
+    if (this.tmpCenter.z > 1) return null
 
-    return {
-      name: part.name,
-      dimensions: this.formatDims(part.size),
-      anchorScreen: { x: (projected.x + 1) * 0.5, y: (1 - projected.y) * 0.5 },
-      grabbed: this.grabbedPart === part,
+    this.tmpCallout.name = part.name
+    this.tmpCallout.dimensions = this.formatDims(part.size)
+    this.tmpCallout.anchorScreen.x = (this.tmpCenter.x + 1) * 0.5
+    this.tmpCallout.anchorScreen.y = (1 - this.tmpCenter.y) * 0.5
+    this.tmpCallout.grabbed = this.grabbedPart === part
+    return this.tmpCallout
+  }
+
+  getPartScreenAnchors(): PartScreenAnchor[] {
+    const parts = this.exploder.parts
+    if (this.partAnchorsCache.length !== parts.length) {
+      while (this.partAnchorsCache.length < parts.length) {
+        this.partAnchorsCache.push({ partId: '', x: 0, y: 0, visible: false, depth: 0 })
+      }
+      this.partAnchorsCache.length = parts.length
+    }
+    this.camera.updateMatrixWorld()
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]
+      const slot = this.partAnchorsCache[i]
+      slot.partId = part.manifestPartId ?? part.stableId
+      if (!part.object.visible) {
+        slot.visible = false
+        slot.x = 0
+        slot.y = 0
+        slot.depth = 1
+        continue
+      }
+      this.tmpBox.makeEmpty()
+      for (const m of part.meshes) this.tmpBox.expandByObject(m)
+      if (this.tmpBox.isEmpty()) {
+        slot.visible = false
+        continue
+      }
+      this.tmpBox.getCenter(this.tmpCenter)
+      this.tmpCenter.project(this.camera)
+      const sx = (this.tmpCenter.x + 1) * 0.5
+      const sy = (1 - this.tmpCenter.y) * 0.5
+      slot.x = sx
+      slot.y = sy
+      slot.depth = this.tmpCenter.z
+      slot.visible = this.tmpCenter.z >= -1 && this.tmpCenter.z <= 1 && sx >= 0 && sx <= 1 && sy >= 0 && sy <= 1
+    }
+    return this.partAnchorsCache
+  }
+
+  private updateAdaptiveQuality(dt: number): void {
+    if (dt <= 0.002 || dt >= 0.25) return
+    const instFps = 1 / dt
+    if (instFps < 50) {
+      this.lowFpsSeconds += dt
+      this.highFpsSeconds = 0
+      if (this.lowFpsSeconds >= 2.0) {
+        this.lowFpsSeconds = 0
+        if (this.qualityTier === 'full') this.applyQualityTier('reduced-dpr')
+        else if (this.qualityTier === 'reduced-dpr') this.applyQualityTier('no-edges')
+      }
+    } else if (instFps >= 56) {
+      this.lowFpsSeconds = 0
+      if (this.qualityTier !== 'full') {
+        this.highFpsSeconds += dt
+        if (this.highFpsSeconds >= 4.0) {
+          this.highFpsSeconds = 0
+          if (this.qualityTier === 'no-edges') this.applyQualityTier('reduced-dpr')
+          else if (this.qualityTier === 'reduced-dpr') this.applyQualityTier('full')
+        }
+      }
+    } else {
+      this.lowFpsSeconds = 0
+      this.highFpsSeconds = 0
     }
   }
 
   render(nowMs: number, dt: number, activeHands: number): void {
     if (this.contextLost) return
+    let needsRender = this.dirty
+
     if (this.inertiaVel > 0.002 && !this.mouseDragging && !this.resetting) {
       this.tmpQuat.setFromAxisAngle(this.inertiaAxis, this.inertiaVel * dt)
       this.targetQuat.premultiply(this.tmpQuat).normalize()
       this.pivot.quaternion.copy(this.targetQuat)
       this.inertiaVel *= Math.exp(-4.0 * dt)
+      needsRender = true
     } else if (this.inertiaVel <= 0.002) {
       this.inertiaVel = 0
     }
 
+    const attractEligible =
+      !this.resetting &&
+      !this.focusAnimating &&
+      !this.mouseDragging &&
+      activeHands === 0 &&
+      (!this.hasUserInteracted || nowMs - this.lastInteractMs > 30_000)
+
     if (this.resetting) {
       const a = 1 - Math.exp(-8 * dt)
       this.pivot.quaternion.slerp(this.targetQuat, a)
+      needsRender = true
       if (this.pivot.quaternion.angleTo(this.targetQuat) < 0.003) {
         this.pivot.quaternion.copy(this.targetQuat)
         this.resetting = false
       }
-    } else if (activeHands === 0 && !this.mouseDragging && nowMs - this.lastInteractMs > 5000) {
+    } else if (attractEligible) {
       this.tmpQuat.setFromAxisAngle(this.tmpVecA.set(0, 1, 0), 0.14 * dt)
       this.targetQuat.premultiply(this.tmpQuat).normalize()
       this.pivot.quaternion.copy(this.targetQuat)
+      needsRender = true
     }
 
     const posAlpha = 1 - Math.exp(-14 * dt)
-    this.pivot.position.lerp(this.targetPos, posAlpha)
-    const desiredScale = Math.exp(this.targetScaleLog)
-    this.currentScale += (desiredScale - this.currentScale) * posAlpha
-    this.pivot.scale.setScalar(this.currentScale)
+    if (this.pivot.position.distanceToSquared(this.targetPos) > 1e-7) {
+      this.pivot.position.lerp(this.targetPos, posAlpha)
+      if (this.pivot.position.distanceToSquared(this.targetPos) <= 1e-7) {
+        this.pivot.position.copy(this.targetPos)
+      }
+      needsRender = true
+    }
 
-    this.exploder.update(dt)
-    this.section.update(dt)
+    const desiredScale = Math.exp(this.targetScaleLog)
+    if (Math.abs(desiredScale - this.currentScale) > 1e-4) {
+      this.currentScale += (desiredScale - this.currentScale) * posAlpha
+      if (Math.abs(desiredScale - this.currentScale) <= 1e-4) {
+        this.currentScale = desiredScale
+      }
+      this.pivot.scale.setScalar(this.currentScale)
+      needsRender = true
+    }
+
+    if (
+      this.focusAnimating &&
+      this.pivot.position.distanceToSquared(this.targetPos) <= 1e-7 &&
+      Math.abs(desiredScale - this.currentScale) <= 1e-4
+    ) {
+      this.focusAnimating = false
+    }
+
+    if (this.exploder.update(dt)) needsRender = true
+    if (this.section.update(dt)) needsRender = true
     if (this.section.isActive) this.materials.syncClipPlane(this.section.plane, true)
 
-    this.renderer.render(this.scene, this.camera)
+    if (this.pendingFrameCaptureResolvers.length > 0) {
+      needsRender = true
+    }
+
+    if (needsRender) {
+      this.updateAdaptiveQuality(dt)
+      this.renderer.render(this.scene, this.camera)
+      this.dirty = false
+
+      if (this.pendingFrameCaptureResolvers.length > 0) {
+        const resolvers = this.pendingFrameCaptureResolvers.splice(0)
+        for (const r of resolvers) r(null)
+      }
+    }
   }
 
   private bindPointerFallback(): () => void {
@@ -1166,7 +1659,7 @@ export class PearceStageViewer {
     }
     const activePointers = new Map<number, ActivePointer>()
     let gestureMode: 'none' | 'orbit' | 'pan' | 'grab' | 'pinch' | 'pending-inspect' = 'none'
-    let pinchPrev: { dist: number; midX: number; midY: number } | null = null
+    let pinchPrev: { dist: number; midX: number; midY: number; angle: number } | null = null
     let pendingPart: AssemblyPart | null = null
 
     const toNorm = (e: PointerEvent): Vec2 => {
@@ -1219,6 +1712,7 @@ export class PearceStageViewer {
         ),
         midX: (pts[0].x + pts[1].x) * 0.5,
         midY: (pts[0].y + pts[1].y) * 0.5,
+        angle: Math.atan2(pts[1].clientY - pts[0].clientY, pts[1].clientX - pts[0].clientX),
       }
     }
 
@@ -1238,8 +1732,9 @@ export class PearceStageViewer {
       } catch {
         /* ignore synthetic or WebKit pointer capture errors */
       }
-      this.lastInteractMs = performance.now()
+      this.markInteracted()
       this.resetting = false
+      this.focusAnimating = false
       this.inertiaVel = 0
 
       const pt = toNorm(e)
@@ -1292,6 +1787,7 @@ export class PearceStageViewer {
           this.pickPartAt(pt.x, pt.y)
         } else if (this.interactionMode === 'SECTION' && e.altKey) {
           this.section.setNormalizedHeight(pt.y)
+          this.dirty = true
         }
         return
       }
@@ -1302,7 +1798,7 @@ export class PearceStageViewer {
       tracked.y = pt.y
       tracked.clientX = e.clientX
       tracked.clientY = e.clientY
-      this.lastInteractMs = performance.now()
+      this.markInteracted()
 
       if (gestureMode === 'pinch' && activePointers.size >= 2 && pinchPrev) {
         const pts = [...activePointers.values()]
@@ -1312,6 +1808,7 @@ export class PearceStageViewer {
         )
         const midX = (pts[0].x + pts[1].x) * 0.5
         const midY = (pts[0].y + pts[1].y) * 0.5
+        const angle = Math.atan2(pts[1].clientY - pts[0].clientY, pts[1].clientX - pts[0].clientX)
 
         const scaleRatio = dist / pinchPrev.dist
         if (Number.isFinite(scaleRatio) && scaleRatio > 0.25 && scaleRatio < 4) {
@@ -1331,7 +1828,19 @@ export class PearceStageViewer {
         this.targetPos.x = Math.max(-1.8, Math.min(1.8, this.targetPos.x))
         this.targetPos.y = Math.max(-1.2, Math.min(1.2, this.targetPos.y))
 
-        pinchPrev = { dist, midX, midY }
+        // Two-finger twist / roll for iPad touch parity
+        const angleDelta = Math.atan2(
+          Math.sin(angle - pinchPrev.angle),
+          Math.cos(angle - pinchPrev.angle)
+        )
+        if (Math.abs(angleDelta) > 1e-4) {
+          const fwd = this.tmpVecA.set(0, 0, -1).applyQuaternion(this.camera.quaternion)
+          this.tmpQuat.setFromAxisAngle(fwd, -angleDelta)
+          this.targetQuat.premultiply(this.tmpQuat).normalize()
+          this.pivot.quaternion.copy(this.targetQuat)
+        }
+
+        pinchPrev = { dist, midX, midY, angle }
         return
       }
 
@@ -1446,10 +1955,10 @@ export class PearceStageViewer {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
-      this.lastInteractMs = performance.now()
+      this.markInteracted()
       if (this.interactionMode === 'SECTION' && e.shiftKey) {
-        const next = 0.5 - (this.section.offset - Math.sign(e.deltaY) * 0.08) / 2.25
-        this.section.setNormalizedHeight(next)
+        this.section.applyDragDeltaY(Math.sign(e.deltaY) * 0.035)
+        this.dirty = true
         return
       }
       const delta = -e.deltaY * 0.0012
@@ -1494,11 +2003,16 @@ export class PearceStageViewer {
     this.height = measured.height
     this.camera.aspect = this.width / this.height
     this.camera.updateProjectionMatrix()
-    this.renderer.setPixelRatio(preferredDpr())
+    this.renderer.setPixelRatio(this.effectiveDpr())
     this.renderer.setSize(this.width, this.height, false)
+    this.dirty = true
   }
 
   dispose(): void {
+    if (this.pendingFrameCaptureResolvers.length > 0) {
+      const resolvers = this.pendingFrameCaptureResolvers.splice(0)
+      for (const r of resolvers) r(null)
+    }
     this.cleanupPointers()
     this.cleanupContextListeners()
     this.resizeObserver.disconnect()
@@ -1507,8 +2021,6 @@ export class PearceStageViewer {
     this.section.dispose()
     this.floorGridMesh.geometry.dispose()
     this.floorGrid.dispose()
-    this.envTex.dispose()
-    this.pmrem.dispose()
     this.renderer.dispose()
     try {
       this.renderer.forceContextLoss()

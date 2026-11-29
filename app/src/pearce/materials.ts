@@ -20,9 +20,9 @@ const MAX_EDGE_TRIANGLES = 180_000
 export class ChalkCadMaterials {
   readonly clippingPlanes: THREE.Plane[]
 
-  readonly paperMat: THREE.MeshStandardMaterial
-  readonly machinedMat: THREE.MeshStandardMaterial
-  readonly blueprintMat: THREE.MeshStandardMaterial
+  readonly paperMat: THREE.MeshLambertMaterial
+  readonly machinedMat: THREE.MeshLambertMaterial
+  readonly blueprintMat: THREE.MeshLambertMaterial
   readonly xrayMat: THREE.ShaderMaterial
 
   readonly paperEdgeMat: THREE.LineBasicMaterial
@@ -30,25 +30,24 @@ export class ChalkCadMaterials {
   readonly blueprintEdgeMat: THREE.LineBasicMaterial
   readonly xrayEdgeMat: THREE.LineBasicMaterial
 
-  readonly ghostLightMat: THREE.MeshStandardMaterial
-  readonly ghostDarkMat: THREE.MeshStandardMaterial
+  readonly ghostLightMat: THREE.MeshLambertMaterial
+  readonly ghostDarkMat: THREE.MeshLambertMaterial
   readonly ghostEdgeMat: THREE.LineBasicMaterial
-  readonly highlightLightMat: THREE.MeshStandardMaterial
-  readonly highlightDarkMat: THREE.MeshStandardMaterial
+  readonly highlightLightMat: THREE.MeshLambertMaterial
+  readonly highlightDarkMat: THREE.MeshLambertMaterial
   readonly highlightEdgeMat: THREE.LineBasicMaterial
 
   readonly sectionCapMat: THREE.ShaderMaterial
 
-  private readonly appearanceCache = new Map<string, THREE.MeshStandardMaterial>()
+  private readonly appearanceCache = new Map<string, THREE.MeshLambertMaterial>()
   private clipEnabled = false
+  private edgesEnabled = true
 
   constructor(clippingPlane: THREE.Plane) {
     this.clippingPlanes = [clippingPlane]
 
-    this.paperMat = new THREE.MeshStandardMaterial({
+    this.paperMat = new THREE.MeshLambertMaterial({
       color: 0xfbf9f4,
-      metalness: 0.04,
-      roughness: 0.72,
       polygonOffset: true,
       polygonOffsetFactor: 1.5,
       polygonOffsetUnits: 1.5,
@@ -56,10 +55,9 @@ export class ChalkCadMaterials {
       side: THREE.FrontSide,
     })
 
-    this.machinedMat = new THREE.MeshStandardMaterial({
-      color: 0xcfd4dc,
-      metalness: 0.52,
-      roughness: 0.34,
+    this.machinedMat = new THREE.MeshLambertMaterial({
+      color: 0xd0d5dd,
+      emissive: 0x161b22,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
@@ -67,10 +65,8 @@ export class ChalkCadMaterials {
       side: THREE.FrontSide,
     })
 
-    this.blueprintMat = new THREE.MeshStandardMaterial({
+    this.blueprintMat = new THREE.MeshLambertMaterial({
       color: 0x3b4c6b,
-      metalness: 0.12,
-      roughness: 0.65,
       polygonOffset: true,
       polygonOffsetFactor: 1.5,
       polygonOffsetUnits: 1.5,
@@ -151,20 +147,16 @@ export class ChalkCadMaterials {
       clippingPlanes: this.clippingPlanes,
     })
 
-    this.ghostLightMat = new THREE.MeshStandardMaterial({
+    this.ghostLightMat = new THREE.MeshLambertMaterial({
       color: 0x465675,
-      metalness: 0.0,
-      roughness: 0.85,
       transparent: true,
       opacity: 0.1,
       depthWrite: false,
       clippingPlanes: this.clippingPlanes,
     })
 
-    this.ghostDarkMat = new THREE.MeshStandardMaterial({
+    this.ghostDarkMat = new THREE.MeshLambertMaterial({
       color: 0xb8c4d6,
-      metalness: 0.15,
-      roughness: 0.65,
       transparent: true,
       opacity: 0.12,
       depthWrite: false,
@@ -179,21 +171,18 @@ export class ChalkCadMaterials {
       clippingPlanes: this.clippingPlanes,
     })
 
-    this.highlightLightMat = new THREE.MeshStandardMaterial({
+    this.highlightLightMat = new THREE.MeshLambertMaterial({
       color: 0x465675,
-      metalness: 0.18,
-      roughness: 0.42,
+      emissive: 0x101826,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
       clippingPlanes: this.clippingPlanes,
     })
 
-    this.highlightDarkMat = new THREE.MeshStandardMaterial({
+    this.highlightDarkMat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
-      emissive: 0x1e2532,
-      metalness: 0.35,
-      roughness: 0.3,
+      emissive: 0x263142,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
@@ -244,15 +233,14 @@ export class ChalkCadMaterials {
   private getAppearanceMaterial(
     token: AppearanceToken,
     mode: 'paper' | 'machined'
-  ): THREE.MeshStandardMaterial {
+  ): THREE.MeshLambertMaterial {
     const key = `${mode}:${token}`
     const cached = this.appearanceCache.get(key)
     if (cached) return cached
     const style = APPEARANCE_PALETTE[token]
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshLambertMaterial({
       color: style.hex,
-      metalness: mode === 'paper' ? style.paperMetalness : style.machinedMetalness,
-      roughness: mode === 'paper' ? style.paperRoughness : style.machinedRoughness,
+      emissive: mode === 'machined' ? 0x101318 : 0x000000,
       polygonOffset: true,
       polygonOffsetFactor: mode === 'paper' ? 1.5 : 1,
       polygonOffsetUnits: mode === 'paper' ? 1.5 : 1,
@@ -264,6 +252,14 @@ export class ChalkCadMaterials {
     })
     this.appearanceCache.set(key, mat)
     return mat
+  }
+
+  setEdgesEnabled(enabled: boolean): void {
+    this.edgesEnabled = enabled
+  }
+
+  get areEdgesEnabled(): boolean {
+    return this.edgesEnabled
   }
 
   syncClipPlane(plane: THREE.Plane, enabled: boolean): void {
@@ -362,13 +358,13 @@ export class ChalkCadMaterials {
         if (isFocused) {
           rec.mesh.material = isDark ? this.highlightDarkMat : this.highlightLightMat
           if (rec.edges) {
-            rec.edges.visible = true
+            rec.edges.visible = this.edgesEnabled
             rec.edges.material = this.highlightEdgeMat
           }
         } else {
           rec.mesh.material = isDark ? this.ghostDarkMat : this.ghostLightMat
           if (rec.edges) {
-            rec.edges.visible = true
+            rec.edges.visible = this.edgesEnabled
             rec.edges.material = this.ghostEdgeMat
           }
         }
@@ -382,7 +378,7 @@ export class ChalkCadMaterials {
             ? this.getAppearanceMaterial(token, 'paper')
             : this.paperMat
           if (rec.edges) {
-            rec.edges.visible = token !== 'glass'
+            rec.edges.visible = this.edgesEnabled && token !== 'glass'
             rec.edges.material = this.paperEdgeMat
           }
           break
@@ -393,7 +389,7 @@ export class ChalkCadMaterials {
             ? this.getAppearanceMaterial(token, 'machined')
             : this.machinedMat
           if (rec.edges) {
-            rec.edges.visible = token !== 'glass'
+            rec.edges.visible = this.edgesEnabled && token !== 'glass'
             rec.edges.material = this.machinedEdgeMat
           }
           break
@@ -401,14 +397,14 @@ export class ChalkCadMaterials {
         case 'blueprint':
           rec.mesh.material = this.blueprintMat
           if (rec.edges) {
-            rec.edges.visible = true
+            rec.edges.visible = this.edgesEnabled
             rec.edges.material = this.blueprintEdgeMat
           }
           break
         case 'xray':
           rec.mesh.material = this.xrayMat
           if (rec.edges) {
-            rec.edges.visible = true
+            rec.edges.visible = this.edgesEnabled
             rec.edges.material = this.xrayEdgeMat
           }
           break

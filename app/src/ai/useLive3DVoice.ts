@@ -11,16 +11,20 @@ export interface UseLive3DVoiceOptions {
   apiKey?: string
   tutorStyle?: TutorStyle
   workspaceKind: 'pearce' | 'workshop' | 'notebook'
+  shareView?: boolean
   systemInstruction?: string
+  systemPromptOverride?: string
   onSpeech?: (text: string) => void
   onInputStart?: () => void
   onTurn?: (turn: { speaker: 'user' | 'ai'; text: string }) => void
   onInterrupted?: () => void
   onStop?: () => void
   getContextSummary: () => string
-  captureFrameJpeg: () => string | null
+  captureFrameJpeg?: () => string | null
+  captureFrameJpegAsync?: () => Promise<string | null>
   tools: FunctionDeclaration[]
   onToolCall: (name: string, args: Record<string, unknown>) => Live3DToolResult | Promise<Live3DToolResult>
+  onBargeIn?: () => void
 }
 
 export function useLive3DVoice(options: UseLive3DVoiceOptions) {
@@ -66,9 +70,14 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
       tutorStyle: opts.tutorStyle || 'explain',
       workspaceKind: opts.workspaceKind,
       systemInstruction: opts.systemInstruction,
+      systemPromptOverride: opts.systemPromptOverride,
+      shareView: opts.shareView,
       microphone,
       getContextSummary: () => optsRef.current.getContextSummary(),
-      captureFrameJpeg: () => optsRef.current.captureFrameJpeg(),
+      captureFrameJpeg: opts.captureFrameJpeg ? () => optsRef.current.captureFrameJpeg?.() ?? null : undefined,
+      captureFrameJpegAsync: opts.captureFrameJpegAsync
+        ? () => optsRef.current.captureFrameJpegAsync?.() ?? Promise.resolve(null)
+        : undefined,
       tools: opts.tools,
       onToolCall: (name, args) => opts.onToolCall(name, args),
       callbacks: {
@@ -102,6 +111,7 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
           setMicLevel(mic)
           setAiLevel(ai)
         },
+        onBargeIn: () => optsRef.current.onBargeIn?.(),
       },
     })
     sessionRef.current = session
@@ -135,8 +145,18 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
     else if (!sessionRef.current) start(false, text)
   }, [start])
 
+  useEffect(() => {
+    if (options.shareView !== undefined) {
+      sessionRef.current?.setShareView(options.shareView)
+    }
+  }, [options.shareView])
+
   const notifyInteraction = useCallback((summary?: string) => {
     sessionRef.current?.notifyInteraction(summary)
+  }, [])
+
+  const bargeIn = useCallback(() => {
+    return sessionRef.current?.bargeIn() ?? false
   }, [])
 
   // Cleanly release mic & WebSocket when the 3D viewer unmounts or tab hides.
@@ -160,6 +180,7 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
     caption,
     actionChip,
     isActive: status !== 'idle',
+    isSpeaking: status === 'speaking',
     start,
     stop,
     toggle,
@@ -167,5 +188,6 @@ export function useLive3DVoice(options: UseLive3DVoiceOptions) {
     sendText,
     notifyInteraction,
     interrupt: () => sessionRef.current?.interrupt(),
+    bargeIn,
   }
 }

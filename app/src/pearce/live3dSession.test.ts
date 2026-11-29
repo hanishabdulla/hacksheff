@@ -67,3 +67,50 @@ test('Live3DTutorSession fails gracefully with a calm status when no key or serv
   session.sendTextMessage('hello')
   session.disconnect()
 })
+
+test('Live3DTutorSession defaults shareView to false in pearce mode and true in workshop mode', () => {
+  let captureCount = 0
+  const pearce = new Live3DTutorSession({
+    apiKey: '',
+    tutorStyle: 'explain',
+    workspaceKind: 'pearce',
+    getContextSummary: () => '2-Cylinder Engine',
+    captureFrameJpeg: () => {
+      captureCount++
+      return 'fake-jpeg'
+    },
+    captureFrameJpegAsync: async () => {
+      captureCount++
+      return 'fake-jpeg'
+    },
+    tools: PEARCE_LIVE_TOOLS,
+    onToolCall: () => ({ response: { ok: true } }),
+    callbacks: {
+      onStatus: () => {},
+      onCaption: () => {},
+      onAction: () => {},
+      onLevels: () => {},
+    },
+  })
+  assert.equal(pearce.isSharingView, false)
+  pearce.notifyInteraction('orbited')
+  pearce.setShareView(false)
+  assert.equal(captureCount, 0, 'Pearce mode must never capture viewport frames when shareView is false')
+
+  const workshop = new Live3DTutorSession({
+    apiKey: '',
+    tutorStyle: 'explain',
+    workspaceKind: 'workshop',
+    getContextSummary: () => 'Simple pendulum',
+    captureFrameJpeg: () => 'fake-jpeg',
+    tools: WORKSHOP_LIVE_TOOLS,
+    onToolCall: () => ({ response: { ok: true } }),
+    callbacks: {
+      onStatus: () => {},
+      onCaption: () => {},
+      onAction: () => {},
+      onLevels: () => {},
+    },
+  })
+  assert.equal(workshop.isSharingView, true)
+})

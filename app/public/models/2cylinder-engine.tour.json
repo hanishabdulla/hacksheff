@@ -1,0 +1,168 @@
+{
+  "modelId": "2cylinder-engine",
+  "title": "How a 2-Cylinder Engine Works",
+  "version": 1,
+  "steps": [
+    {
+      "id": "overview",
+      "title": "Horizontally-Opposed Engine Overview",
+      "say": "Welcome to the horizontally-opposed 2-cylinder four-stroke engine. Its two opposing cylinder banks flank a central crankcase, balancing primary reciprocating forces in a compact air-cooled layout.",
+      "commands": [
+        {
+          "name": "reset",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "id": "crankcase-crankshaft",
+      "title": "Crankcase & Crankshaft",
+      "partId": "crankshaft",
+      "say": "The central crankcase anchors both cylinder banks and supports the main shaft bearings. Inside, the crankshaft converts linear piston travel into continuous rotational torque through its opposing crank throws.",
+      "commands": [
+        {
+          "name": "reset",
+          "args": {}
+        },
+        {
+          "name": "explode",
+          "args": {
+            "factor": 0.45
+          }
+        },
+        {
+          "name": "highlight",
+          "args": {
+            "part": "crankshaft"
+          }
+        },
+        {
+          "name": "focus",
+          "args": {
+            "part": "crankshaft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "pistons-rods",
+      "title": "Pistons & Connecting Rods",
+      "partId": "left-piston",
+      "say": "The left and right pistons reciprocate in their bores to compress the fuel-air charge and capture combustion pressure. Each connecting rod transfers that axial thrust to the crankshaft throws to sustain rotation.",
+      "commands": [
+        {
+          "name": "reset",
+          "args": {}
+        },
+        {
+          "name": "isolate",
+          "args": {
+            "parts": [
+              "left-piston",
+              "right-piston",
+              "left-connecting-rod",
+              "right-connecting-rod",
+              "crankshaft"
+            ]
+          }
+        },
+        {
+          "name": "focus",
+          "args": {
+            "part": "left-piston"
+          }
+        }
+      ]
+    },
+    {
+      "id": "timing-camshaft",
+      "title": "Timing Gears & Camshaft",
+      "partId": "camshaft-timing-gear",
+      "say": "At the front of the engine, the smaller crankshaft timing gear drives the larger camshaft timing gear at a two-to-one speed reduction. Running the camshaft at half crankshaft speed keeps valve events synchronized with the four-stroke cycle.",
+      "commands": [
+        {
+          "name": "reset",
+          "args": {}
+        },
+        {
+          "name": "explode",
+          "args": {
+            "factor": 0.55
+          }
+        },
+        {
+          "name": "isolate",
+          "args": {
+            "parts": [
+              "crankshaft-timing-gear",
+              "camshaft-timing-gear",
+              "camshaft",
+              "crankshaft"
+            ]
+          }
+        },
+        {
+          "name": "focus",
+          "args": {
+            "part": "camshaft-timing-gear"
+          }
+        }
+      ]
+    },
+    {
+      "id": "valvetrain",
+      "title": "Valve Train",
+      "partId": "valve-lifters",
+      "say": "Spinning camshaft lobes raise the valve lifters, pivoting the rocker arms to open the intake and exhaust valves on schedule. Stiff helical valve springs then snap each valve closed against its seat for tight combustion sealing.",
+      "commands": [
+        {
+          "name": "reset",
+          "args": {}
+        },
+        {
+          "name": "isolate",
+          "args": {
+            "parts": [
+              "camshaft",
+              "valve-lifters",
+              "valve-springs",
+              "left-valves-and-guides",
+              "left-rocker-assembly"
+            ]
+          }
+        },
+        {
+          "name": "focus",
+          "args": {
+            "part": "valve-lifters"
+          }
+        }
+      ]
+    },
+    {
+      "id": "section-cut",
+      "title": "Cross-Section Cutaway",
+      "partId": "left-cylinder-barrel",
+      "say": "This horizontal cutaway slices right through the cylinder bores and crankcase along the center plane. Inspect how the piston crowns, wrist pins, crank throws, and finned cylinder barrels align with tight internal clearances.",
+      "commands": [
+        {
+          "name": "reset",
+          "args": {}
+        },
+        {
+          "name": "section",
+          "args": {
+            "axis": "y",
+            "offset": 0
+          }
+        },
+        {
+          "name": "highlight",
+          "args": {
+            "part": "left-cylinder-barrel"
+          }
+        }
+      ]
+    }
+  ]
+}
