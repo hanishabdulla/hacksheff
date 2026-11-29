@@ -457,7 +457,14 @@ export function deleteNote(id: string): void {
     state.notes = state.notes.filter((note) => note.id !== id)
     if (state.lastOpenedNoteId === id) state.lastOpenedNoteId = null
   })
-  if (removed) deleteNoteDocument(removed.persistenceKey)
+  if (removed) {
+    deleteNoteDocument(removed.persistenceKey)
+    const key = removed.persistenceKey
+    // Version history lives in its own IndexedDB; drop it with the note (best effort).
+    void import('./history/historyStore')
+      .then((m) => m.deleteNoteHistory(key))
+      .catch(() => {})
+  }
 }
 
 // ---------------------------------------------------------------------------

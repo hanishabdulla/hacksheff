@@ -1,3 +1,4 @@
+import { noteAiPrompt } from '../notebook/history/historyCore'
 import {
   GoogleGenAI,
   FunctionResponseScheduling,
@@ -635,6 +636,8 @@ export class Live3DTutorSession {
     if (sc?.inputTranscription?.text) {
       if (!this.currentUserTranscript && !this.opts.pushToTalk) this.opts.callbacks.onInputStart?.()
       this.currentUserTranscript += sc.inputTranscription.text
+      // Version history links any AI ink that follows to the question the student asked.
+      if (this.opts.workspaceKind === 'notebook') noteAiPrompt(this.currentUserTranscript, 'voice')
       this.opts.callbacks.onCaption({
         speaker: 'user',
         text: this.currentUserTranscript.trim(),

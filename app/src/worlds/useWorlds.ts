@@ -1,4 +1,5 @@
 import { recordEvent } from '../telemetry/outbox'
+import { noteAiPrompt } from '../notebook/history/historyCore'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createAIClient } from '../ai/service'
 import { recordStage } from '../ai/diagnostics'
@@ -135,6 +136,7 @@ export function useWorlds(options: Options) {
       const selection = updated || selected.current,
         current = opts.current
       if (!selection || !current.editor) return
+      noteAiPrompt(prompt, audio ? 'voice' : 'explore')
       if (!selection.shapeIds.length) {
         gate.current.cancel()
         setBusy(false)

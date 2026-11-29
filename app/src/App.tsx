@@ -41,8 +41,11 @@ import {
   Upload as UploadIcon,
   Plane,
   Users,
+  History,
 } from 'lucide-react'
 import { CollabPopover } from './collab/CollabPopover'
+import { HistoryPanel } from './notebook/history/HistoryPanel'
+import { useNoteHistory } from './notebook/history/useNoteHistory'
 import { CollaboratorCursors } from './collab/CollaboratorCursors'
 import { normalizeRoomCode } from './collab/protocol'
 import { useCollabSession } from './collab/useCollabSession'
@@ -625,6 +628,8 @@ function NotebookWorkspace({
     userName,
     onNotice: setNotice,
   })
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const noteHistory = useNoteHistory(editor, note.persistenceKey)
   const [sidebar, setSidebar] = useState(false)
   const [library, setLibrary] = useState(false)
   const [search, setSearch] = useState(false)
@@ -1332,12 +1337,26 @@ function NotebookWorkspace({
         <div className="nav-end">
           <button
             type="button"
+            aria-label="Version history"
+            aria-expanded={historyOpen}
+            title="Version history — checkpoints, AI changes, restore"
+            onClick={() => {
+              setLibrary(false)
+              setCollabOpen(false)
+              setHistoryOpen((v) => !v)
+            }}
+          >
+            <History size={19} />
+          </button>
+          <button
+            type="button"
             className={`nav-collab-btn${collab.mode !== 'idle' ? ' is-live' : ''}`}
             aria-label="Collaborate"
             aria-expanded={collabOpen}
             title="Live multiplayer — Cloud DB, Local LAN, or Off-Grid P2P WebRTC"
             onClick={() => {
               setLibrary(false)
+              setHistoryOpen(false)
               setCollabOpen((v) => !v)
             }}
           >
@@ -1471,6 +1490,9 @@ function NotebookWorkspace({
           onShareNotebook={collab.shareNotebook}
           onClose={() => setCollabOpen(false)}
         />
+      )}
+      {historyOpen && (
+        <HistoryPanel history={noteHistory} onClose={() => setHistoryOpen(false)} onNotice={setNotice} />
       )}
       {library && (
         <div className="library-popover">
