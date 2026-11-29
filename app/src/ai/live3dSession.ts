@@ -742,7 +742,7 @@ export class Live3DTutorSession {
     if (!this.pressRequested || revision !== this.pressRevision || this.closed) { this.audio.releaseMic(); return false }
     if (!ready) {
       this.pressRequested = false
-      this.opts.callbacks.onStatus('error', this.audio.micError || 'Microphone permission is required. You can still use prepared lessons and typed questions.')
+      this.opts.callbacks.onStatus('error', this.audio.micError || 'Microphone permission is required. You can still read your notes and use the model controls.')
       return false
     }
     this.micReady = true
@@ -805,10 +805,10 @@ export class Live3DTutorSession {
       if (revision !== this.pressRevision || this.closed || controller.signal.aborted) return
       if (consumed) {
         this.opts.callbacks.onTurn?.({ speaker: 'user', text })
-        this.opts.callbacks.onStatus('ready', 'Prepared guided lesson · microphone off')
+        this.opts.callbacks.onStatus('ready', 'Explaining the page · microphone off')
       } else this.sendTextMessage(text)
     } catch (error) {
-      if (!controller.signal.aborted && revision === this.pressRevision && !this.closed) this.opts.callbacks.onStatus('error', error instanceof Error ? error.message : 'Could not transcribe this question. Use Guided Lesson or try again.')
+      if (!controller.signal.aborted && revision === this.pressRevision && !this.closed) this.opts.callbacks.onStatus('error', error instanceof Error ? error.message : 'Could not transcribe this question. Hold the microphone and try again.')
     } finally { if (this.utteranceAbort === controller) this.utteranceAbort = null }
   }
 

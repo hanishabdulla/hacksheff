@@ -1,3 +1,22 @@
+# Current local status — Smoke notebook integrated, 29 November 2026
+Smoke notebook is built into App startup, Home and notebook menu, with its own persistent document and five seeded pages. Actual browser confirmed added sixth page/native ink survives reload, menu opens it, and another notebook stays independent. All five voice-callback routes and all five Skip-to-simulation routes reached real workspaces/parameters. Skip narrates launch introduction and works from paused ink. UI mode labels and idle Explain button removed. TypeScript passes;265 tests passed before final copy/button removal. Smoke browser final assertion flagged existing telemetry requests as generation; fixture corrected to handle telemetry separately (not a product failure). Changes remain local/uncommitted. Prior failed scratch voice test is not authoritative. No live microphone/provider claim for these routing fixtures.
+
+---
+
+# Smoke notebook follow-up — in progress, 29 November 2026
+
+User wants a regular “Smoke notebook” containing the five source pages, selectable from markr/Home/menu, editable with added pages and no UI distinction called guided/normal lessons. Implementation: dedicated `markr-smoke-notebook-v1` persistence key, normal library note and one-time install marker (renames/page counts/deletion respected); menu can explicitly reopen/recreate it. Same normal NotebookWorkspace/Tldraw persistence, five pages seeded only in an untouched new Smoke document. Existing notebooks preserved. Player/voice/status/history labels now neutral “Explain this page”/“markr”/“Audio explanation”; no lesson-mode labels. Existing internal schema/IDs preserved for compatibility. Prior activation fix remains: shared registered voice callback recognizes built-in pages and requests full local explanation without short Live fallback.
+
+TypeScript and24 focused library/lesson tests pass. Browser Smoke→add page→nativeink→reload→five phrase callbacks→actual workspace/parameters→independent notebook switching currently running at `app/artifacts/smoke-notebook/browser-final.log`. Fixture accelerates audio16×/reduced motion, bypasses provider/mic transcription and invokes the actual registered Ask markr callback; actual local models/ink/persistence. Earlier full1× evidence remains below. No new physical/live-provider claim.
+
+---
+
+# Voice activation follow-up — in progress, 29 November 2026
+
+User reports “explain this page to me” still gives too few marks/no workspace. Root cause: Ask markr and Explore gated prepared activation only on `guidedLesson` page metadata; untagged older samples fell through to normal Live tutoring. Tagged revision1/edited pages were consumed but player stopped at a manual-copy message. Fix in progress: shared request handler, conservative exact built-in source signatures, automatic non-destructive valid-copy selection on explicit start, polite transcription variants. Valid revision2 pages run in place; unrelated pages keep ordinary tutoring. No storyboard/physics changes. TypeScript,8 focused lesson tests and production build pass. Registered voice callback→all5 legacy source/full route integration check in progress (accelerated; hardware transcription bypassed). Earlier full normal1× storyboards remain verified below.
+
+---
+
 # Guided lessons revision 2 — completed 29 November 2026
 
 ## Context and state

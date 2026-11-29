@@ -1,7 +1,6 @@
 import { GuidedLessonPlayer } from './lessons/GuidedLessonPlayer'
-import { initializeDemoNotebook, ensureDemoPages, resolveLessonPage } from './lessons/pages'
+import { initializeDemoNotebook, resolveLessonPage, requestGuidedLesson } from './lessons/pages'
 import { launchPreparedModel, matchingPreparedSelection } from './lessons/models'
-import { isLessonActivation } from './lessons/definitions'
 import { useLive3DVoice } from './ai/useLive3DVoice'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -56,6 +55,8 @@ import { useAppAuth } from './auth/AuthProvider'
 import { HomeShell, type LabIntent } from './home/HomeShell'
 import {
   createNote,
+  ensureSmokeNotebook,
+  SMOKE_PERSISTENCE_KEY,
   LIBRARY_CHANGE_EVENT,
   LIBRARY_KEY,
   loadLibrary,
@@ -162,7 +163,7 @@ const LAB_NOTE_META: Record<LabIntent, { title: string; folderId: string | null 
 
 export default function App() {
   const auth = useAppAuth()
-  const [libraryState, setLibraryState] = useState<LibraryState>(() => loadLibrary())
+  const [libraryState, setLibraryState] = useState<LibraryState>(() => { ensureSmokeNotebook(true); return loadLibrary() })
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
   const [pendingAction, setPendingAction] = useState<PendingWorkspaceAction | null>(null)
   const [settings, setSettings] = useState(false)
@@ -304,6 +305,13 @@ export default function App() {
     setActiveNoteId(noteId)
   }, [])
 
+  const openSmokeNotebook = useCallback(() => {
+    const smoke = ensureSmokeNotebook()!
+    touchNote(smoke.id)
+    setLibraryState(loadLibrary())
+    setActiveNoteId(smoke.id)
+  }, [])
+
   const handleCreateNote = useCallback((folderId: string | null) => {
     const created = createNote({ folderId })
     touchNote(created.id)
@@ -369,6 +377,7 @@ export default function App() {
           onEditorChange={(ed) => {
             activeEditorRef.current = ed
           }}
+          onOpenSmokeNotebook={openSmokeNotebook}
           onOpenSettings={() => setSettings(true)}
           onOpenClassLab={() => setClassLab(true)}
           vault={vault}
@@ -393,6 +402,7 @@ export default function App() {
           onImportNotebookFile={handleImportFromHome}
           onRunLabIntent={handleRunLabIntent}
           onOpenClassLab={() => setClassLab(true)}
+          onOpenSmokeNotebook={openSmokeNotebook}
           onOpenSettings={() => setSettings(true)}
           vault={vault}
           onOpenVaultEntry={handleOpenVaultEntry}
@@ -564,6 +574,7 @@ interface NotebookWorkspaceProps {
   onBackToHome: () => void
   onRenameNote: (title: string) => void
   onEditorChange: (editor: Editor | null) => void
+  onOpenSmokeNotebook: () => void
   onOpenSettings: () => void
   onOpenClassLab: () => void
   vault: VaultEntry[]
@@ -586,6 +597,7 @@ function NotebookWorkspace({
   onConsumeAction,
   onBackToHome,
   onRenameNote,
+  onOpenSmokeNotebook,
   onEditorChange,
   onOpenSettings,
   onOpenClassLab,
@@ -839,7 +851,7 @@ function NotebookWorkspace({
     captureFrameJpeg: () => null, onToolCall: () => ({ response: {} }),
     onCompletedUtterance: async text => {
       const ed = editorRef.current
-      if (ed && isLessonActivation(text) && resolveLessonPage(ed, ed.getCurrentPageId())) { window.dispatchEvent(new Event('markr-start-guided-lesson')); return true }
+      if (ed && requestGuidedLesson(ed, text)) return true
       await worldsRef.current.runPrompt(text); return true
     },
   })
@@ -852,7 +864,7 @@ function NotebookWorkspace({
   }, [])
   const mount = useCallback((ed: Editor) => {
     // Only the original default notebook is seeded; Home-created blank notes, imports and rooms stay empty.
-    if (note.persistenceKey === 'chalk-tutor-v1' && !pendingAction) initializeDemoNotebook(ed)
+    if (['chalk-tutor-v1', SMOKE_PERSISTENCE_KEY].includes(note.persistenceKey) && !pendingAction) initializeDemoNotebook(ed)
     const interruptedMarks = ed.getPages().flatMap(page => getPageShapes(ed, page.id)).filter(s => s.type === 'chalk-mark' && s.meta.ai === true && (s.props as { progress: number }).progress < 1).map(s => s.id)
     if (interruptedMarks.length) ed.run(() => ed.deleteShapes(interruptedMarks), { ignoreShapeLock: true, history: 'ignore' })
     setEditor(ed)
@@ -1312,9 +1324,9 @@ function NotebookWorkspace({
           <button
             type="button"
             className="notebook-menu-btn"
-            aria-label="Notebook tools and demos"
+            aria-label="Notebook menu"
             aria-expanded={library}
-            title="Notebook tools, demos & export"
+            title="Notebooks, tools & export"
             onClick={() => setLibrary((v) => !v)}
           >
             <ChevronDown size={14} />
@@ -1462,8 +1474,8 @@ function NotebookWorkspace({
       )}
       {library && (
         <div className="library-popover">
-          <strong>Notebook tools</strong>
-          <button onClick={() => { if (editor) { const [first] = ensureDemoPages(editor); editor.setCurrentPage(first); setSidebar(true) } setLibrary(false) }}>Add or restore five demonstration pages</button>
+          <strong>Notebooks</strong>
+          <button onClick={() => { setLibrary(false); onOpenSmokeNotebook() }}><BookOpen size={17} /> Smoke notebook</button>
           <p>
             {note.title} <Check size={15} />
           </p>

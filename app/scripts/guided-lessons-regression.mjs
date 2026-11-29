@@ -55,13 +55,13 @@ try {
     window.legacyBefore = { page: JSON.stringify(editor.getPage(legacyId)), shapes: [...editor.getPageShapeIds(legacyId)].map(id => JSON.stringify(editor.getShape(id))).sort() }
     return { count: editor.getPages().length, id: legacyId }
   }, legacyId)
-  await page.locator('[data-lesson-action="restore-v2"]').click()
+  await page.locator('[data-lesson-action="start"]').click()
   await page.waitForFunction(() => document.querySelector('[data-lesson-state]')?.dataset.lessonState === 'playing', null, { timeout: 15000 })
   const restored = await page.evaluate(async legacyId => {
     const editor = window.regressionEditor, { resolveLessonPage } = await import('/src/lessons/pages.ts'), current = editor.getCurrentPageId()
     return { oldPageEqual: JSON.stringify(editor.getPage(legacyId)) === window.legacyBefore.page, oldShapesEqual: JSON.stringify([...editor.getPageShapeIds(legacyId)].map(id => JSON.stringify(editor.getShape(id))).sort()) === JSON.stringify(window.legacyBefore.shapes), newId: current, source: resolveLessonPage(editor, current), count: editor.getPages().length }
   }, legacyId)
-  assert(restored.oldPageEqual && restored.oldShapesEqual); assert.notEqual(restored.newId, legacy.id); assert.equal(restored.count, legacy.count + 1); assert.equal(restored.source.revision, 2); assert(restored.source.valid)
+  assert(restored.oldPageEqual && restored.oldShapesEqual); assert.notEqual(restored.newId, legacy.id); assert.equal(restored.count, legacy.count); assert.equal(restored.source.revision, 2); assert(restored.source.valid)
   result.preservation = { legacyId, nativeStudentInk: legacyInk.id, ...restored }
   await page.mouse.move(850, 500); await page.mouse.wheel(0, 70); await page.waitForTimeout(200)
   assert.equal(await page.locator('[data-lesson-state]').getAttribute('data-lesson-state'), 'playing', 'Ordinary viewing must not cancel the lesson')

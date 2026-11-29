@@ -66,7 +66,7 @@ export async function launchPreparedModel(editor:Editor,id:LessonId,selection:Di
  if(existing)return existing.id
  const area=LESSON_MODEL_POSITIONS[id]
  if(![area.x,area.y,area.w,area.h].every(Number.isFinite)||area.w<=0||area.h<=0||area.x<0||area.y<0||area.x+area.w>960||area.y+area.h>1320)throw new Error('Invalid authored model destination.')
- if(!resolveLessonPage(editor,pageId)?.valid)throw new Error('The prepared source changed. Open the revised lesson page before launching.')
+ if(!resolveLessonPage(editor,pageId)?.valid)throw new Error('The prepared source changed. Open a fresh page copy before launching.')
  const shapeId=await addAttachment(editor,null,null,model.preview,isCurrent,true,area)
  if(!shapeId)throw new Error('The prepared model could not be placed.')
  const scene=model.scene?{...model.scene,id:`lesson-${id}-${pageId}`}:undefined

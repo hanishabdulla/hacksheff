@@ -113,7 +113,7 @@ export class LayerDrawing {
       const actionId = options.actionId || signature
       const existing = getPageShapes(this.editor, this.pageId).filter(s => ownsLayerMark(s, this.pageId, this.layer.id) && s.meta.preparedActionId === actionId)
       if (existing.some(s => s.meta.chalkSignature === signature && (s.props as ChalkMarkShape['props']).progress === 1)) return { response: { ok: true, added: 0, errors: [] } }
-      if (!this.preparedActions.has(actionId) && this.preparedActions.size >= 35) throw new Error('A prepared lesson supports up to 35 distinct teaching actions.')
+      if (!this.preparedActions.has(actionId) && this.preparedActions.size >= 35) throw new Error('This explanation supports up to 35 distinct pen actions.')
       const pen = notebookPen(this.editor, bounds)
       let paths: PenPath[], width = 3.5
       if (mark.kind === 'note') {
@@ -131,7 +131,7 @@ export class LayerDrawing {
             break
           }
         }
-        if (!fitted) throw new Error('This prepared note does not fit its reserved paper area. The lesson will continue without it.')
+        if (!fitted) throw new Error('This prepared note does not fit its reserved paper area. The explanation will continue without it.')
         paths = fitted.paths; width = fitted.width
       } else if (geometry.paths) {
         if (!Array.isArray(geometry.paths) || geometry.paths.length > 64) throw new Error('Prepared sketches support up to 64 authored strokes.')

@@ -207,7 +207,7 @@ async function runRoute(id) {
     const narrationSeconds = actual.media.reduce((sum, clip) => sum + clip.duration, 0)
     assert(elapsedMs >= narrationSeconds * 1000 - 1200, `Playback was shorter than real narration duration: ${elapsedMs}ms vs ${narrationSeconds}s`)
     assert(actual.media.at(-1).ended, 'Result narration did not end')
-    assert(modes.has('Saved Gemini narration') && !modes.has('Local device speech'), 'A route fell back from packaged Gemini audio; initial Loading labels are not fallback')
+    assert(modes.has('Audio explanation') && !modes.has('Device voice'), 'A route fell back from packaged Gemini audio; initial Loading labels are not fallback')
     assert.equal(actual.microphoneRequests, 0)
     assert.deepEqual(generationRequests, [])
     assert.deepEqual(errors, [])

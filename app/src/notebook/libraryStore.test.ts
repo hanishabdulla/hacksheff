@@ -4,6 +4,8 @@ import {
   __resetLibraryForTests,
   createFolder,
   createNote,
+  ensureSmokeNotebook,
+  SMOKE_PERSISTENCE_KEY,
   defaultLibrary,
   deleteFolder,
   deleteNote,
@@ -336,4 +338,18 @@ test('formatRelativeTime', () => {
   assert.equal(formatRelativeTime(new Date(2026, 0, 3, 12, 0).getTime(), now), 'Jan 3')
   assert.equal(formatRelativeTime(new Date(2025, 11, 31, 12, 0).getTime(), now), 'Dec 31, 2025')
   assert.equal(formatRelativeTime(Number.NaN, now), '')
+})
+
+test('Smoke notebook is independent, installed once, editable and explicitly reopenable', () => {
+ const science = loadLibrary().notes[0]
+ const smoke = ensureSmokeNotebook(true)!
+ assert.equal(smoke.title, 'Smoke notebook'); assert.equal(smoke.pageCount, 5)
+ assert.equal(smoke.persistenceKey, SMOKE_PERSISTENCE_KEY); assert.notEqual(smoke.persistenceKey, science.persistenceKey)
+ assert.deepEqual(loadLibrary().notes.find(n => n.id === science.id), science)
+ assert.equal(ensureSmokeNotebook()!.id, smoke.id); assert.equal(loadLibrary().notes.length, 2)
+ updateNote(smoke.id, {title:'My smoke notes',pageCount:6})
+ assert.equal(ensureSmokeNotebook(true)!.title, 'My smoke notes'); assert.equal(ensureSmokeNotebook()!.pageCount, 6)
+ deleteNote(smoke.id); assert.equal(ensureSmokeNotebook(true), null, 'Reload must respect an ordinary notebook deletion')
+ assert.equal(loadLibrary().notes.length, 1)
+ assert.equal(ensureSmokeNotebook()!.title, 'Smoke notebook', 'Explicit menu selection can create a fresh notebook')
 })

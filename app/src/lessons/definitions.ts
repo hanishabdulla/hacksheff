@@ -150,4 +150,19 @@ export const LESSONS: Record<LessonId, GuidedLesson> = Object.fromEntries(Object
   segments: lesson.segments.map(segment => ({ ...segment, ...storyboard(lesson.id, segment.id, segment.text) })),
 }])) as Record<LessonId, GuidedLesson>
 export function normaliseUtterance(text: string) { return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/g,' ') }
-export function isLessonActivation(text: string) { return normaliseUtterance(text) === 'explain this page to me' }
+export function isLessonActivation(text: string) {
+  return /^(?:(?:please|can you|could you|would you)(?: please)? )?explain this page to me(?: please)?$/.test(normaliseUtterance(text))
+}
+/** Exact built-in sample wording, never a keyword classification of an arbitrary student page. */
+export function identifyBuiltInLesson(texts: string[]): LessonId | null {
+  const lines = new Set(texts.map(normaliseUtterance))
+  const signatures: Record<LessonId, string[][]> = {
+    pendulum: [['Simple harmonic motion', 'The simple pendulum', 'Assume a massless, rigid link.'], ['Pendulum · restoring motion', 'A restoring force points towards equilibrium.', 'L: length   m: bob mass']],
+    dijkstra: [["Dijkstra's shortest path", 'Weighted graph example (source = A)', 'Edge relaxation rule:'], ['Dijkstra · least total cost', 'Find the least total cost from source A.', 'This graph is undirected; all weights are non-negative.']],
+    gears: [['Motion through gears', 'Driver: 20 teeth', 'Driven: 40 teeth'], ['Gears · speed and direction', 'Externally meshing gears turn in opposite directions.', 'The driver has 20 teeth; the driven gear has 40.']],
+    piston: [['Piston & crankshaft assembly', 'Six interlocking parts — mechanical assembly order matters!', '2D CAD cross-section (circle & tap 3D)'], ['Piston · force to rotation', 'Six components connect linear force to crank rotation.', 'The wrist pin joins the piston crown and connecting rod.']],
+    engine: [['Two-cylinder engine', 'Opposed cylinders · conceptual section', 'Rods → crankshaft'], ['Two-cylinder engine', 'Pressure pushes pistons; rods transmit force to a shared crank.', 'Verified CAD groups: pistons, rods, lifters and springs.']],
+  }
+  const matches = (Object.keys(signatures) as LessonId[]).filter(id => signatures[id].some(signature => signature.every(text => lines.has(normaliseUtterance(text)))))
+  return matches.length === 1 ? matches[0] : null
+}

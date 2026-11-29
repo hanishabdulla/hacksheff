@@ -9,6 +9,8 @@
 export const LIBRARY_KEY = 'markr-library-v1'
 export const LIBRARY_CHANGE_EVENT = 'markr-library-change'
 export const LEGACY_PERSISTENCE_KEY = 'chalk-tutor-v1'
+export const SMOKE_NOTE_ID = 'smoke-notebook'
+export const SMOKE_PERSISTENCE_KEY = 'markr-smoke-notebook-v1'
 export const NOTE_PERSISTENCE_PREFIX = 'markr-note-'
 /** tldraw's IndexedDB database prefix (see @tldraw/editor LocalIndexedDb). */
 export const TLDRAW_DB_PREFIX = 'TLDRAW_DOCUMENT_v2'
@@ -70,6 +72,7 @@ export interface LibraryState {
   version: 1
   folders: NotebookFolder[]
   notes: NotebookNote[]
+  smokeNotebookAdded?: boolean
   lastOpenedNoteId?: string | null
 }
 
@@ -198,6 +201,7 @@ function normalize(value: unknown, now = Date.now()): LibraryState | null {
     version: 1,
     folders,
     notes,
+    ...(raw.smokeNotebookAdded === true ? { smokeNotebookAdded: true } : {}),
     lastOpenedNoteId: typeof last === 'string' && noteIds.has(last) ? last : null,
   }
 }
@@ -379,6 +383,19 @@ export function createNote(opts: { title?: string; folderId?: string | null } = 
     }
     state.notes.push(note)
   })
+  return note
+}
+
+/** A regular persistent notebook. Installation is one-time; deleting it stays respected. */
+export function ensureSmokeNotebook(installOnly = false): NotebookNote | null {
+  const state = loadLibrary()
+  const existing = state.notes.find(note => note.persistenceKey === SMOKE_PERSISTENCE_KEY)
+  if (existing || (installOnly && state.smokeNotebookAdded)) return existing ?? null
+  const now = Date.now()
+  const note: NotebookNote = { id: SMOKE_NOTE_ID, title: 'Smoke notebook', folderId: null, persistenceKey: SMOKE_PERSISTENCE_KEY, pageCount: 5, updatedAt: now, createdAt: now }
+  state.notes.push(note)
+  state.smokeNotebookAdded = true
+  saveLibrary(state)
   return note
 }
 

@@ -179,7 +179,7 @@ try {
   assert(result.trace.clicks.some(c => c.action === 'explore')); assert(result.trace.clicks.some(c => c.action === '3d')); assert(result.trace.clicks.some(c => c.attachment)); assert(result.trace.clicks.some(c => c.mode === 'section'))
   assert(result.trace.inputs.some(input => input.control === 'cad-section' && Math.abs(Number(input.value) - .42) < .01))
   assert.equal(result.trace.plays.length, 5); assert(result.trace.plays.every(p => p.source.startsWith('blob:') && p.duration > 10 && p.maxTime > 0 && p.ended))
-  assert(modes.has('Saved Gemini narration')); assert(!modes.has('Local device speech')); assert.equal(result.trace.micRequests, 0); assert.equal(result.trace.websocketRequests, 0)
+  assert(modes.has('Audio explanation')); assert(!modes.has('Device voice')); assert.equal(result.trace.micRequests, 0); assert.equal(result.trace.websocketRequests, 0)
   assert.deepEqual(result.student, source); assert.deepEqual(result.trace.securityViolations, []); assert.deepEqual(apiRequests, []); assert.deepEqual(externalRequests, []); assert.deepEqual(errors, [])
   await page.screenshot({ path: `${output}/engine-workspace-portrait.png`, timeout: 20000 })
   await page.setViewportSize({ width: 1024, height: 768 })

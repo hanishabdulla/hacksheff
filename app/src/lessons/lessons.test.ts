@@ -1,7 +1,7 @@
 import { LESSON_TARGETS } from './targets'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LESSONS, isLessonActivation } from './definitions'
+import { LESSONS, isLessonActivation, identifyBuiltInLesson } from './definitions'
 import { clearlyNonEnglish } from '../ai/language'
 import { INITIAL_WEIGHTS, solveDijkstra, validateWeights } from './dijkstra'
 test('universal activation normalizes case, punctuation and whitespace; other questions stay live',()=>{
@@ -103,4 +103,19 @@ test('canceling while paused rejects waits immediately and leaves no stale resum
  clock.resume(); await Promise.resolve()
  assert.equal(advanced, false)
  assert.throws(() => clock.wait(controller.signal), { name: 'AbortError' })
+})
+
+test('spoken activation accepts polite transcription without consuming other requests', () => {
+ for (const text of ['Explain this page to me.', 'Please explain this page to me', 'Can you explain this page to me, please?', 'Could you please explain this page to me?']) assert(isLessonActivation(text), text)
+ for (const text of ['Do not explain this page to me', 'Why does explain this page to me not work?', 'Explain this equation to me', 'Can you explain this page to me and delete it?']) assert(!isLessonActivation(text), text)
+})
+test('legacy lesson recognition requires the built-in source wording, not a topic keyword', () => {
+ assert.equal(identifyBuiltInLesson(['Simple harmonic motion', 'The simple pendulum', 'Assume a massless, rigid link.']), 'pendulum')
+ assert.equal(identifyBuiltInLesson(['Motion through gears', 'Driver: 20 teeth', 'Driven: 40 teeth']), 'gears')
+ assert.equal(identifyBuiltInLesson(["Dijkstra's shortest path", 'Weighted graph example (source = A)', 'Edge relaxation rule:']), 'dijkstra')
+ assert.equal(identifyBuiltInLesson(['Piston & crankshaft assembly', 'Six interlocking parts — mechanical assembly order matters!', '2D CAD cross-section (circle & tap 3D)']), 'piston')
+ assert.equal(identifyBuiltInLesson(['Two-cylinder engine', 'Opposed cylinders · conceptual section', 'Rods → crankshaft']), 'engine')
+ assert.equal(identifyBuiltInLesson(['My pendulum', 'T = 2π√(L/g)']), null)
+ assert.equal(identifyBuiltInLesson(['Simple harmonic motion', 'The simple pendulum']), null)
+ assert.equal(identifyBuiltInLesson(['Motion through gears', 'Driver: 20 teeth', 'Driven: 40 teeth', 'Two-cylinder engine', 'Opposed cylinders · conceptual section', 'Rods → crankshaft']), null)
 })
