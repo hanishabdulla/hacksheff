@@ -1,3 +1,10 @@
+import { LessonPicker } from './lessons/LessonPicker'
+import { ensureGuidedNotebook } from './notebook/guidedNotebook'
+import { GuidedLessonPlayer } from './lessons/GuidedLessonPlayer'
+import { initializeDemoNotebook, ensureDemoPages, resolveLessonPage } from './lessons/pages'
+import { launchPreparedModel, matchingPreparedSelection } from './lessons/models'
+import { isLessonActivation } from './lessons/definitions'
+import { useLive3DVoice } from './ai/useLive3DVoice'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   createShapeId,
@@ -61,7 +68,6 @@ import {
 } from './notebook/libraryStore'
 import { getPageShapes } from './notebook/layers/sessions'
 import { AskChalk } from './notebook/layers/AskChalk'
-import { claimVoice } from './ai/voiceFocus'
 import { AudioEngine } from './ai/audioEngine'
 import { withAbort } from './ai/cancellation'
 import {
@@ -99,7 +105,7 @@ import {
   createSampleNotebook,
   fitPage,
 } from './notebook/sample'
-import { TutorVoice, SilenceDetector } from './notebook/voice'
+import { TutorVoice } from './notebook/voice'
 import { Viewer } from './notebook/Viewer'
 import { Upload, readImage, type UploadedImage } from './notebook/Upload'
 import type { DiagramSelection } from './worlds/contracts'
@@ -158,7 +164,7 @@ const LAB_NOTE_META: Record<LabIntent, { title: string; folderId: string | null 
 
 export default function App() {
   const auth = useAppAuth()
-  const [libraryState, setLibraryState] = useState<LibraryState>(() => loadLibrary())
+  const [libraryState, setLibraryState] = useState<LibraryState>(() => ensureGuidedNotebook())
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
   const [pendingAction, setPendingAction] = useState<PendingWorkspaceAction | null>(null)
   const [settings, setSettings] = useState(false)
@@ -171,12 +177,6 @@ export default function App() {
   const [proxyAvailable, setProxyAvailable] = useState(false)
   const [accessCode, setAccessCode] = useState('')
   const [accessError, setAccessError] = useState('')
-  const [silenceMs, setSilenceMs] = useState(
-    () => Number(localStorage.getItem('chalk-silence-ms')) || 1800
-  )
-  const [threshold, setThreshold] = useState(
-    () => Number(localStorage.getItem('chalk-voice-threshold')) || 0.015
-  )
   const [tutorStyle, setTutorStyle] = useState<'explain' | 'tutor'>('explain')
   const [vault, setVault] = useState<VaultEntry[]>(() => listVaultEntries())
   const [cachedAudio, setCachedAudio] = useState<CachedAudioEntry[]>([])
@@ -382,8 +382,6 @@ export default function App() {
           offline={offline}
           proxyAvailable={proxyAvailable}
           tutorStyle={tutorStyle}
-          silenceMs={silenceMs}
-          threshold={threshold}
           userName={auth.user?.name || auth.user?.email}
           notice={notice}
           setNotice={setNotice}
@@ -394,6 +392,12 @@ export default function App() {
           onLibraryChange={setLibraryState}
           onOpenNote={openNote}
           onCreateNote={handleCreateNote}
+          onCreateLessonNotebook={(ids) => {
+            const created = createNote({ title: 'Guided lessons notebook', initialLessons: ids })
+            touchNote(created.id)
+            setLibraryState(loadLibrary())
+            setActiveNoteId(created.id)
+          }}
           onImportNotebookFile={handleImportFromHome}
           onRunLabIntent={handleRunLabIntent}
           onOpenClassLab={() => setClassLab(true)}
@@ -535,37 +539,9 @@ export default function App() {
               </button>
             )}
             <p className="field-note">
-              Tap the microphone beside your selection when you want to speak. Selecting notes
+              Hold the microphone, wait for Recording, speak, then release to send. Selecting notes
               never starts recording.
             </p>
-            <label>
-              Pause before sending
-              <select
-                value={silenceMs}
-                onChange={(e) => {
-                  setSilenceMs(Number(e.target.value))
-                  localStorage.setItem('chalk-silence-ms', e.target.value)
-                }}
-              >
-                <option value={1400}>1.4 seconds</option>
-                <option value={1800}>1.8 seconds</option>
-                <option value={2500}>2.5 seconds</option>
-              </select>
-            </label>
-            <label>
-              Microphone sensitivity
-              <select
-                value={threshold}
-                onChange={(e) => {
-                  setThreshold(Number(e.target.value))
-                  localStorage.setItem('chalk-voice-threshold', e.target.value)
-                }}
-              >
-                <option value={0.008}>Quiet voice</option>
-                <option value={0.015}>Normal</option>
-                <option value={0.03}>Noisy room</option>
-              </select>
-            </label>
             <label>
               Tutor style
               <select
@@ -609,8 +585,6 @@ interface NotebookWorkspaceProps {
   offline: OfflineStatus
   proxyAvailable: boolean
   tutorStyle: 'explain' | 'tutor'
-  silenceMs: number
-  threshold: number
   userName?: string
   notice: string
   setNotice: (msg: string) => void
@@ -634,8 +608,6 @@ function NotebookWorkspace({
   offline,
   proxyAvailable,
   tutorStyle,
-  silenceMs,
-  threshold,
   userName,
   notice,
   setNotice,
@@ -832,6 +804,15 @@ function NotebookWorkspace({
     audio: getAudio,
     session: () => null,
     onMessage: (text) => void voice.current?.speak(text),
+    onPreparedLaunch: async (selection, prompt) => {
+      const ed = editorRef.current
+      if (!ed || !/simulat|3D inspection/i.test(prompt)) return false
+      const prepared = matchingPreparedSelection(ed, selection)
+      if (!prepared) return false
+      const page = ed.getCurrentPageId()
+      await launchPreparedModel(ed, prepared, selection, () => ed.getCurrentPageId() === page && !!resolveLessonPage(ed, page)?.valid)
+      return true
+    },
     onScene: (scene, selection) => {
       attach(scene, selection)
       clearTimeout(vaultTimer.current)
@@ -862,23 +843,31 @@ function NotebookWorkspace({
 
   const worldsRef = useRef(worlds)
   worldsRef.current = worlds
-
+  const exploreVoice = useLive3DVoice({
+    workspaceKind: 'notebook', tutorStyle, tools: [],
+    getContextSummary: () => 'Explore selected notebook content. English responses only.',
+    captureFrameJpeg: () => null, onToolCall: () => ({ response: {} }),
+    onCompletedUtterance: async text => {
+      const ed = editorRef.current
+      if (ed && isLessonActivation(text) && resolveLessonPage(ed, ed.getCurrentPageId())) { window.dispatchEvent(new Event('markr-start-guided-lesson')); return true }
+      await worldsRef.current.runPrompt(text); return true
+    },
+  })
+  const exploreVoiceRef = useRef(exploreVoice); exploreVoiceRef.current = exploreVoice
+  useEffect(() => { if (!worlds.selection || expanded) exploreVoiceRef.current.stop() }, [worlds.selection, expanded])
+  useEffect(() => {
+    const prepared = () => { setAskOpen(false); exploreVoiceRef.current.stop(); voice.current?.dismiss() }
+    window.addEventListener('markr-guided-active', prepared)
+    return () => window.removeEventListener('markr-guided-active', prepared)
+  }, [])
   const mount = useCallback((ed: Editor) => {
-    const interruptedMarks = ed
-      .getPages()
-      .flatMap((page) => getPageShapes(ed, page.id))
-      .filter(
-        (s) =>
-          s.type === 'chalk-mark' &&
-          s.meta.ai === true &&
-          (s.props as { progress: number }).progress < 1
-      )
-      .map((s) => s.id)
-    if (interruptedMarks.length)
-      ed.run(() => ed.deleteShapes(interruptedMarks), { ignoreShapeLock: true, history: 'ignore' })
+    initializeDemoNotebook(ed, note.initialLessons ?? [])
+    const interruptedMarks = ed.getPages().flatMap(page => getPageShapes(ed, page.id)).filter(s => s.type === 'chalk-mark' && s.meta.ai === true && (s.props as { progress: number }).progress < 1).map(s => s.id)
+    if (interruptedMarks.length) ed.run(() => ed.deleteShapes(interruptedMarks), { ignoreShapeLock: true, history: 'ignore' })
     setEditor(ed)
     ed.setCurrentTool('draw')
     ed.setStyleForNextShapes(DefaultColorStyle, 'black')
+    // Fresh installations receive the versioned five-page notebook; existing documents remain intact.
     requestAnimationFrame(() => fitPage(ed))
     const pencil = (e: PointerEvent) => {
       if (e.pointerType === 'pen' && !ed.getInstanceState().isPenMode)
@@ -886,7 +875,7 @@ function NotebookWorkspace({
     }
     ed.getContainer().addEventListener('pointerdown', pencil, { passive: true })
     return () => ed.getContainer().removeEventListener('pointerdown', pencil)
-  }, [])
+  }, [note.id])
 
   const chooseTool = (next: NotebookTool) => {
     setTool(next)
@@ -903,28 +892,6 @@ function NotebookWorkspace({
     voice.current?.unlock()
     worlds.select(selection)
   }
-
-  useEffect(() => {
-    if (!worlds.recording) return
-    const engine = getAudio()
-    let finished = false
-    const detector = new SilenceDetector(
-      () => {
-        if (!finished) {
-          finished = true
-          worldsRef.current.recordEnd()
-        }
-      },
-      threshold,
-      silenceMs
-    )
-    engine.onMicRms = (level) => detector.sample(level)
-    const timer = setInterval(() => detector.sample(0), 150)
-    return () => {
-      clearInterval(timer)
-      engine.onMicRms = null
-    }
-  }, [worlds.recording, getAudio, silenceMs, threshold])
 
   useEffect(() => {
     const open = (event: Event) => {
@@ -1417,17 +1384,8 @@ function NotebookWorkspace({
           setAskOpen((v) => !v)
         }}
       />
-      {askOpen && editor && !expanded && (
-        <AskChalk
-          editor={editor}
-          tutorStyle={tutorStyle}
-          onClose={() => setAskOpen(false)}
-          beforeStart={() => {
-            worldsRef.current.recordCancel()
-            voice.current?.dismiss()
-          }}
-        />
-      )}
+      {editor && <GuidedLessonPlayer editor={editor} onSelection={select} />}
+      {askOpen && editor && !expanded && <AskChalk editor={editor} tutorStyle={tutorStyle} onClose={() => setAskOpen(false)} beforeStart={() => { worldsRef.current.recordCancel(); exploreVoiceRef.current.stop(); voice.current?.dismiss() }} />}
       <div className="notebook-body">
         {sidebar && editor && (
           <Pages
@@ -1468,17 +1426,13 @@ function NotebookWorkspace({
                   worlds.recordCancel()
                   void worlds.runPrompt(prompt)
                 }}
-                onRecordStart={() => {
-                  voice.current?.unlock()
-                  claimVoice(getAudio(), () => worldsRef.current.recordCancel())
-                  worlds.recordStart()
-                }}
-                onRecordEnd={worlds.recordEnd}
-                onRecordCancel={worlds.recordCancel}
-                onDismiss={worlds.dismiss}
-                recording={worlds.recording}
-                busy={worlds.busy}
-                message={worlds.message}
+                onRecordStart={() => { voice.current?.dismiss(); void exploreVoice.pressToTalk() }}
+                onRecordEnd={() => { void exploreVoice.releaseToTalk() }}
+                onRecordCancel={exploreVoice.cancelTalk}
+                onDismiss={() => { exploreVoice.stop(); worlds.dismiss() }}
+                recording={exploreVoice.recording}
+                busy={worlds.busy || exploreVoice.status === 'thinking'}
+                message={worlds.message || (exploreVoice.isActive ? exploreVoice.detail : '')}
                 speaking={caption.state === 'speaking'}
               />
             )}
@@ -1517,7 +1471,14 @@ function NotebookWorkspace({
       )}
       {library && (
         <div className="library-popover">
-          <strong>Notebook tools</strong>
+          <strong>Notebooks</strong>
+          {editor && <LessonPicker label="Add prepared pages to this notebook" onAdd={ids => {
+            let first: ReturnType<Editor['getCurrentPageId']> | undefined
+            for (const only of ids) { const [page] = ensureDemoPages(editor, { only }); first ??= page }
+            if (first) editor.setCurrentPage(first)
+            setSidebar(true); setLibrary(false)
+          }} />}
+          <button onClick={() => { if (editor) { const [first] = ensureDemoPages(editor); editor.setCurrentPage(first); setSidebar(true) } setLibrary(false) }}>Add or restore five demonstration pages</button>
           <p>
             {note.title} <Check size={15} />
           </p>

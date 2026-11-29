@@ -29,5 +29,7 @@ if (existsSync(resolve(notebookAssets, 'LICENSE.md'))) copyFileSync(resolve(note
 if (existsSync(notebookAssets)) {
   const files = readdirSync(resolve(notebookAssets, 'fonts')).filter(name => name.endsWith('.woff2')).map(name => '/tldraw/fonts/' + name)
   files.push('/tldraw/icons/icon/0_merged.svg', '/tldraw/translations/en.json')
+  const embeds = resolve(notebookAssets, 'embed-icons')
+  if (existsSync(embeds)) files.push(...readdirSync(embeds).filter(name => name.endsWith('.png')).map(name => '/tldraw/embed-icons/' + name))
   writeFileSync(resolve('public/tldraw/asset-manifest.json'), JSON.stringify({ version: '5.6.2', files }))
 }

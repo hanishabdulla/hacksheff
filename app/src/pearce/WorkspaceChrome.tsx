@@ -154,7 +154,7 @@ export function WorkspaceChrome(p: Props) {
           <span />
           <i />
         </div>
-        <button onClick={p.onParts} aria-pressed={p.partsOpen}>
+        <button data-lesson-control="cad-parts" onClick={p.onParts} aria-pressed={p.partsOpen}>
           <Layers size={21} />
           <span>Parts</span>
         </button>
@@ -168,6 +168,7 @@ export function WorkspaceChrome(p: Props) {
           <span>{STYLES.find(([id]) => id === p.renderMode)?.[1]}</span>
         </button>
         <button
+          data-pearce-mode="section"
           onClick={() =>
             p.setInteractionMode(
               p.interactionMode === "SECTION" ? "VIEW" : "SECTION",
@@ -179,6 +180,7 @@ export function WorkspaceChrome(p: Props) {
           <span>Section</span>
         </button>
         <button
+          data-pearce-mode="explode"
           onClick={p.onExplode}
           aria-pressed={p.interactionMode === "EXPLODE"}
         >

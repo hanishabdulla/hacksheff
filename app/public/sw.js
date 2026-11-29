@@ -12,6 +12,12 @@ const STATIC = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/fonts/Caveat.ttf',
+  '/cursors/chalk-cursor.png',
+  '/models/2CylinderEngine.glb',
+  '/models/lesson-engine-preview.png',
+  '/models/2cylinder-engine.parts.json',
+  '/models/2cylinder-engine.tour.json',
+  '/lessons/audio/manifest.json',
   '/capture.worklet.js',
   '/tldraw/icons/icon/0_merged.svg',
   '/tldraw/fonts/Shantell_Sans-Informal_Regular.woff2',
@@ -22,7 +28,7 @@ const STATIC = [
 ]
 
 const DEV_PATH_PREFIXES = ['/@vite/', '/@fs/', '/@id/', '/@react-refresh', '/src/', '/node_modules/', '/__vite']
-const STATIC_PATH_PREFIXES = ['/assets/', '/models/', '/mediapipe/', '/occt/', '/icons/', '/fonts/', '/widgets/', '/tldraw/']
+const STATIC_PATH_PREFIXES = ['/assets/', '/models/', '/mediapipe/', '/occt/', '/icons/', '/fonts/', '/widgets/', '/tldraw/', '/lessons/', '/cursors/']
 const SHELL_PATHS = ['/', '/index.html', '/manifest.webmanifest']
 
 function cachePolicy({ method, url, origin, mode }) {
@@ -72,13 +78,23 @@ async function builtAssets() {
     const notebookResponse = await fetch('/tldraw/asset-manifest.json', { cache: 'no-cache' })
     if (!notebookResponse.ok) throw new Error('Notebook assets unavailable')
     const notebook = await notebookResponse.json()
-    const local = Array.isArray(notebook.files) ? notebook.files.filter(file => typeof file === 'string' && /^\/tldraw\/(fonts\/[^/]+\.woff2|icons\/icon\/0_merged\.svg|translations\/en\.json)$/.test(file)) : []
+    const local = Array.isArray(notebook.files) ? notebook.files.filter(file => typeof file === 'string' && /^\/tldraw\/(fonts\/[^/]+\.woff2|icons\/icon\/0_merged\.svg|translations\/en\.json|embed-icons\/[^/]+\.png)$/.test(file)) : []
     return Array.isArray(manifest.files)
       ? [...manifest.files.filter((file) => typeof file === 'string' && file.startsWith('/assets/')), ...local]
       : []
   } catch {
     throw new Error('Offline assets could not be installed')
   }
+}
+
+async function preparedLessonAssets() {
+  // Same-origin bundled narration only. No cloud request or API response is ever cached.
+  try {
+  const response = await fetch('/lessons/audio/manifest.json', { cache: 'reload' })
+  if (!response.ok) return []
+  const manifest = await response.json()
+  return Object.values(manifest.clips || {}).map(clip => clip.url).filter(url => typeof url === 'string' && /^\/lessons\/audio\/[a-z0-9-]+\.wav$/.test(url))
+  } catch { return [] } // Captions/device speech remain available when no audio bundle was generated.
 }
 
 self.addEventListener('install', (event) => {
@@ -89,6 +105,7 @@ self.addEventListener('install', (event) => {
         precache(SHELL_CACHE, SHELL, false, true),
         builtAssets().then((files) => precache(SHELL_CACHE, files, true, true)),
         precache(STATIC_CACHE, STATIC, false),
+        preparedLessonAssets().then(files => precache(STATIC_CACHE, files, false, true)),
       ])
       // Updates wait for the existing notebook tabs to close; do not evict live lazy chunks.
     })()

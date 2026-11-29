@@ -769,6 +769,11 @@ function tryRecognizePistonAssembly(
 
   if (keywordHits < 2) return null
 
+  return { spec: createPistonAssemblySpec(), confidence: 0.98, recognized: 'piston' }
+}
+
+/** Authored six-part reference, also used by versioned guided lessons; no AI generation. */
+export function createPistonAssemblySpec(): ParametricAssemblySpec {
   const parts: ParametricPart[] = [
     {
       id: 'flywheel',
@@ -914,15 +919,7 @@ function tryRecognizePistonAssembly(
     },
   ]
 
-  return {
-    spec: validateParametricSpec({
-      version: 1,
-      title: 'Piston & crankshaft assembly',
-      parts,
-    }),
-    confidence: 0.98,
-    recognized: 'piston',
-  }
+  return validateParametricSpec({ version: 1, title: 'Piston & crankshaft assembly', parts })
 }
 
 /**

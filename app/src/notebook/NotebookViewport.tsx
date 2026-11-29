@@ -50,7 +50,7 @@ export function NotebookViewport({
   const prevPitch = useRef<number | null>(null)
   const acceptedScroll = useRef(0)
   const scrollAllowedUntil = useRef(0)
-  const lastAllowedScrollAt = useRef(0)
+  const lastAllowedScrollAt = useRef(Number.NEGATIVE_INFINITY)
   const selectedByScroll = useRef<TLPageId | null>(null)
   const inkPointer = useRef<number | null>(null)
   const blockedPointers = useRef(new Set<number>())
@@ -84,6 +84,8 @@ export function NotebookViewport({
     const maxScroll = Math.max(0, layout.totalHeight - size.h)
     if (prevPitch.current !== null && prevPitch.current > 0 && prevPitch.current !== layout.pitch) {
       // Preserve relative document scroll position smoothly when zooming or resizing.
+      scrollAllowedUntil.current = 0
+      lastAllowedScrollAt.current = Number.NEGATIVE_INFINITY
       const ratio = acceptedScroll.current / prevPitch.current
       node.scrollTop = Math.max(0, Math.min(maxScroll, ratio * layout.pitch))
     } else {
@@ -146,6 +148,8 @@ export function NotebookViewport({
         previous = id
         if (selectedByScroll.current === id) selectedByScroll.current = null
         else {
+          scrollAllowedUntil.current = 0
+          lastAllowedScrollAt.current = Number.NEGATIVE_INFINITY
           const { layout: curLayout, size: curSize } = state.current
           const nextLayout = notebookLayout(curSize.w, curSize.h, livePages.length, curLayout.zoom)
           const index = livePages.findIndex((p) => p.id === id)
@@ -189,6 +193,20 @@ export function NotebookViewport({
       applyPosition.current()
     }
     editor.getContainer().addEventListener('chalk-fit-page', fit)
+    const followLesson = (event: Event) => {
+      const detail = (event as CustomEvent<{ pageId: TLPageId; point: { x: number; y: number } }>).detail
+      if (!detail || detail.pageId !== editor.getCurrentPageId() || !Number.isFinite(detail.point.x) || !Number.isFinite(detail.point.y)) return
+      const screen = editor.pageToScreen(detail.point), bounds = node.getBoundingClientRect()
+      const top = bounds.top + 60, bottom = bounds.bottom - 125
+      if (screen.y < top || screen.y > bottom) {
+        scrollAllowedUntil.current = 0
+        lastAllowedScrollAt.current = Number.NEGATIVE_INFINITY
+        node.scrollTop += screen.y - Math.max(top, Math.min(bottom, screen.y))
+        acceptedScroll.current = node.scrollTop
+        applyPosition.current()
+      }
+    }
+    editor.getContainer().addEventListener('markr-follow-lesson', followLesson)
 
     // Capture before tldraw's gesture listeners: ordinary scrolling never pans its camera.
     const wheel = (event: WheelEvent) => {
@@ -281,6 +299,7 @@ export function NotebookViewport({
     return () => {
       unsubscribe()
       editor.getContainer().removeEventListener('chalk-fit-page', fit)
+      editor.getContainer().removeEventListener('markr-follow-lesson', followLesson)
       node.removeEventListener('wheel', wheel, true)
       node.removeEventListener('gesturestart', onGestureStart, true)
       node.removeEventListener('gesturechange', onGestureChange, true)
@@ -301,8 +320,10 @@ export function NotebookViewport({
     const withinAllowedWindow =
       now <= scrollAllowedUntil.current || now - lastAllowedScrollAt.current <= 220
     // Focus/scrollIntoView inside a sticky canvas must not silently navigate the book while drawing.
-    if (Math.abs(top - acceptedScroll.current) > 1 && !withinAllowedWindow) {
-      scroll.current.scrollTop = acceptedScroll.current
+    if (!withinAllowedWindow) {
+      // Page selection, fitting and ResizeObserver updates own their chosen page.
+      // Their queued native scroll events must not reselect a neighbouring sheet by its centre.
+      if (Math.abs(top - acceptedScroll.current) > 1) scroll.current.scrollTop = acceptedScroll.current
       applyPosition.current()
       return
     }

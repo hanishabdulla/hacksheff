@@ -1,0 +1,593 @@
+{
+  "version": 1,
+  "clips": {
+    "pendulum:restoring": {
+      "lessonId": "pendulum",
+      "segmentId": "restoring",
+      "text": "A restoring force points towards equilibrium. In F equals minus k x, F is force, k is stiffness and x is displacement. Newton’s second law gives acceleration equals minus omega squared x, where omega is angular frequency. Both minus signs mean the acceleration opposes displacement. This is simple harmonic motion for a linear restoring force.",
+      "textHash": "bffa715a786ed0292ff666bb5d443db9ed4708a37d8a8b2ecb44a85f5fb59149",
+      "url": "/lessons/audio/pendulum-restoring.wav",
+      "sampleRate": 24000,
+      "duration": 23.96,
+      "cues": [
+        {
+          "text": "A restoring force points towards equilibrium. In F equals minus k x, F is force, k is stiffness and x is displacement. Newton’s second law gives acceleration equals minus omega squared x, where omega is angular frequency. Both minus signs mean the acceleration opposes displacement. This is simple harmonic motion for a linear restoring force.",
+          "start": 0,
+          "end": 23.96
+        }
+      ],
+      "transcript": "A restoring force points towards equilibrium. In F equals minus k x, F is force, k is stiffness and x is displacement. Newton’s second law gives acceleration equals minus omega squared x, where omega is angular frequency. Both minus signs mean the acceleration opposes displacement. This is simple harmonic motion for a linear restoring force.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:47:58.131Z"
+    },
+    "pendulum:diagram": {
+      "lessonId": "pendulum",
+      "segmentId": "diagram",
+      "text": "Here the fixed pivot supports a massless rigid link of length L and a bob of mass m. Theta is its angle from the downward vertical. Gravity acts downwards with acceleration g, which is 9.81 metres per second squared on Earth. The rod constrains the motion to a circular arc; it is not a spring.",
+      "textHash": "e413f24ffface57220b7408800d25d9b28b5ea8053088140fade944bb2dc23d4",
+      "url": "/lessons/audio/pendulum-diagram.wav",
+      "sampleRate": 24000,
+      "duration": 21.74,
+      "cues": [
+        {
+          "text": "Here the fixed pivot supports a massless rigid link of length L and a bob of mass m. Theta is its angle from the downward vertical. Gravity acts downwards with acceleration g, which is 9.81 metres per second squared on Earth. The rod constrains the motion to a circular arc; it is not a spring.",
+          "start": 0,
+          "end": 21.74
+        }
+      ],
+      "transcript": "Here the fixed pivot supports a massless rigid link of length L and a bob of mass m. Theta is its angle from the downward vertical. Gravity acts downwards with acceleration g, which is 9.81 metres per second squared on Earth. The rod constrains the motion to a circular arc; it is not a spring.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:48:20.870Z"
+    },
+    "pendulum:torque": {
+      "lessonId": "pendulum",
+      "segmentId": "torque",
+      "text": "The restoring torque is minus m g L sine theta. Torque is the turning effect of gravity about the pivot. At small angles measured in radians, sine theta is approximately theta. This makes the angular acceleration proportional to minus theta, connecting the pendulum to simple harmonic motion. For large angles the approximation and its simple period formula become less accurate.",
+      "textHash": "6a1ce15b1fad647c1399ecc9a27fca7d889479a6b428fa73909fa549a382ebbb",
+      "url": "/lessons/audio/pendulum-torque.wav",
+      "sampleRate": 24000,
+      "duration": 25.5,
+      "cues": [
+        {
+          "text": "The restoring torque is minus m g L sine theta. Torque is the turning effect of gravity about the pivot. At small angles measured in radians, sine theta is approximately theta. This makes the angular acceleration proportional to minus theta, connecting the pendulum to simple harmonic motion. For large angles the approximation and its simple period formula become less accurate.",
+          "start": 0,
+          "end": 25.5
+        }
+      ],
+      "transcript": " The restoring torque is minus m g L sine theta. Torque is the turning effect of gravity about the pivot. At small angles measured in radians, sine theta is approximately theta. This makes the angular acceleration proportional to minus theta, connecting the pendulum to simple harmonic motion. For large angles the approximation and its simple period formula become less accurate.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:48:47.241Z"
+    },
+    "pendulum:period": {
+      "lessonId": "pendulum",
+      "segmentId": "period",
+      "text": "The theoretical small-angle period is T equals two pi times the square root of L divided by g. T measures one complete oscillation in seconds. Longer links swing more slowly; stronger gravity makes them faster. Bob mass cancels between inertia and gravity, so ideal period is independent of mass. Our local solver integrates the actual nonlinear equation rather than animating a decorative swing.",
+      "textHash": "43049c1305dfd54cdb8decb32fa6491713d997dfeba54680ab55e658968f3f0b",
+      "url": "/lessons/audio/pendulum-period.wav",
+      "sampleRate": 24000,
+      "duration": 26.36,
+      "cues": [
+        {
+          "text": "The theoretical small-angle period is T equals two pi times the square root of L divided by g. T measures one complete oscillation in seconds. Longer links swing more slowly; stronger gravity makes them faster. Bob mass cancels between inertia and gravity, so ideal period is independent of mass. Our local solver integrates the actual nonlinear equation rather than animating a decorative swing.",
+          "start": 0,
+          "end": 26.36
+        }
+      ],
+      "transcript": " The theoretical small-angle period is T equals two pi times the square root of L divided by g. T measures one complete oscillation in seconds. Longer links swing more slowly; stronger gravity makes them faster. Bob mass cancels between inertia and gravity, so ideal period is independent of mass. Our local solver integrates the actual nonlinear equation rather than animating a decorative swing.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:49:14.529Z"
+    },
+    "pendulum:energy": {
+      "lessonId": "pendulum",
+      "segmentId": "energy",
+      "text": "One half m v squared plus m g h is constant when friction and air resistance are absent. The first term is kinetic energy; the second is gravitational potential energy relative to a chosen height. At each turning point speed is zero. At the lowest point speed is greatest. Energy changes form while its total stays constant in this ideal model.",
+      "textHash": "f5e014c0d15ed5eee519e5de7774c2996370d41e2e527dede1c8579f74ccb919",
+      "url": "/lessons/audio/pendulum-energy.wav",
+      "sampleRate": 24000,
+      "duration": 29.390041666666665,
+      "cues": [
+        {
+          "text": "One half m v squared plus m g h is constant when friction and air resistance are absent. The first term is kinetic energy; the second is gravitational potential energy relative to a chosen height. At each turning point speed is zero. At the lowest point speed is greatest. Energy changes form while its total stays constant in this ideal model.",
+          "start": 0,
+          "end": 29.390041666666665
+        }
+      ],
+      "transcript": " One half m v squared plus mgh is constant when friction and air resistance are absent. The first term is kinetic energy; the second is gravitational potential energy relative to a chosen height. At each turning point speed is zero. At the lowest point speed is greatest. Energy changes form while its total stays constant in this ideal model.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:50:10.386Z"
+    },
+    "pendulum:launch": {
+      "lessonId": "pendulum",
+      "segmentId": "launch",
+      "text": "Now I will use Explore to select the diagram and open its prepared simulation. We will increase length from one metre to four metres. The small-angle prediction doubles, from about 2.01 to 4.01 seconds. Those are theoretical values; a finite-angle oscillation can take slightly longer. Watch the real local solver respond to the longer link.",
+      "textHash": "d552b424b7c801064c3ade2246fc915d4969cda07a4ca7cfe79b8d2b49f62388",
+      "url": "/lessons/audio/pendulum-launch.wav",
+      "sampleRate": 24000,
+      "duration": 24.500041666666668,
+      "cues": [
+        {
+          "text": "Now I will use Explore to select the diagram and open its prepared simulation. We will increase length from one metre to four metres. The small-angle prediction doubles, from about 2.01 to 4.01 seconds. Those are theoretical values; a finite-angle oscillation can take slightly longer. Watch the real local solver respond to the longer link.",
+          "start": 0,
+          "end": 24.500041666666668
+        }
+      ],
+      "transcript": " Now I will use Explore to select the diagram and open its prepared simulation. We will increase length from one metre to four metres. The small-angle prediction doubles, from about 2.01 to 4.01 seconds. Those are theoretical values; a finite-angle oscillation can take slightly longer. Watch the real local solver respond to the longer link.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:50:47.992Z"
+    },
+    "pendulum:result": {
+      "lessonId": "pendulum",
+      "segmentId": "result",
+      "text": "Length is now 4 m. Small-angle T = 2π√(4/9.81) ≈ 4.01 s, twice the 1 m prediction ≈ 2.01 s. The RK4 solver evolves the nonlinear motion; the displayed period formula is a theoretical approximation, not a measured crossing interval.",
+      "textHash": "fea6a3f36a731f82523dbca4844a33babab16d96411f7dfb462424f4e645350a",
+      "url": "/lessons/audio/pendulum-result.wav",
+      "sampleRate": 24000,
+      "duration": 25.39,
+      "cues": [
+        {
+          "text": "Length is now 4 m. Small-angle T = 2π√(4/9.81) ≈ 4.01 s, twice the 1 m prediction ≈ 2.01 s. The RK4 solver evolves the nonlinear motion; the displayed period formula is a theoretical approximation, not a measured crossing interval.",
+          "start": 0,
+          "end": 25.39
+        }
+      ],
+      "transcript": "Length is now 4 m. Small-angle T = 2π√(4/9.81) ≈ 4.01 s, twice the 1 m prediction ≈ 2.01 s. The RK4 solver evolves the nonlinear motion; the displayed period formula is a theoretical approximation, not a measured crossing interval.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:51:15.319Z"
+    },
+    "dijkstra:graph": {
+      "lessonId": "dijkstra",
+      "segmentId": "graph",
+      "text": "This weighted graph has vertices A through E, with A as the source. Each edge carries a non-negative cost. Dijkstra finds the least total cost to every reachable vertex, not the path with the fewest edges. We start with distance of A equal to zero and all other distances equal to infinity, meaning no route has been discovered yet.",
+      "textHash": "2a4f4527e6840025c48bfa0f9447eb0d19e6a8d7444ec7b6c8114b8ea73fa2ec",
+      "url": "/lessons/audio/dijkstra-graph.wav",
+      "sampleRate": 24000,
+      "duration": 21.87,
+      "cues": [
+        {
+          "text": "This weighted graph has vertices A through E, with A as the source. Each edge carries a non-negative cost. Dijkstra finds the least total cost to every reachable vertex, not the path with the fewest edges. We start with distance of A equal to zero and all other distances equal to infinity, meaning no route has been discovered yet.",
+          "start": 0,
+          "end": 21.87
+        }
+      ],
+      "transcript": "This weighted graph has vertices A through E, with A as the source. Each edge carries a non-negative cost. Dijkstra finds the least total cost to every reachable vertex, not the path with the fewest edges. We start with distance of A equal to zero and all other distances equal to infinity, meaning no route has been discovered yet.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:51:38.832Z"
+    },
+    "dijkstra:relax": {
+      "lessonId": "dijkstra",
+      "segmentId": "relax",
+      "text": "The relaxation inequality asks whether distance of u plus the weight from u to v is less than distance of v. If it is, replace distance of v with that sum and remember u as its predecessor. A to C costs two. Adding the C to B edge of one gives distance of B equal to three, which improves on the direct edge costing four.",
+      "textHash": "3eb38c7b6d89c71fa30c93701a27c5de1da44953f1cfe709351204d1ff70f047",
+      "url": "/lessons/audio/dijkstra-relax.wav",
+      "sampleRate": 24000,
+      "duration": 23.400041666666667,
+      "cues": [
+        {
+          "text": "The relaxation inequality asks whether distance of u plus the weight from u to v is less than distance of v. If it is, replace distance of v with that sum and remember u as its predecessor. A to C costs two. Adding the C to B edge of one gives distance of B equal to three, which improves on the direct edge costing four.",
+          "start": 0,
+          "end": 23.400041666666667
+        }
+      ],
+      "transcript": "The relaxation inequality asks whether distance of u plus the weight from u to v is less than distance of v. If it is, replace distance of v with that sum and remember u as its predecessor. A to c costs two. Adding the c to b edge of one gives distance of b equal to three, which improves on the direct edge costing four.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:52:03.556Z"
+    },
+    "dijkstra:greedy": {
+      "lessonId": "dijkstra",
+      "segmentId": "greedy",
+      "text": "Repeatedly select the unsettled vertex with the smallest tentative distance. A priority queue implements this efficiently. Non-negative weights make a popped minimum final: no later detour can lower it. Store predecessors when improving a distance, then follow them backwards from the destination to reconstruct the shortest path. Negative edges invalidate this greedy guarantee; use another appropriate algorithm such as Bellman–Ford.",
+      "textHash": "6be2b29b4c73c0cf33af64e71d9f8181af5ebc1d6093ee115d28da50f821ce35",
+      "url": "/lessons/audio/dijkstra-greedy.wav",
+      "sampleRate": 24000,
+      "duration": 26.800041666666665,
+      "cues": [
+        {
+          "text": "Repeatedly select the unsettled vertex with the smallest tentative distance. A priority queue implements this efficiently. Non-negative weights make a popped minimum final: no later detour can lower it. Store predecessors when improving a distance, then follow them backwards from the destination to reconstruct the shortest path. Negative edges invalidate this greedy guarantee; use another appropriate algorithm such as Bellman–Ford.",
+          "start": 0,
+          "end": 26.800041666666665
+        }
+      ],
+      "transcript": "Repeatedly select the unsettled vertex with the smallest tentative distance. A priority queue implements this efficiently. Non-negative weights make a popped minimum final: no later detour can lower it. Store predecessors when improving a distance, then follow them backwards from the destination to reconstruct the shortest path. Negative edges invalidate this greedy guarantee; use another appropriate algorithm such as Bellman–Ford.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:52:31.820Z"
+    },
+    "dijkstra:costs": {
+      "lessonId": "dijkstra",
+      "segmentId": "costs",
+      "text": "For this graph the settled distances from A are zero to A, two to C, three to B, eight to D and ten to E. The route to E is A, C, B, D, E, costing two plus one plus five plus two. With adjacency lists and a binary heap, time is order of V plus E times log V. Auxiliary distance and predecessor storage is order V; graph storage is order V plus E.",
+      "textHash": "c0401a49cb3be655f8d291dc077bfb1e08e4c73901195eb7a70ed2572c6f01d9",
+      "url": "/lessons/audio/dijkstra-costs.wav",
+      "sampleRate": 24000,
+      "duration": 30.27,
+      "cues": [
+        {
+          "text": "For this graph the settled distances from A are zero to A, two to C, three to B, eight to D and ten to E. The route to E is A, C, B, D, E, costing two plus one plus five plus two. With adjacency lists and a binary heap, time is order of V plus E times log V. Auxiliary distance and predecessor storage is order V; graph storage is order V plus E.",
+          "start": 0,
+          "end": 30.27
+        }
+      ],
+      "transcript": " For this graph the settled distances from A are zero to A, two to C, three to B, eight to D and ten to E. The route to E is A, C, B, D, E, costing two plus one plus five plus two. With adjacency lists and a binary heap, time is order of V plus E times log V. Auxiliary distance and predecessor storage is order V; graph storage is order V plus E.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:53:03.676Z"
+    },
+    "dijkstra:launch": {
+      "lessonId": "dijkstra",
+      "segmentId": "launch",
+      "text": "I will launch a local step-by-step Dijkstra visualisation and change the B to D weight from five to twenty. The calculation will then retain A, C, E, with cost twelve. A, C, D, E is an equally cheap alternative, also costing twelve. The old route now costs twenty-five. The choice comes from total cost, not edge count. You can edit any non-negative weight and recompute.",
+      "textHash": "5b642a2d76d4391196c9ad836029a7b3c07237e4dd03043e98418d3d10709c2d",
+      "url": "/lessons/audio/dijkstra-launch.wav",
+      "sampleRate": 24000,
+      "duration": 28.53,
+      "cues": [
+        {
+          "text": "I will launch a local step-by-step Dijkstra visualisation and change the B to D weight from five to twenty. The calculation will then retain A, C, E, with cost twelve. A, C, D, E is an equally cheap alternative, also costing twelve. The old route now costs twenty-five. The choice comes from total cost, not edge count. You can edit any non-negative weight and recompute.",
+          "start": 0,
+          "end": 28.53
+        }
+      ],
+      "transcript": " I will launch a local step-by-step Dijkstra visualisation and change the B to D weight from five to twenty. The calculation will then retain A, C, E, with cost twelve. A, C, D, E is an equally cheap alternative, also costing twelve. The old route now costs twenty-five. The choice comes from total cost, not edge count. You can edit any non-negative weight and recompute",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:53:33.617Z"
+    },
+    "dijkstra:result": {
+      "lessonId": "dijkstra",
+      "segmentId": "result",
+      "text": "B–D is now 20. Dijkstra recomputes A→C→E with cost 2+10=12, replacing A→C→B→D→E (now cost25). A→C→D→E also costs12; strict relaxation retains the earlier equal-cost route. Distances, visited vertices and highlighted predecessor edges come from the algorithm.",
+      "textHash": "7226ec4e13c0b005b9266ee1193d7f4b62b062e4f9183ad3992ca7a3ab6bb325",
+      "url": "/lessons/audio/dijkstra-result.wav",
+      "sampleRate": 24000,
+      "duration": 26.9,
+      "cues": [
+        {
+          "text": "B–D is now 20. Dijkstra recomputes A→C→E with cost 2+10=12, replacing A→C→B→D→E (now cost25). A→C→D→E also costs12; strict relaxation retains the earlier equal-cost route. Distances, visited vertices and highlighted predecessor edges come from the algorithm.",
+          "start": 0,
+          "end": 26.9
+        }
+      ],
+      "transcript": " B–D is now 20. Dijkstra recomputes A→C→E with cost 2+10=12, replacing A→C→B→D→E (now cost25). A→C→D→E also costs12; strict relaxation retains the earlier equal-cost route. Distances, visited vertices and highlighted predecessor edges come from the algorithm.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:54:02.101Z"
+    },
+    "gears:mesh": {
+      "lessonId": "gears",
+      "segmentId": "mesh",
+      "text": "The smaller driver has twenty teeth and the larger driven gear has forty. Their meshing teeth transfer rotation between parallel shafts. Each pair of externally meshing gears turns in opposite directions. The shafts carry rotation; bearings support those shafts and allow them to turn. The drawing’s shaft and bearing labels describe those roles; we do not add extra components to the physical scene.",
+      "textHash": "f8a46200b35c6320b3edb74f4eb9a0e3bad4578a94b7eeef88c4ab0a655fded5",
+      "url": "/lessons/audio/gears-mesh.wav",
+      "sampleRate": 24000,
+      "duration": 22.75,
+      "cues": [
+        {
+          "text": "The smaller driver has twenty teeth and the larger driven gear has forty. Their meshing teeth transfer rotation between parallel shafts. Each pair of externally meshing gears turns in opposite directions. The shafts carry rotation; bearings support those shafts and allow them to turn. The drawing’s shaft and bearing labels describe those roles; we do not add extra components to the physical scene.",
+          "start": 0,
+          "end": 22.75
+        }
+      ],
+      "transcript": "The smaller driver has twenty teeth and the larger driven gear has forty. Their meshing teeth transfer rotation between parallel shafts. Each pair of externally meshing gears turns in opposite directions. The shafts carry rotation; bearings support those shafts and allow them to turn. The drawing’s shaft and bearing labels describe those roles; we do not add extra components to the physical scene.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:54:26.427Z"
+    },
+    "gears:ratio": {
+      "lessonId": "gears",
+      "segmentId": "ratio",
+      "text": "Omega one divided by omega two equals N two divided by N one in magnitude. Omega is angular speed and N is tooth count. Forty divided by twenty equals two, so this pair reduces output speed to half the input magnitude. A signed description also includes a minus sign because external gears counter-rotate. Matching tooth pitch is necessary for a real mesh.",
+      "textHash": "a41071ee2dd66f0c90aeec6736bc703d275e5b869e73cfcfcb4621582982c38e",
+      "url": "/lessons/audio/gears-ratio.wav",
+      "sampleRate": 24000,
+      "duration": 24.38,
+      "cues": [
+        {
+          "text": "Omega one divided by omega two equals N two divided by N one in magnitude. Omega is angular speed and N is tooth count. Forty divided by twenty equals two, so this pair reduces output speed to half the input magnitude. A signed description also includes a minus sign because external gears counter-rotate. Matching tooth pitch is necessary for a real mesh.",
+          "start": 0,
+          "end": 24.38
+        }
+      ],
+      "transcript": " Omega one divided by omega two equals N two divided by N one in magnitude. Omega is angular speed and N is tooth count. Forty divided by twenty equals two, so this pair reduces output speed to half the input magnitude. A signed description also includes a minus sign because external gears counter-rotate. Matching tooth pitch is necessary for a real mesh.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:54:52.158Z"
+    },
+    "gears:power": {
+      "lessonId": "gears",
+      "segmentId": "power",
+      "text": "Power P equals torque tau times angular speed omega. In an ideal lossless transmission, input and output power agree, so halving speed would double torque. Real bearings and tooth contact cause losses. Our local gear runtime computes prescribed-speed kinematics and tooth-count ratios; it does not solve contact forces, inertia or torque. The power relationship is an ideal engineering explanation, not a torque measurement from this model.",
+      "textHash": "a07f006e3f6c99c30999d1c465c32399ec6ebac144090ad634cd4b47bedf567d",
+      "url": "/lessons/audio/gears-power.wav",
+      "sampleRate": 24000,
+      "duration": 28.85,
+      "cues": [
+        {
+          "text": "Power P equals torque tau times angular speed omega. In an ideal lossless transmission, input and output power agree, so halving speed would double torque. Real bearings and tooth contact cause losses. Our local gear runtime computes prescribed-speed kinematics and tooth-count ratios; it does not solve contact forces, inertia or torque. The power relationship is an ideal engineering explanation, not a torque measurement from this model.",
+          "start": 0,
+          "end": 28.85
+        }
+      ],
+      "transcript": "Power P equals torque tau times angular speed omega. In an ideal lossless transmission, input and output power agree, so halving speed would double torque. Real bearings and tooth contact cause losses. Our local gear runtime computes prescribed-speed kinematics and tooth count ratios; it does not solve contact forces, inertia or torque. The power relationship is an ideal engineering explanation, not a torque measurement from this model.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:55:22.525Z"
+    },
+    "gears:launch": {
+      "lessonId": "gears",
+      "segmentId": "launch",
+      "text": "I will select the gear diagram and launch the prepared twenty-to-forty pair. At a driver speed of one hundred and twenty revolutions per minute, the output magnitude is sixty. Then I will change the driven gear to sixty teeth. Its pitch radius and mesh position must change consistently. The output magnitude becomes forty revolutions per minute, still turning oppositely.",
+      "textHash": "5cea2b6b9e3425c1d93a9fafe9e28fdfab9d67f51fd32b09cc9cc680dce08e2f",
+      "url": "/lessons/audio/gears-launch.wav",
+      "sampleRate": 24000,
+      "duration": 22.56,
+      "cues": [
+        {
+          "text": "I will select the gear diagram and launch the prepared twenty-to-forty pair. At a driver speed of one hundred and twenty revolutions per minute, the output magnitude is sixty. Then I will change the driven gear to sixty teeth. Its pitch radius and mesh position must change consistently. The output magnitude becomes forty revolutions per minute, still turning oppositely.",
+          "start": 0,
+          "end": 22.56
+        }
+      ],
+      "transcript": "I will select the gear diagram and launch the prepared twenty-to-forty pair. At a driver speed of one hundred and twenty revolutions per minute, the output magnitude is sixty. Then I will change the driven gear to sixty teeth. Its pitch radius and mesh position must change consistently. The output magnitude becomes forty revolutions per minute, still turning oppositely.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:55:46.644Z"
+    },
+    "gears:result": {
+      "lessonId": "gears",
+      "segmentId": "result",
+      "text": "Driver120 RPM; driven60 teeth; output −40 RPM. Initially20:40 gave −60 RPM. Geometry preserves tooth module and moves the driven centre to keep the pitch circles meshing. This is ideal no-slip kinematics, not a torque/contact simulation.",
+      "textHash": "6fa598875fab82e9244828fe5c543c993a2b711e66b8a6032c3487e50e833470",
+      "url": "/lessons/audio/gears-result.wav",
+      "sampleRate": 24000,
+      "duration": 23.06,
+      "cues": [
+        {
+          "text": "Driver120 RPM; driven60 teeth; output −40 RPM. Initially20:40 gave −60 RPM. Geometry preserves tooth module and moves the driven centre to keep the pitch circles meshing. This is ideal no-slip kinematics, not a torque/contact simulation.",
+          "start": 0,
+          "end": 23.06
+        }
+      ],
+      "transcript": "Driver one hundred twenty RPM; driven sixty teeth; output negative forty RPM. Initially twenty to forty gave negative sixty RPM. Geometry preserves tooth module and moves the driven centre to keep the pitch circles meshing. This is ideal no-slip kinematics, not a torque/contact simulation.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:56:11.166Z"
+    },
+    "piston:parts": {
+      "lessonId": "piston",
+      "segmentId": "parts",
+      "text": "This six-part assembly contains a flywheel, crankshaft, connecting rod, wrist pin, piston crown and cylinder sleeve. The sleeve guides the piston. The wrist pin joins piston and rod; the rod transfers force to the offset crankpin. The crankshaft turns that force into a turning effect, while the flywheel stores rotational kinetic energy. This CAD reference demonstrates component arrangement rather than running engine physics.",
+      "textHash": "473345b024a6b6eb3f17d0911c6c767cd1bc0873197e899aa2f6f17ac8558a12",
+      "url": "/lessons/audio/piston-parts.wav",
+      "sampleRate": 24000,
+      "duration": 27.5,
+      "cues": [
+        {
+          "text": "This six-part assembly contains a flywheel, crankshaft, connecting rod, wrist pin, piston crown and cylinder sleeve. The sleeve guides the piston. The wrist pin joins piston and rod; the rod transfers force to the offset crankpin. The crankshaft turns that force into a turning effect, while the flywheel stores rotational kinetic energy. This CAD reference demonstrates component arrangement rather than running engine physics.",
+          "start": 0,
+          "end": 27.5
+        }
+      ],
+      "transcript": " This six-part assembly contains a flywheel, crankshaft, connecting rod, wrist pin, piston crown and cylinder sleeve. The sleeve guides the piston. The wrist pin joins piston and rod; the rod transfers force to the offset crankpin. The crankshaft turns that force into a turning effect, while the flywheel stores rotational kinetic energy. This CAD reference demonstrates component arrangement rather than running engine physics.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:56:40.223Z"
+    },
+    "piston:assembly": {
+      "lessonId": "piston",
+      "segmentId": "assembly",
+      "text": "Mount the flywheel and crankshaft on the main axis, fit the connecting rod to the crankpin, then join the piston using the wrist pin. Slide the cylinder sleeve on last in this teaching assembly. Enclosing the piston too early obstructs access for inserting the wrist pin. This is a model-specific assembly exercise; actual engine manufacturing procedures depend on the detailed design.",
+      "textHash": "eaa901d4692bde4ade9efa67ab130a4817db852dff5460a718b425b2806ea672",
+      "url": "/lessons/audio/piston-assembly.wav",
+      "sampleRate": 24000,
+      "duration": 23.470041666666667,
+      "cues": [
+        {
+          "text": "Mount the flywheel and crankshaft on the main axis, fit the connecting rod to the crankpin, then join the piston using the wrist pin. Slide the cylinder sleeve on last in this teaching assembly. Enclosing the piston too early obstructs access for inserting the wrist pin. This is a model-specific assembly exercise; actual engine manufacturing procedures depend on the detailed design.",
+          "start": 0,
+          "end": 23.470041666666667
+        }
+      ],
+      "transcript": "Mount the flywheel and crankshaft on the main axis, fit the connecting rod to the crankpin, then join the piston using the wrist pin. Slide the cylinder sleeve on last in this teaching assembly. Enclosing the piston too early obstructs access for inserting the wrist pin. This is a model-specific assembly exercise; actual engine manufacturing procedures depend on the detailed design.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:57:05.048Z"
+    },
+    "piston:force": {
+      "lessonId": "piston",
+      "segmentId": "force",
+      "text": "Force F equals pressure P times piston area A for uniform effective pressure. Torque tau equals force F times crank radius r times sine phi, where phi is the angle between force direction and crank radius. The same pressure produces more force with a larger area. A longer lever arm can produce more torque. Real gas force, rod angle, friction and changing pressure require additional analysis.",
+      "textHash": "5b6e5fbfca84ae3477c46ce7cc283554f7f0e7a61206129f4c42c92f8daf41ec",
+      "url": "/lessons/audio/piston-force.wav",
+      "sampleRate": 24000,
+      "duration": 29.310041666666667,
+      "cues": [
+        {
+          "text": "Force F equals pressure P times piston area A for uniform effective pressure. Torque tau equals force F times crank radius r times sine phi, where phi is the angle between force direction and crank radius. The same pressure produces more force with a larger area. A longer lever arm can produce more torque. Real gas force, rod angle, friction and changing pressure require additional analysis.",
+          "start": 0,
+          "end": 29.310041666666667
+        }
+      ],
+      "transcript": "Force F equals pressure P times piston area A for uniform effective pressure. Torque tau equals force F times crank radius r times sine phi, where phi is the angle between force direction and crank radius. The same pressure produces more force with a larger area. A longer lever arm can produce more torque. Real gas force, rod angle, friction and changing pressure require additional analysis.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:57:35.755Z"
+    },
+    "piston:launch": {
+      "lessonId": "piston",
+      "segmentId": "launch",
+      "text": "I will now open the prepared six-part CAD assembly and increase its exploded-view separation. The wrist pin and connecting interfaces become easier to inspect. This changes component display positions, not pressure or torque. After the explanation, use Rebuild quiz to practise teardown and reassembly; inspect each component and decide why its position and access matter.",
+      "textHash": "011efa0386e6015af6ba265e844412db225fad441d95c32d5056dfc2c8b48e0b",
+      "url": "/lessons/audio/piston-launch.wav",
+      "sampleRate": 24000,
+      "duration": 23.61,
+      "cues": [
+        {
+          "text": "I will now open the prepared six-part CAD assembly and increase its exploded-view separation. The wrist pin and connecting interfaces become easier to inspect. This changes component display positions, not pressure or torque. After the explanation, use Rebuild quiz to practise teardown and reassembly; inspect each component and decide why its position and access matter.",
+          "start": 0,
+          "end": 23.61
+        }
+      ],
+      "transcript": " I will now open the prepared six-part CAD assembly and increase its exploded-view separation. The wrist pin and connecting interfaces become easier to inspect. This changes component display positions, not pressure or torque. After the explanation, use Rebuild quiz to practise teardown and reassembly; inspect each component and decide why its position and access matter.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:58:00.859Z"
+    },
+    "piston:result": {
+      "lessonId": "piston",
+      "segmentId": "result",
+      "text": "Exploded view separates the six CAD parts to expose the wrist pin and joining surfaces. This is geometry inspection, not simulated combustion or a numerical torque experiment. Rebuild quiz uses the existing interactive assembly challenge.",
+      "textHash": "875666851f65b44a73f1b079940bdb96ba0924515703deaf11a850f38736b0ed",
+      "url": "/lessons/audio/piston-result.wav",
+      "sampleRate": 24000,
+      "duration": 15.87,
+      "cues": [
+        {
+          "text": "Exploded view separates the six CAD parts to expose the wrist pin and joining surfaces. This is geometry inspection, not simulated combustion or a numerical torque experiment. Rebuild quiz uses the existing interactive assembly challenge.",
+          "start": 0,
+          "end": 15.87
+        }
+      ],
+      "transcript": "Exploded view separates the six CAD parts to expose the wrist pin and joining surfaces. This is geometry inspection, not simulated combustion or a numerical torque experiment. Rebuild quiz uses the existing interactive assembly challenge.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:58:18.031Z"
+    },
+    "engine:structure": {
+      "lessonId": "engine",
+      "segmentId": "structure",
+      "text": "Two cylinders contain reciprocating pistons. Connecting rods transfer force to a common crankshaft. Timing gears coordinate valve actuation, while valves control gas exchange. This notebook sketch is a schematic of the bundled two-cylinder engine. Several detailed mesh-to-part mappings in its manifest are explicitly unverified; I will not present those guesses as confirmed identifications.",
+      "textHash": "2c8e9b6293ccf573e96541cbd5ee1dfed98898fea4bb84fd407f25a781265650",
+      "url": "/lessons/audio/engine-structure.wav",
+      "sampleRate": 24000,
+      "duration": 25.05,
+      "cues": [
+        {
+          "text": "Two cylinders contain reciprocating pistons. Connecting rods transfer force to a common crankshaft. Timing gears coordinate valve actuation, while valves control gas exchange. This notebook sketch is a schematic of the bundled two-cylinder engine. Several detailed mesh-to-part mappings in its manifest are explicitly unverified; I will not present those guesses as confirmed identifications.",
+          "start": 0,
+          "end": 25.05
+        }
+      ],
+      "transcript": "Two cylinders contain reciprocating pistons. Connecting rods transfer force to a common crankshaft. Timing gears coordinate valve actuation, while valves control gas exchange. This notebook sketch is a schematic of the bundled two-cylinder engine. Several detailed mesh-to-part mappings in its manifest are explicitly unverified; I will not present those guesses as confirmed identifications.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:58:44.681Z"
+    },
+    "engine:pressure": {
+      "lessonId": "engine",
+      "segmentId": "pressure",
+      "text": "For a piston with uniform effective pressure, force equals pressure times piston area. The turning effect is torque equals force times crank radius times sine phi. Phi is the angle between the effective force direction and crank radius. More cylinders can contribute work at different crank positions, smoothing power delivery depending on firing order and design. This CAD viewer does not calculate those combustion or timing dynamics.",
+      "textHash": "a8ffc983824d9c20b78044d5e1f5a58be392ff054764c2c8910b65c8d8c21b67",
+      "url": "/lessons/audio/engine-pressure.wav",
+      "sampleRate": 24000,
+      "duration": 27,
+      "cues": [
+        {
+          "text": "For a piston with uniform effective pressure, force equals pressure times piston area. The turning effect is torque equals force times crank radius times sine phi. Phi is the angle between the effective force direction and crank radius. More cylinders can contribute work at different crank positions, smoothing power delivery depending on firing order and design. This CAD viewer does not calculate those combustion or timing dynamics.",
+          "start": 0,
+          "end": 27
+        }
+      ],
+      "transcript": "For a piston with uniform effective pressure, force equals pressure times piston area. The turning effect is torque equals force times crank radius times sine phi. Phi is the angle between the effective force direction and crank radius. More cylinders can contribute work at different crank positions, smoothing power delivery depending on firing order and design. This CAD viewer does not calculate those combustion or timing dynamics.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T05:59:13.254Z"
+    },
+    "engine:work": {
+      "lessonId": "engine",
+      "segmentId": "work",
+      "text": "Rotational power is torque times angular speed. Gas expansion work W is the integral of pressure with respect to volume during expansion. Over a complete closed cycle, the net enclosed pressure-volume area gives ideal indicated cycle work. Not all combustion energy becomes shaft work: heat transfer, exhaust and friction cause losses. These equations explain energy transmission, but this display has no thermodynamic solver or measured pressure trace.",
+      "textHash": "f13c4ad70b410f2c82629f494ced859e10de5d2adef422fbf3973fea7eca10b4",
+      "url": "/lessons/audio/engine-work.wav",
+      "sampleRate": 24000,
+      "duration": 27.55,
+      "cues": [
+        {
+          "text": "Rotational power is torque times angular speed. Gas expansion work W is the integral of pressure with respect to volume during expansion. Over a complete closed cycle, the net enclosed pressure-volume area gives ideal indicated cycle work. Not all combustion energy becomes shaft work: heat transfer, exhaust and friction cause losses. These equations explain energy transmission, but this display has no thermodynamic solver or measured pressure trace.",
+          "start": 0,
+          "end": 27.55
+        }
+      ],
+      "transcript": "Rotational power is torque times angular speed. Gas expansion work W is the integral of pressure with respect to volume during expansion. Over a complete closed cycle, the net enclosed pressure-volume area gives ideal indicated cycle work. Not all combustion energy becomes shaft work: heat transfer, exhaust and friction cause losses. These equations explain energy transmission, but this display has no thermodynamic solver or measured pressure trace.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T06:01:45.062Z"
+    },
+    "engine:launch": {
+      "lessonId": "engine",
+      "segmentId": "launch",
+      "text": "I will open the bundled two-cylinder engine in Pearce and move the section plane through the assembly. A section cut reveals internal surfaces that the outer housing would obscure. This is a display operation on the CAD geometry. You can inspect verified components, explore the existing guided engine tour, or continue with the touch and mouse controls; no webcam gesture is required.",
+      "textHash": "44d68a1ba7713faa4375591680b407134e2daf5331ca766b342d61722405986f",
+      "url": "/lessons/audio/engine-launch.wav",
+      "sampleRate": 24000,
+      "duration": 22.940041666666666,
+      "cues": [
+        {
+          "text": "I will open the bundled two-cylinder engine in Pearce and move the section plane through the assembly. A section cut reveals internal surfaces that the outer housing would obscure. This is a display operation on the CAD geometry. You can inspect verified components, explore the existing guided engine tour, or continue with the touch and mouse controls; no webcam gesture is required.",
+          "start": 0,
+          "end": 22.940041666666666
+        }
+      ],
+      "transcript": "I will open the bundled two-cylinder engine in Pearce and move the section plane through the assembly. A section cut reveals internal surfaces that the outer housing would obscure. This is a display operation on the CAD geometry. You can inspect verified components, explore the existing guided engine tour, or continue with the touch and mouse controls; no webcam gesture is required.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T06:00:06.704Z"
+    },
+    "engine:result": {
+      "lessonId": "engine",
+      "segmentId": "result",
+      "text": "The section plane now reveals internal CAD surfaces. Use the existing engine tour for component context, observing its verification caveats. Section depth is a real viewer clipping parameter; it is not an engine operating condition.",
+      "textHash": "9081b5c3ebcb8dc102569e2161fdbccc31eff9472fa96f170d159f17f0f53bc1",
+      "url": "/lessons/audio/engine-result.wav",
+      "sampleRate": 24000,
+      "duration": 15.48,
+      "cues": [
+        {
+          "text": "The section plane now reveals internal CAD surfaces. Use the existing engine tour for component context, observing its verification caveats. Section depth is a real viewer clipping parameter; it is not an engine operating condition.",
+          "start": 0,
+          "end": 15.48
+        }
+      ],
+      "transcript": " The section plane now reveals internal CAD surfaces. Use the existing engine tour for component context, observing its verification caveats. Section depth is a real viewer clipping parameter; it is not an engine operating condition.",
+      "provider": "Gemini Live",
+      "model": "gemini-3.8-live",
+      "voice": "Aoede",
+      "generatedAt": "2026-11-29T06:00:23.670Z"
+    }
+  }
+}

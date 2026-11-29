@@ -20,6 +20,7 @@ const server = spawn(
     cwd: process.cwd(),
     env: {
       ...process.env,
+      MARKR_VITE_CACHE_DIR: 'node_modules/.vite-auth-smoke',
       VITE_AUTH0_DOMAIN: domain,
       VITE_AUTH0_CLIENT_ID: clientId,
     },

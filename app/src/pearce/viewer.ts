@@ -52,6 +52,8 @@ function measureLayoutSize(el: HTMLElement): { width: number; height: number } {
   return { width: Math.max(1, rect.width), height: Math.max(1, rect.height) }
 }
 
+// Exact colours and tile spacing from WorkshopGrid; surfaces are visual only.
+const WORKSHOP_ENV = { background: 0x101010, floor: 0x111111, grid: 0xe2e5eb, wallGrid: 0xf0f0f2, tile: 0.16 }
 const THEME_BG: Record<RenderMode, number> = {
   paper: 0xecebe6,
   machined: 0xedeae3,
@@ -80,6 +82,7 @@ export class PearceStageViewer {
   private styledRecords: StyledMeshRecord[] = []
   private floorGridMesh: THREE.Mesh
   private floorGrid: THREE.ShaderMaterial
+  private workshopWall: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
 
   private targetQuat = new THREE.Quaternion()
   private targetPos = new THREE.Vector3(0, 0, 0)
@@ -219,19 +222,34 @@ export class PearceStageViewer {
     keyLight.position.set(-3.5, 4.5, 4.0)
     this.scene.add(keyLight)
 
-    const rimLight = new THREE.DirectionalLight(0xe4ecf8, 1.45)
+    const fillLight = new THREE.DirectionalLight(0xd5dce6, 0.7)
+    fillLight.position.set(4, 1, 3)
+    this.scene.add(fillLight)
+
+    const rimLight = new THREE.DirectionalLight(0xf5f7ff, 1.45)
     rimLight.position.set(3.8, 2.2, -4.5)
     this.scene.add(rimLight)
 
     this.materials = new ChalkCadMaterials(this.section.plane)
     this.materials.syncClipPlane(this.section.plane, false)
+    this.section.setDarkTheme(true)
 
     this.floorGrid = this.createFloorGrid()
     this.floorGridMesh = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), this.floorGrid)
     this.floorGridMesh.rotation.x = -Math.PI / 2
     this.floorGridMesh.position.y = -1.25
     this.floorGridMesh.raycast = () => {}
+    this.floorGridMesh.renderOrder = -101
     this.scene.add(this.floorGridMesh)
+    const wallMaterial = this.createFloorGrid()
+    wallMaterial.uniforms.uBase.value.setHex(WORKSHOP_ENV.background)
+    wallMaterial.uniforms.uColor.value.setHex(WORKSHOP_ENV.wallGrid)
+    wallMaterial.uniforms.uOpacity.value = 0.038
+    this.workshopWall = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), wallMaterial)
+    this.workshopWall.position.z = -1.8
+    this.workshopWall.raycast = () => {}
+    this.workshopWall.renderOrder = -102
+    this.scene.add(this.workshopWall)
 
     this.pivot.add(this.modelContainer)
     this.scene.add(this.pivot)
@@ -492,33 +510,47 @@ export class PearceStageViewer {
   private createFloorGrid(): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
       uniforms: {
-        uColor: { value: new THREE.Color(0x465675) },
-        uOpacity: { value: 0.11 },
+        uColor: { value: new THREE.Color(WORKSHOP_ENV.grid) },
+        uBase: { value: new THREE.Color(WORKSHOP_ENV.floor) },
+        uOpacity: { value: 0.085 },
+        uSolid: { value: 1 },
+        uDensity: { value: 1 / WORKSHOP_ENV.tile },
       },
       vertexShader: /* glsl */ `
-        varying vec2 vWorldXZ;
+        varying vec2 vGridCoord;
         void main() {
           vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldXZ = wp.xz;
+          vGridCoord = position.xy;
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
       fragmentShader: /* glsl */ `
         uniform vec3 uColor;
         uniform float uOpacity;
-        varying vec2 vWorldXZ;
+        uniform float uSolid;
+        uniform float uDensity;
+        uniform vec3 uBase;
+        varying vec2 vGridCoord;
         void main() {
-          vec2 coord = vWorldXZ * 2.5;
+          vec2 coord = vGridCoord * uDensity;
           vec2 grid = abs(fract(coord - 0.5) - 0.5) / fwidth(coord);
           float line = 1.0 - min(min(grid.x, grid.y), 1.0);
-          float dist = length(vWorldXZ);
-          float fade = smoothstep(5.5, 0.8, dist);
-          float a = line * fade * uOpacity;
-          if (a < 0.002) discard;
-          gl_FragColor = vec4(uColor, a);
+          float dist = length(vGridCoord);
+          float fade = 1.0 - smoothstep(0.8, 5.5, dist);
+          float a = line * mix(fade, 1.0, uSolid) * uOpacity;
+          // Match the standard Workshop line material's display-space alpha blend.
+          vec3 base = linearToOutputTexel(vec4(uBase, 1.0)).rgb;
+          vec3 ink = linearToOutputTexel(vec4(uColor, 1.0)).rgb;
+          if (uSolid > 0.5) gl_FragColor = vec4(mix(base, ink, a), 1.0);
+          else {
+            if (a < 0.002) discard;
+            gl_FragColor = vec4(ink, a);
+          }
         }
       `,
-      transparent: true,
+      transparent: false,
+      toneMapped: false,
+      depthTest: false,
       depthWrite: false,
     })
   }
@@ -1261,9 +1293,11 @@ export class PearceStageViewer {
   captureTransparentSnapshot(): string {
     const prevBg = this.scene.background
     const prevGrid = this.floorGridMesh.visible
+    const prevWall = this.workshopWall.visible
     const prevFrame = this.section.frameGroup.visible
     this.scene.background = null
     this.floorGridMesh.visible = false
+    this.workshopWall.visible = false
     this.section.frameGroup.visible = false
     this.renderer.setClearColor(0x000000, 0)
     this.renderer.clear()
@@ -1291,6 +1325,7 @@ export class PearceStageViewer {
 
     this.scene.background = prevBg
     this.floorGridMesh.visible = prevGrid
+    this.workshopWall.visible = prevWall
     this.section.frameGroup.visible = prevFrame
     this.renderer.render(this.scene, this.camera)
     return dataUrl
@@ -2036,6 +2071,8 @@ export class PearceStageViewer {
     this.section.dispose()
     this.floorGridMesh.geometry.dispose()
     this.floorGrid.dispose()
+    this.workshopWall.geometry.dispose()
+    this.workshopWall.material.dispose()
     this.renderer.dispose()
     try {
       this.renderer.forceContextLoss()

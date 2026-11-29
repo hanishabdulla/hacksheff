@@ -27,9 +27,9 @@ export function JudgeOnboarding({
   if (!visible) return null
 
   const items = [
-    { key: 'grabTurn', label: 'Grab & turn', hint: 'Pinch, then move your hand', done: steps.grabTurn },
-    { key: 'openMenu', label: 'Open the mode menu', hint: 'Face your palm forward · hold 0.6s', done: steps.openMenu },
-    { key: 'pullApart', label: 'Pull the assembly apart', hint: 'Choose Explode · pinch with both hands', done: steps.pullApart },
+    { key: 'grabTurn', label: 'Rotate the view', hint: 'Drag with touch or mouse, or pinch and move a hand', done: steps.grabTurn },
+    { key: 'openMenu', label: 'Choose a mode', hint: 'Use View, Explode, Section or Inspect below', done: steps.openMenu },
+    { key: 'pullApart', label: 'Pull the assembly apart', hint: 'Use the Explode slider, or pinch with both hands', done: steps.pullApart },
   ] as const
 
   const completedCount = items.filter((item) => item.done).length
@@ -42,7 +42,7 @@ export function JudgeOnboarding({
       <div className="cp-onboarding-head">
         <div className="cp-onboarding-title">
           <Hand size={15} aria-hidden="true" />
-          <strong>{allDone ? 'You’re ready to explore' : handsActive ? 'Gesture controls' : 'Raise your hand'}</strong>
+          <strong>{allDone ? 'You’re ready to explore' : handsActive ? 'Gesture controls' : 'Explore your model'}</strong>
         </div>
         <div className="cp-onboarding-meta">
           <span className="cp-onboarding-progress">{completedCount}/3</span>

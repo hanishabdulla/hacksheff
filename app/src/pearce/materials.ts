@@ -12,7 +12,7 @@ const MAX_EDGE_TRIANGLES = 180_000
 
 /**
  * Chalk-harmonized technical CAD materials:
- * - paper (default): warm alabaster solids + graphite ink lines matching Chalk's notebook sheet
+ * - paper (default): neutral ceramic solids and graphite edges in the black scientific Workshop
  * - machined: satin anodized aluminum on warm studio stone
  * - blueprint: Chalk's slate-navy (#34425c) architectural drafting view with white CAD lines
  * - xray: dark monochrome Fresnel hologram for deep internal assembly inspection
@@ -49,7 +49,7 @@ export class ChalkCadMaterials {
     this.clippingPlanes = [clippingPlane]
 
     this.paperMat = new THREE.MeshLambertMaterial({
-      color: 0xfbf9f4,
+      color: 0xe3e5e8,
       polygonOffset: true,
       polygonOffsetFactor: 1.5,
       polygonOffsetUnits: 1.5,

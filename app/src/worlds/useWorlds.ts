@@ -49,6 +49,7 @@ interface Options {
     spatial?: SpatialWidgetPreset | null,
     prompt?: string
   ) => void
+  onPreparedLaunch?: (selection: DiagramSelection, prompt: string) => Promise<boolean>
   onInterrupt?: () => void
 }
 /**
@@ -142,6 +143,10 @@ export function useWorlds(options: Options) {
           'The selected content was removed. Select a complete diagram again.',
         )
         return
+      }
+      if (!audio && current.onPreparedLaunch) {
+        try { if (await current.onPreparedLaunch(selection, prompt)) { setBusy(false); setMessage('Prepared local model ready. Open its attachment.'); return } }
+        catch (error) { setBusy(false); setMessage(error instanceof Error ? error.message : 'Prepared model unavailable.'); return }
       }
       if (/3D inspection|Pearce/i.test(prompt) && current.onInspect) {
         gate.current.cancel()

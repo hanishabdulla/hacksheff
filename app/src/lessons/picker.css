@@ -1,0 +1,10 @@
+.lesson-picker { border: 1px solid #8884; border-radius: 12px; padding: 16px; margin: 16px 0; color: inherit; min-width: 0; }
+.lesson-picker legend { font-size: 13px; font-weight: 600; padding: 0 6px; }
+.lesson-picker-options { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 16px; }
+.lesson-picker-options label { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; cursor: pointer; }
+.lesson-picker input { width: 18px; height: 18px; accent-color: #d85b2a; }
+.lesson-picker button { padding: 10px 16px; border: 1px solid #8885; border-radius: 8px; background: #222; color: #fff; cursor: pointer; }
+.lesson-picker button:disabled { opacity: .45; cursor: default; }
+.lesson-picker small { display: block; margin-top: 10px; opacity: .7; font-size: 12px; }
+.library-popover .lesson-picker-options { display: grid; gap: 2px; }
+.library-popover:has(.lesson-picker) { max-height: 75vh; overflow-y: auto; }

@@ -1,3 +1,4 @@
+import { ENGLISH_ONLY } from './language'
 import {
   GoogleGenAI,
   Modality,
@@ -245,7 +246,7 @@ export class ChalkSession {
         config: {
           responseModalities: [Modality.AUDIO],
           systemInstruction: {
-            parts: [{ text: buildSystemPrompt(this.tutorStyle) }],
+            parts: [{ text: (buildSystemPrompt(this.tutorStyle) + '\n' + ENGLISH_ONLY) }],
           },
           tools: [{ functionDeclarations: CANVAS_TOOLS }],
           speechConfig: {
@@ -497,7 +498,7 @@ export class ChalkSession {
         contents,
         config: {
           abortSignal: input.signal,
-          systemInstruction: buildSystemPrompt(this.tutorStyle),
+          systemInstruction: (buildSystemPrompt(this.tutorStyle) + '\n' + ENGLISH_ONLY),
           tools: [{ functionDeclarations: CANVAS_TOOLS }],
           temperature: 0.35,
           thinkingConfig: this.flashModel.includes('gemini-3') ? { thinkingLevel: ThinkingLevel.LOW } : undefined,
@@ -548,7 +549,7 @@ export class ChalkSession {
           ],
           config: {
             abortSignal: input.signal,
-            systemInstruction: buildSystemPrompt(this.tutorStyle),
+            systemInstruction: (buildSystemPrompt(this.tutorStyle) + '\n' + ENGLISH_ONLY),
             temperature: 0.4,
             thinkingConfig: this.flashModel.includes('gemini-3') ? { thinkingLevel: ThinkingLevel.LOW } : undefined,
           },

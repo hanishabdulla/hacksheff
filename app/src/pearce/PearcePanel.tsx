@@ -1,5 +1,7 @@
+import { HoldToTalk } from '../ai/HoldToTalk'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  Maximize2, Mic,
   AlertTriangle,
   Camera,
   Eye,
@@ -305,7 +307,7 @@ export function PearcePanel({
   const viewerRef = useRef<PearceStageViewer | null>(null)
   const trackerRef = useRef<HandTracker | null>(null)
   const gesturesRef = useRef<GestureEngine | null>(null)
-  gesturesRef.current ??= new GestureEngine()
+  gesturesRef.current ??= new GestureEngine({ secondaryMenus: false, directManipulation: true })
   const hudRef = useRef<PearceHudRenderer | null>(null)
   const radialMenuRef = useRef<RadialMenuHandle | null>(null)
   const sfxRef = useRef<MicroSfx | null>(null)
@@ -372,6 +374,7 @@ export function PearcePanel({
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('VIEW')
   const [trackingState, setTrackingState] = useState<'off' | 'loading' | 'live' | 'error'>('off')
   const [trackingNote, setTrackingNote] = useState('')
+  const [secondaryGestureMenus, setSecondaryGestureMenus] = useState(false)
   const [handsCount, setHandsCount] = useState(0)
   const [activeAction, setActiveAction] = useState<ActiveAction>('idle')
   const [statusLine, setStatusLine] = useState('Drag to orbit · enable hands for air control')
@@ -385,6 +388,8 @@ export function PearcePanel({
   const [loadError, setLoadError] = useState('')
   const [contextLost, setContextLost] = useState(false)
   const [sectionNorm, setSectionNorm] = useState(0.48)
+  const [explodeNorm, setExplodeNorm] = useState(0)
+  const explodeEditingUntil = useRef(0)
   const [selectedCatalogId, setSelectedCatalogId] = useState<string>('')
   const [draggingFile, setDraggingFile] = useState(false)
   const lastUiSyncValuesRef = useRef({
@@ -1102,6 +1107,10 @@ export function PearcePanel({
       if (now - lastUiSync > 90) {
         lastUiSync = now
         const last = lastUiSyncValuesRef.current
+        if (now > explodeEditingUntil.current) {
+          const amount = Math.round(viewer.explodeFactor * 1000) / 1000
+          setExplodeNorm(current => Math.abs(current - amount) > .002 ? amount : current)
+        }
         if (last.handsCount !== snap.activeCount) {
           last.handsCount = snap.activeCount
           setHandsCount(snap.activeCount)
@@ -1551,6 +1560,9 @@ export function PearcePanel({
   }
 
   const handleInteractionMode = (mode: InteractionMode) => {
+    onboardingDoneRef.current.openMenu = true
+    setOnboardingSteps({ ...onboardingDoneRef.current })
+    gesturesRef.current?.reset()
     setInteractionMode(mode)
     viewerRef.current?.setInteractionMode(mode)
     if (mode === 'SECTION' && viewerRef.current) {
@@ -1823,6 +1835,11 @@ export function PearcePanel({
       className={`pearce-panel markr-workspace ${isDark ? 'is-dark-stage' : ''}`}
       data-theme={isDark ? 'dark' : 'light'}
       data-appearance={appearance}
+      data-lesson-workspace="cad"
+      data-ready={!loadingText && !stageError && !loadError && !contextLost && parts.length > 0 && !!viewerRef.current ? 'true' : 'false'}
+      data-model-title={modelTitle}
+      data-explode-amount={explodeNorm.toFixed(3)}
+      data-section-amount={sectionNorm.toFixed(3)}
       onDragOver={(e) => {
         e.preventDefault()
         setDraggingFile(true)
@@ -1924,12 +1941,35 @@ export function PearcePanel({
           </div>
         )}
 
+        {interactionMode === 'EXPLODE' && !stageError && (
+          <div className="pearce-section-slider" role="group" aria-label="Exploded view separation">
+            <Maximize2 size={13} />
+            <label htmlFor="pearce-explode-range">Explode</label>
+            <input
+              id="pearce-explode-range"
+              data-lesson-control="cad-explode"
+              type="range" min={0} max={1} step={0.01}
+              value={explodeNorm}
+              aria-label="Exploded view separation"
+              onChange={(event) => {
+                const next = Number(event.target.value)
+                explodeEditingUntil.current = performance.now() + 350
+                setExplodeNorm(next)
+                viewerRef.current?.setExplodeAmount(next)
+                liveVoiceRef.current.notifyInteraction(`Student adjusted exploded view separation to ${Math.round(next * 100)}%.`)
+              }}
+            />
+            <output>{Math.round(explodeNorm * 100)}%</output>
+          </div>
+        )}
+
         {interactionMode === 'SECTION' && !stageError && (
           <div className="pearce-section-slider" role="group" aria-label="Cross-section height">
             <Scissors size={13} />
             <label htmlFor="pearce-section-range">Slice</label>
             <input
               id="pearce-section-range"
+              data-lesson-control="cad-section"
               type="range"
               min={0.05}
               max={0.95}
@@ -2256,6 +2296,7 @@ export function PearcePanel({
               {parts.map((p) => (
                 <div
                   key={p.id}
+                  data-part-name={p.name}
                   role="button"
                   tabIndex={0}
                   className={`pearce-part-row ${!p.visible ? 'hidden-part' : ''} ${
@@ -2359,6 +2400,29 @@ export function PearcePanel({
             hoverKeepUntilRef.current = performance.now() + 600
           }}
         >
+          <HoldToTalk
+            className={`pearce-btn live3d-trigger-btn ${liveVoice.isActive ? 'active' : ''}`}
+            recording={liveVoice.recording} onPress={liveVoice.pressToTalk} onRelease={liveVoice.releaseToTalk} onCancel={liveVoice.cancelTalk}
+            title="Real-time voice conversation with markr while it watches your 3D view"
+          >
+            <span
+              className={`live3d-trigger-dot ${
+                liveVoice.status === 'listening' || liveVoice.status === 'speaking' || liveVoice.status === 'muted'
+                  ? 'is-live'
+                  : liveVoice.status === 'connecting'
+                    ? 'is-connecting'
+                    : ''
+              }`}
+            />
+            <Mic size={14} />
+            <span>
+              {liveVoice.status === 'connecting'
+                ? 'Connecting…'
+                : liveVoice.recording
+                  ? 'Recording · release to send'
+                  : 'Hold to talk'}
+            </span>
+          </HoldToTalk>
           {activePartTarget && !partsOpen && (
             <button
               type="button"
