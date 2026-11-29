@@ -1,6 +1,6 @@
 # Chalk pendulum worlds
 
-The current notebook-first shell, attachment persistence, modal viewers and ElevenLabs proxy are described in [Notebook redesign](NOTEBOOK_REDESIGN.md). The split-screen integration and motion timeline below describe the previous implementation and have been superseded by inline attachments.
+The current notebook-first shell, attachment persistence, modal viewers and Gemini Live voice are described in [Notebook redesign](NOTEBOOK_REDESIGN.md). The split-screen integration and motion timeline below describe the previous implementation and have been superseded by inline attachments.
 
 The student selects a sketch and asks Chalk to explain it, simulate it, or do both. The selection adapter captures the drawing once. The interpreter returns a message and, when simulation is warranted, initial conditions for a single or double pendulum. Physics and rendering can both work from a hand-authored scene while the interpreter is under development.
 

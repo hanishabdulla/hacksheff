@@ -202,7 +202,7 @@ test('recovers from corrupt storage, quota errors and unavailable storage withou
 const ORIGIN = 'https://chalk.test'
 const policyCases: Array<[string, string, string | undefined, CachePolicy]> = [
   ['GET', '/api/gemini', undefined, 'bypass'],
-  ['GET', '/api/tts', undefined, 'bypass'],
+  ['GET', '/api/live-token', undefined, 'bypass'],
   ['POST', '/api/gemini', undefined, 'bypass'],
   ['POST', '/models/GearboxAssy.glb', undefined, 'bypass'],
   ['PUT', '/assets/index.js', undefined, 'bypass'],

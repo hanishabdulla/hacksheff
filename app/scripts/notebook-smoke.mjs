@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { mockLiveAudio } from './mock-live-audio.mjs'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -25,14 +26,14 @@ await context.addInitScript(() => {
   localStorage.setItem('chalk-auto-listen', 'true')
 })
 const page = await context.newPage()
-await page.route('**/api/session', route => route.fulfill({ json: { authenticated: true, configured: true, requiresCode: false, csrfToken: 'test-csrf', gemini: true, tts: true } }))
+await page.route('**/api/session', route => route.fulfill({ json: { authenticated: true, configured: true, requiresCode: false, csrfToken: 'test-csrf', gemini: true, live: true } }))
 page.setDefaultTimeout(15000)
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 const output = resolve('artifacts/browser')
 mkdirSync(output, { recursive: true })
 const calls = [],
-  tts = []
+  speech = []
 let nextScene,
   intent = 'explain'
 const message =
@@ -63,34 +64,8 @@ await page.route('**/api/gemini', async (route) => {
     },
   })
 })
-// Deterministic browser audio transport. This is NOT the real ElevenLabs verification.
-const wav = Buffer.alloc(44 + 44100 * 2 * 5)
-wav.write('RIFF')
-wav.writeUInt32LE(wav.length - 8, 4)
-wav.write('WAVEfmt ', 8)
-wav.writeUInt32LE(16, 16)
-wav.writeUInt16LE(1, 20)
-wav.writeUInt16LE(1, 22)
-wav.writeUInt32LE(44100, 24)
-wav.writeUInt32LE(88200, 28)
-wav.writeUInt16LE(2, 32)
-wav.writeUInt16LE(16, 34)
-wav.write('data', 36)
-wav.writeUInt32LE(wav.length - 44, 40)
-await page.route('**/api/tts', async (route) => {
-  const { text } = route.request().postDataJSON()
-  tts.push(text)
-  await route.fulfill({
-    json: {
-      audio_base64: wav.toString('base64'),
-      alignment: {
-        characters: [...text],
-        character_start_times_seconds: [...text].map((_, i) => i * 0.045),
-        character_end_times_seconds: [...text].map((_, i) => (i + 1) * 0.045),
-      },
-    },
-  })
-})
+// Mocked Live native audio; real SDK WebSocket and Web Audio playback.
+await mockLiveAudio(context, text => speech.push(text))
 async function uploadImageFixture() {
   await page.getByRole('button', { name: 'Insert image', exact: true }).click()
   await page.locator('input[type=file]').setInputFiles({
@@ -173,10 +148,10 @@ try {
       (p) => p.inlineData?.mimeType === 'audio/wav' && p.inlineData.data.length > 1000
     )
   )
-  assert.equal(tts.length, 1)
+  assert.equal(speech.length, 1)
   await page.screenshot({ path: resolve(output, 'notebook-subtitles.png') })
   console.log(
-    '[browser] Tap-to-speak, real AudioWorklet WAV, selected PNG, mocked Gemini routing and aligned playback verified'
+    '[browser] Tap-to-speak, real AudioWorklet WAV, selected PNG, mocked Gemini routing and Live native audio playback verified'
   )
   // Attachment generation uses the same validated scene graph; the notebook stays full width.
   nextScene = await page.evaluate(async () =>
@@ -242,12 +217,12 @@ try {
       (n) => n.getAttribute('aria-label') === 'Explain Fixed pivot' && n.style.opacity === '1'
     )
   )
-  const speechBefore = tts.length
+  const speechBefore = speech.length
   await annotation.click()
   await page.waitForFunction(() =>
     document.querySelector('.tutor-subtitles')?.classList.contains('speaking')
   )
-  assert.equal(tts.length, speechBefore + 1)
+  assert.equal(speech.length, speechBefore + 1)
   assert.ok(
     await page
       .locator('.tutor-subtitles')

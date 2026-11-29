@@ -67,6 +67,7 @@ export class AudioEngine {
   private analyserBuf = new Uint8Array(128)
 
   private nextStartTime = 0
+  private lastChunkStartTime = 0
   private activeSources = new Set<AudioBufferSourceNode>()
   private recordedChunks: Int16Array[] = []
   private isCapturing = false
@@ -273,6 +274,7 @@ export class AudioEngine {
     const now = this.ctx.currentTime
     const startAt = Math.max(now + 0.015, this.nextStartTime)
     this.nextStartTime = startAt + audioBuffer.duration
+    this.lastChunkStartTime = startAt
 
     if (this.activeSources.size === 0) {
       this.onPlaybackStateChange?.(true)
@@ -286,6 +288,8 @@ export class AudioEngine {
     }
     src.start(startAt)
   }
+
+  getPlaybackLeadMs(): number { return this.ctx ? Math.max(0, this.lastChunkStartTime - this.ctx.currentTime) * 1000 : 0 }
 
   stopPlayback(): void {
     for (const src of this.activeSources) {
@@ -305,6 +309,25 @@ export class AudioEngine {
       }
     }
     this.onPlaybackStateChange?.(false)
+  }
+
+  /** Release a finished Live session's WebAudio resources (important for Safari's context limit). */
+  dispose(): void {
+    this.onPlaybackStateChange = null
+    this.onPcmChunk = null
+    this.onMicRms = null
+    this.stopPlayback()
+    this.releaseMic()
+    this.gainNode?.disconnect()
+    this.analyser?.disconnect()
+    if (this.ctx) {
+      this.ctx.onstatechange = null
+      void this.ctx.close().catch(() => {})
+    }
+    this.ctx = null
+    this.gainNode = null
+    this.analyser = null
+    this.workletLoaded = false
   }
 
   getPlaybackLevel(): number {

@@ -1,4 +1,4 @@
-import { Type, type FunctionDeclaration } from '@google/genai'
+import { Behavior, Type, type FunctionDeclaration } from '@google/genai'
 
 export const CANVAS_TOOLS: FunctionDeclaration[] = [
   {
@@ -213,3 +213,39 @@ STRICT RULES FOR EVERY TURN:
 4. ALWAYS call \`highlight\`, \`draw_arrow\`, or \`add_note\` when pointing out or annotating something drawn on the board.
 5. NEVER say pixel coordinates or tool names aloud.`
 }
+
+/** Page tutoring tools never expose student-content mutation or model-selected annotation colours. */
+export const NOTEBOOK_LIVE_TOOLS: FunctionDeclaration[] = [{
+  name: 'annotate_page',
+  behavior: Behavior.NON_BLOCKING,
+  description: 'Teach visually with varied marks: highlight key terms, write short handwritten notes/equations, and draw small explanatory sketches in nearby whitespace. Circles alone are usually insufficient. Progressively draw 1–6 useful marks grounded in existing student page content. Batch related marks together. Each mark needs spokenCue: the exact short phrase you will say while explaining this target. The tool grounds and queues marks, then returns so you can speak; drawing waits for each phrase in audio playback. Targets are exact visual descriptions, resolved against the whole page image. Notes go in whitespace. No student content can be changed. Colours are controlled exclusively by the active conversation.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      marks: { type: Type.ARRAY, items: {
+        type: Type.OBJECT,
+        properties: {
+          kind: { type: Type.STRING, enum: ['highlight', 'note', 'sketch', 'arrow', 'underline', 'circle', 'box', 'freehand'] },
+          target: { type: Type.STRING, description: 'Exact existing student content and its location, without ambiguity.' },
+          spokenCue: { type: Type.STRING, description: 'Short phrase you will say verbatim in the sentence explaining this target. Required for timing the pen with speech.' },
+          quote: { type: Type.STRING, description: 'For typed/handwritten-font text: exact verbatim expression or words on the page, preserving spacing.' },
+          targetId: { type: Type.STRING, description: 'The existing student text shape ID from page context, when known.' },
+          toTarget: { type: Type.STRING, description: 'Exact destination content, required for arrows.' },
+          text: { type: Type.STRING, description: 'Short handwritten note or equation, max 180 characters. Prefer readable words and standard mathematical symbols.' },
+          strokes: { type: Type.ARRAY, items: { type: Type.ARRAY, items: { type: Type.ARRAY, items: { type: Type.NUMBER } } }, description: 'For sketch: 1–12 pen strokes, each 2–64 [x,y] pairs in 0..1000 coordinates inside a blank 220x140 area beside the grounded target. Draw a meaningful small teaching diagram such as a force arrow, curve or simple mechanism; no decorative scribbles.' },
+          points: { type: Type.ARRAY, items: { type: Type.ARRAY, items: { type: Type.NUMBER } }, description: 'For freehand: 2–100 [x,y] pairs, each 0..1000 in a blank 220x140 sketch area beside the target. Never draw over student content or use viewport coordinates.' },
+        }, required: ['kind', 'target', 'spokenCue'],
+      } },
+    }, required: ['marks'],
+  },
+}, {
+  name: 'point_to',
+  behavior: Behavior.NON_BLOCKING,
+  description: 'Guide the glowing tutor cursor to an exact existing page target while explaining it, without adding ink. Prepare before saying spokenCue. Use between teaching marks to follow the relevant concepts.',
+  parameters: { type: Type.OBJECT, properties: {
+    target: { type: Type.STRING, description: 'Exact existing content and its location.' },
+    spokenCue: { type: Type.STRING, description: 'Short phrase you will say verbatim when explaining this target.' },
+    quote: { type: Type.STRING, description: 'Exact verbatim notebook text when available.' },
+    targetId: { type: Type.STRING, description: 'Existing student text shape ID from page context, when known.' },
+  }, required: ['target', 'spokenCue'] },
+}]

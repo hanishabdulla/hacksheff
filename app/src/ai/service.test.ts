@@ -16,7 +16,7 @@ const unlocked = {
   requiresCode: false,
   csrfToken: 'session-specific-csrf',
   gemini: true,
-  tts: true,
+  live: true,
 }
 async function unlock() {
   const original = globalThis.fetch
@@ -159,7 +159,7 @@ test('provider details stay private, error statuses remain actionable, and exter
     () => createAIClient({ baseUrl: 'https://untrusted.example/api/gemini' }),
     /same-origin/
   )
-  await assert.rejects(authenticatedFetch('//untrusted.example/api/tts'), /same-origin/)
+  await assert.rejects(authenticatedFetch('//untrusted.example/api/live-token'), /same-origin/)
 })
 
 test('shared authenticated response keeps cancellation active after headers while its body is read', async () => {
@@ -176,7 +176,7 @@ test('shared authenticated response keeps cancellation active after headers whil
       })
     )
   try {
-    const response = await authenticatedFetch('/api/tts', { signal: controller.signal })
+    const response = await authenticatedFetch('/api/live-token', { signal: controller.signal })
     const body = response.json()
     controller.abort()
     await assert.rejects(body, { name: 'AbortError' })
@@ -192,7 +192,7 @@ test('shared authenticated response retains its deadline through a stalled body'
   globalThis.fetch = async () => new Response(new ReadableStream({ start() {} }))
   t.mock.timers.enable({ apis: ['setTimeout'] })
   try {
-    const response = await authenticatedFetch('/api/tts')
+    const response = await authenticatedFetch('/api/live-token')
     const body = response.json()
     t.mock.timers.tick(60_001)
     await assert.rejects(body, (error) => error instanceof AIServiceError && error.status === 504)
@@ -209,7 +209,7 @@ test('an expired signed session notifies the UI so remote access can be unlocked
   const unsubscribe = subscribeDemoSession((value) => states.push(value))
   globalThis.fetch = async () => Response.json({ error: 'expired' }, { status: 401 })
   try {
-    const response = await authenticatedFetch('/api/tts')
+    const response = await authenticatedFetch('/api/live-token')
     await response.json()
     assert.equal(states.at(-1)?.authenticated, false)
   } finally {
@@ -231,7 +231,7 @@ test('a stale unauthorized reply cannot invalidate a newly unlocked session', as
           finish = resolve
         })
   try {
-    const old = authenticatedFetch('/api/tts')
+    const old = authenticatedFetch('/api/live-token')
     await ensureDemoSession('private-code')
     finish(Response.json({ error: 'expired previous session' }, { status: 401 }))
     await (await old).json()

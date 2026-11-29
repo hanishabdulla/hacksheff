@@ -20,7 +20,7 @@ export interface DemoSession {
   requiresCode: boolean
   csrfToken?: string
   gemini: boolean
-  tts: boolean
+  live: boolean
 }
 export class AIServiceError extends Error {
   constructor(
@@ -180,7 +180,7 @@ async function authorized(
     publishSession(session ? { ...session, authenticated: false, csrfToken: undefined } : null)
   return response
 }
-/** Shared by Gemini and ElevenLabs. No API key or shared demo secret is stored in the browser. */
+/** Shared by Gemini generation and Live token requests. No API key or shared demo secret is stored in the browser. */
 export async function authenticatedFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const controller = new AbortController(),
     signal = init.signal

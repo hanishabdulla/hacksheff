@@ -1,3 +1,67 @@
+# Supplied cursor and reliable AI handwriting — 29 November 2026
+
+Working branch **feat/chalk-layers-gemini-live**, based on **7fec273**. User supplied `/Users/joe/Downloads/cursor.png` and requested fixing intermittent glitching/missing AI notes, sketches and scribbles with minimal testing. No push or main merge in this pass.
+
+- `app/public/cursors/chalk-cursor.png` is the exact unmodified supplied transparent PNG. `TutorPointer.tsx` and `layers.css` use it with the correct tip offset, existing fade/movement and restrained palette glow.
+- Reproduced a154-character note producing **4,447** fragmented paths: `ChalkMarkShape.tsx` correctly refuses more than1,600 paths, so the old note silently disappeared. Fixed skeleton graph tracing in `notebookHandwriting.ts` to omit diagonal shortcuts at orthogonal corners. The same note now has **287** coherent paths. New notes use pen version3; `refreshLettering.ts` upgrades completed saved AI notes while retaining IDs, colour, ownership and student ink.
+- `annotations.ts` validates generated paths before saving, only deduplicates completed marks, catches animation-update failures and isolates non-cancellation failures per mark. Later valid marks continue; failed/incomplete shapes are removed and a discreet error remains accessible. Session/page cancellation still aborts the batch.
+- `speechCues.ts` retains exact playback-caption matching. A mismatched/missing cue now falls back after actual speech playback settles750ms, instead of dropping the drawing batch. It never starts ink before speech; abort listeners/timers are cleaned up. `AskChalk.tsx` feeds playback status and resets cues on input/interruption rather than late transcript-history callbacks.
+- `live3dSession.ts` retains the input utterance while output transcription starts, avoiding duplicate input-start callbacks that canceled in-progress ink when late ASR fragments arrived. The user turn is published on completion or interruption.
+
+Focused evidence only, as requested: actual local Chrome notebook check (`app/artifacts/cursor-fix/check.mjs`, ignored) passed note/sketch/freehand/highlight completion with **291 visible SVG paths**, exact cursor bytes/load/opacity, no premature cue release,750ms unmatched-cue fallback, per-mark failure recovery, canceled-animation cleanup, saved v2→v3 note repair and interleaved input/output transcript handling. Student source retained; zero page errors. Visually inspected `app/artifacts/cursor-fix/desktop.png`. Native Live messages in this check were local synthetic events; no fresh provider recognition/audio or physical iPad test claimed. Production build and TypeScript passed; existing bundle-size warning remains. No new dependency. Dedicated5188 server belongs to this pass; preserve user's5173 server.
+
+---
+
+# AI ink distinction, richer teaching and explanation pointer — 29 November 2026
+
+On **feat/chalk-layers-gemini-live**. User requests thicker/glowing AI ink, black subtitles, more highlights/written notes/drawings, and a transient glowing explanation cursor. Prior preference remains build-only verification; user will test interactions.
+
+`ChalkMarkShape.tsx` applies isolated soft ink glow and heavier strokes to existing/new session marks; new ink has higher opacity. All subtitle surfaces are black with readable light text. `teachingSpace.ts` scans the cached student capture for real blank paper, avoiding the old whole-text/image bounding-box placement failures and visible AI/model obstacles. Notes and freehand now have nearby whitespace placement; validated `sketch` accepts up to12 bounded pen paths for meaningful small explanatory diagrams. Tutor/Explain prompts and tool descriptions favour highlights + notes/sketches rather than repetitive circles, with contextual safe hint notes in Tutor mode.
+
+`TutorPointer.tsx` is a non-interactive page-coordinate overlay: smooth interruptible cursor movement, a soft palette-coloured aura, quick fade-in/slow fade-out with speech, scroll/zoom tracking and reduced-motion support. `point_to` uses existing grounding and spoken cues without adding ink. Drawing/pointing share target validation and cancel on new speech/page/colour/close; cursor is never persisted or included in scientific source tracking. Pointer focus changes independently of lengthy pen animations. No new dependencies/provider credentials.
+
+TypeScript/production build result: `app/artifacts/layers/cursor-build.log`. No new browser, real-provider or physical-device testing for this change. Earlier evidence below is historical. Local feature commit only; do not merge or push main.
+
+---
+
+# Layers readability / speech refinement — 29 November 2026
+
+Current branch **feat/chalk-layers-gemini-live**. User requested smooth, slightly bolder strokes with only gentle oval imperfections, matching notebook handwriting/width, unclipped captions, tighter circles and speech-coordinated drawing. User will do interaction testing; run only the build.
+
+Straight lines no longer receive noise; circles are smoothly re-rendered with mild asymmetry, including saved circles. New note paths are derived from the locally bundled notebook font at the nearby text size and stroke weight. Completed AI-owned legacy notes upgrade locally on opening Ask Chalk; student ink/IDs/session ownership/history stay intact. Exact quoted text targets use browser-measured notebook word bounds; vision fallback no longer unions neighbouring shapes, and broad/empty/mismatched targets are rejected.
+
+Annotation calls now ground/queue before replying to Live; each mark waits for its spokenCue. Captions/cues are scheduled against queued native PCM playback, and new speech/cancellation clears stale work. This is phrase-level coordination, not provider word alignment. Ask Chalk captions are larger/wider/scrollable and only auto-scroll on text changes. Explore's two-line speaking clamp is removed too. No new dependencies, API keys or cloud/provider checks. Prior test evidence below predates these changes. See app/artifacts/layers/refinement-build.log for the build result.
+
+---
+
+# Chalk Layers + Gemini Live — completed 29 November 2026
+
+Working branch **feat/chalk-layers-gemini-live**, based on main **aee4248**. Implementation is the feature commit containing this checkpoint. User authorizes commit on this feature branch only; **do not merge or push main**. Original brief: `/Users/joe/.codex/attachments/015ac3cd-fb14-45fe-980d-7b00e7f99e6e/Pasted text.txt`. Latest steering overrides the original typed Ask Chalk UI: it is **voice-only**, a minimal pill anchored beneath a four-point star, with only colours/mic and conditional per-colour visibility controls.
+
+## Delivered
+- `app/src/notebook/layers/`: persisted versioned per-page colour conversation IDs/history/visibility in page metadata; durable locked `chalk-mark` shapes with explicit AI/page/session ownership. Same-colour student ink is never hidden or removed. Colour selection and the eye beneath it are separate. Eyes appear ONLY for conversations with completed AI marks. Hold/right-click a colour to clear its conversation/marks with confirmation, without extra permanent buttons.
+- `AskChalk.tsx` + `Toolbar.tsx`: 248px pill beneath the four-point star, no text field, explicit microphone start/stop, concise captions in the existing bottom subtitle position. Students keep writing. Page/colour/workspace changes, hiding an active layer and backgrounding stop voice and pending marks. Metadata/AI animation changes do not occupy the student's undo history.
+- Full page-space student export (including offscreen content/images), cached and refreshed after settled Pencil edits. Generated attachments/widgets and AI annotations are excluded. The shared validated `groundTargets` resolves actual student targets; no viewport guesses. Source changes abort stale annotation jobs; existing scientific synchronisation already ignores `meta.ai`.
+- `annotations.ts`, `handwriting.ts`, `ChalkMarkShape.tsx`: validated circle/box/underline/highlight/arrow/note/freehand tools; actual progressive vector trajectories and a finite monoline alphabet/common equation symbols. Small deterministic imperfections and stroke-weight variation produce student-like ink; arrow endpoints remain fixed. Bounds/complexity/colour are enforced locally. No new dependency or downloaded font. Completed marks persist; cancellations/reload remove unfinished marks. Reduced motion accelerates the reveal.
+- Shared `live3dSession.ts`, `useLive3DVoice.ts`, `voiceFocus.ts`, `audioEngine.ts`: notebook + Workshop/Pearce share server-issued ephemeral tokens, native PCM, captions, exclusive audio ownership and cleanup. Async drawing tools use NON_BLOCKING/WHEN_IDLE so annotation completion resumes speech. Old socket responses cannot update a newer owner. Closed Live sessions dispose owned AudioContexts to avoid Safari context exhaustion.
+- `notebook/voice.ts` reads already-generated Explore/annotation/part explanations faithfully via mic-free Gemini Live; replay/mute/cancel and written fallback remain. Removed the retired speech-provider API/server/tests/credentials/config/settings and obsolete provider-specific voice probes. Updated Node/Vite/Vercel routes and docs. Permanent Gemini key stays server-only. Legacy historical audits remain immutable; runtime/source/current docs contain no retired provider references.
+
+## Focused evidence
+- **178/178 unit tests**; TypeScript/production build pass (existing bundle-size warning). `app/artifacts/layers/{unit,build}.log`.
+- `scripts/layers-smoke.mjs`: mocked Live WebSocket/grounding with actual AudioWorklet, native PCM playback and IndexedDB. Passes voice-only pill size/anchoring, initial 5 buttons/no input/no eyes, opt-in mic, full-page context, orange/blue independent history, human stroke progression, conditional eyes, same-colour student ink, follow-ups, cancellation/track release, page/reload persistence, offline visibility and confirmed scoped clearing. Screenshots `layers-landscape.png`, `layers-portrait.png`; `browser-pill-final.log` and `result.json`.
+- Existing `notebook-smoke.mjs` passed after migrating its speech fixture to Live native PCM: sample pages, Explore/audio/image input, transparent attachments, source reconciliation, Pearce, persistence and emulated tablet layouts. `notebook-regression.log`. No comprehensive audit repeated.
+- `scripts/live-workspace-smoke.mjs`: Workshop and Pearce actual viewers with mocked Live audio/captions; real microphone/worklet tracks end on close. `workspace-voice-final.log`, `workspace-voice.json`.
+- **Real provider, no mocks:** `scripts/live-layers-smoke.mjs` used a recorded synthetic student WAV through the real microphone/AudioWorklet/Live recognition flow. Real ephemeral token200, correct transcribed question about F=m*a, real grounding200, one completed orange circle, **22 native audio packets**, complete two-sentence spoken answer/transcript, zero page errors. `live/result.json`, `live-voice-pill.log`, `live/real-live-annotation.png`. Synthetic input is not physical microphone/speaker or iPad testing. Earlier typed-probe evidence predates the final voice-only UI. An initial silent-tool response was fixed by WHEN_IDLE scheduling; failed fixture assumptions were corrected (deduplication and editor return serialization).
+
+## Demo / limits
+Open notes → star/Ask Chalk → colour → mic → ask about the whole page. Stop with the same mic; switch colours and explicitly start that conversation. Completed colours acquire eyes beneath them; hiding affects only their AI ink. Hold a colour to clear. Explore and 3D Live remain separate existing workflows.
+
+Live interpretation/speech needs connectivity; saved sessions, marks, writing and models remain local/offline. Histories are bounded (40 persisted turns, 20 provided on reconnect); no cloud/offline AI claim. Finite handwriting alphabet renders unsupported symbols as question marks. No physical iPad/Pencil/Safari/human audio validation performed. No deployment or main push.
+
+61 pre-existing untracked duplicate files (` 2.` names) were preserved outside the repo at `/Users/joe/.codex/backups/chalk-layers-untracked-duplicates-20261129/` with a SHA256 manifest. Ignored `.env.local` keeps the Gemini key; retired provider variables removed. Original FEATURE_AUDIT.md SHA256 remains6ad023415db47c443ead1fb06b53215a0b4f5fd7a6e3e1b8d7d6b8df6e081134. User's5173 server stays running; only dedicated5188 test server belongs to this pass. Historical records below predate this feature.
+
+---
+
 # Main integration — 29 November 2026
 
 User explicitly authorized merging and pushing stabilisation to newest main, then continuing on a fresh branch based on updated main. This integration combines origin/main **124caca2c07afe542c2adc7541497c344ca9cb1a** (parametric CAD/vector lift, PR #6) with stabilisation **3fe45cb** and audit docs **cb027af**. It is recorded by the merge commit containing this checkpoint. Next working branch: **feature/chalk-next-20261129**, created from the resulting main. No force push or destructive reset.

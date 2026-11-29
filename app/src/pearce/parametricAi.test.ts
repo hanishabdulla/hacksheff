@@ -26,7 +26,7 @@ test('parametric AI uses the authenticated shared service, preserves source inpu
     requests.push({ path: String(path), init })
     if (path === '/api/session') return Response.json({
       authenticated: true, configured: true, requiresCode: false,
-      csrfToken: 'parametric-csrf', gemini: true, tts: true,
+      csrfToken: 'parametric-csrf', gemini: true, live: true,
     })
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(output) }] } }] })
   }

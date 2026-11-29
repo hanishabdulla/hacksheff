@@ -1,7 +1,6 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { resolve, extname } from 'node:path'
-import { handleTts } from './tts.mjs'
 import { handleGemini } from './gemini.mjs'
 import { handleSession } from './session.mjs'
 import { handleLiveToken } from './liveToken.mjs'
@@ -40,7 +39,6 @@ const NO_CACHE = new Set(['/', '/index.html', '/sw.js', '/manifest.webmanifest',
 createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost')
   setSecurityHeaders(res, url.pathname)
-  if (url.pathname === '/api/tts') return handleTts(req, res)
   if (url.pathname === '/api/gemini') return handleGemini(req, res)
   if (url.pathname === '/api/session') return handleSession(req, res)
   if (url.pathname === '/api/live-token') return handleLiveToken(req, res)

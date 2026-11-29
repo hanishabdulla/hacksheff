@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { createServer } from 'node:http'
 import { handleSession } from './session.mjs'
 import { handleGemini, validateGeminiRequest, payloadForModel } from './gemini.mjs'
-import { handleTts } from './tts.mjs'
 import { reserveUsage } from './limits.mjs'
 import { CONTENT_SECURITY_POLICY } from './headers.mjs'
 import { setSecurityHeaders, OCCT_WORKER_CONTENT_SECURITY_POLICY } from './headers.mjs'
@@ -90,9 +89,7 @@ async function harness(options, run) {
   const server = createServer((req, res) =>
     req.url === '/api/session'
       ? handleSession(req, res, env)
-      : req.url === '/api/tts'
-        ? handleTts(req, res, env)
-        : handleGemini(req, res, env)
+      : handleGemini(req, res, env)
   )
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${server.address().port}`
@@ -386,8 +383,6 @@ test('provider requests and body reads terminate even when the transport ignores
   await harness(
     {
       CHALK_AI_TIMEOUT_MS: '20',
-      CHALK_TTS_TIMEOUT_MS: '20',
-      ELEVENLABS_API_KEY: 'private-voice-key',
     },
     async ({ login, post, setProvider, transport, url, headers }) => {
       await login()
@@ -395,13 +390,7 @@ test('provider requests and body reads terminate even when the transport ignores
       assert.equal((await post()).status, 504)
       setProvider(async () => new Response(new ReadableStream({ start() {} })))
       assert.equal((await post()).status, 504)
-      setProvider(async () => ({ ok: true, json: () => new Promise(() => {}) }))
-      const voice = await transport(url + '/api/tts', {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({ text: 'Hello' }),
-      })
-      assert.equal(voice.status, 504)
+
     }
   )
 })

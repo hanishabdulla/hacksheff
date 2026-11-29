@@ -729,10 +729,12 @@ select:focus-visible {
   bottom: calc(54px + var(--sab));
   left: 50%;
   transform: translateX(-50%);
-  max-width: min(700px, calc(100% - 40px));
+  width: min(760px, calc(100% - 40px));
+  max-width: calc(100% - 40px);
+  box-sizing: border-box;
   padding: 13px 15px 13px 19px;
   border-radius: 7px;
-  background: #252a32ed;
+  background: #101010;
   color: #f5f6f8;
   box-shadow: 0 3px 15px #11182712;
   display: flex;
@@ -745,7 +747,10 @@ select:focus-visible {
   pointer-events: auto;
 }
 .subtitle-copy {
-  max-width: 570px;
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 .subtitle-copy > span {
   display: block;
@@ -753,8 +758,9 @@ select:focus-visible {
   overflow: auto;
 }
 .tutor-subtitles.speaking .subtitle-copy > span {
-  max-height: 3.1em;
-  overflow: hidden;
+  max-height: min(25vh, 200px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .subtitle-copy > small {
   display: block;

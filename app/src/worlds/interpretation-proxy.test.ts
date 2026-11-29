@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { InterpretationResult } from './contracts'
 import { interpretDiagram } from './interpretation'
 
-const sessionStatus = { authenticated: true, configured: true, requiresCode: false, csrfToken: 'test-token', gemini: true, tts: true }
+const sessionStatus = { authenticated: true, configured: true, requiresCode: false, csrfToken: 'test-token', gemini: true, live: true }
 const explanation: InterpretationResult = {
   intent: 'explain',
   confidence: 0.92,

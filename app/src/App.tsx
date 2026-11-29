@@ -35,6 +35,9 @@ import {
   Plane,
 } from 'lucide-react'
 import { AI_MODELS, createAIClient, ensureDemoSession, getDemoSession, type DemoSession, subscribeDemoSession } from './ai/service'
+import { getPageShapes } from './notebook/layers/sessions'
+import { AskChalk } from './notebook/layers/AskChalk'
+import { claimVoice } from './ai/voiceFocus'
 import { AudioEngine } from './ai/audioEngine'
 import { withAbort } from './ai/cancellation'
 import { insertDerivativeDemo, occupiedRects, retryWidgetIfNeeded, clearAiMarks } from './ai/canvasActions'
@@ -105,6 +108,7 @@ export default function App() {
   editorRef.current = editor
   const previews = usePagePreviews(editor)
   const [tool, setTool] = useState<NotebookTool>('draw')
+  const [askOpen, setAskOpen] = useState(false)
   const [sidebar, setSidebar] = useState(false)
   const [settings, setSettings] = useState(false)
   const [classLab, setClassLab] = useState(false)
@@ -300,6 +304,8 @@ export default function App() {
   const worldsRef = useRef(worlds)
   worldsRef.current = worlds
   const mount = useCallback((ed: Editor) => {
+    const interruptedMarks = ed.getPages().flatMap(page => getPageShapes(ed, page.id)).filter(s => s.type === 'chalk-mark' && s.meta.ai === true && (s.props as { progress: number }).progress < 1).map(s => s.id)
+    if (interruptedMarks.length) ed.run(() => ed.deleteShapes(interruptedMarks), { ignoreShapeLock: true, history: 'ignore' })
     setEditor(ed)
     ed.setCurrentTool('draw')
     ed.setStyleForNextShapes(DefaultColorStyle, 'black')
@@ -318,6 +324,7 @@ export default function App() {
     worlds.setExploring(next === 'explore')
     editor?.setCurrentTool(next === 'explore' ? 'select' : next)
     if (next === 'explore') {
+      setAskOpen(false)
       voice.current?.unlock()
       worlds.dismiss()
     }
@@ -356,6 +363,7 @@ export default function App() {
       if (shape?.type === 'attachment') {
         recordEvent({ kind: shape.props.mode === 'simulation' ? 'sim_open' : 'model_open' })
       }
+      setAskOpen(false)
       setExpanded(detail)
     }
     const cancel = () => {
@@ -377,8 +385,8 @@ export default function App() {
       document.removeEventListener('visibilitychange', visibility)
       clearTimeout(vaultTimer.current)
       partQuestionAbort.current?.abort()
-      audio.current?.releaseMic()
-      voice.current?.dismiss()
+      audio.current?.dispose()
+      voice.current?.dispose()
     }
   }, [])
   // Widget iframes report runtime errors; Gemini repairs once, then a verified local widget takes over.
@@ -678,7 +686,10 @@ export default function App() {
         tool={tool}
         onTool={chooseTool}
         onImage={() => file.current?.click()}
+        askOpen={askOpen}
+        onAsk={() => { worlds.dismiss(); voice.current?.dismiss(); setAskOpen(v => !v) }}
       />
+      {askOpen && editor && !expanded && <AskChalk editor={editor} tutorStyle={tutorStyle} onClose={() => setAskOpen(false)} beforeStart={() => { worldsRef.current.recordCancel(); voice.current?.dismiss() }} />}
       <div className="notebook-body">
         {sidebar && editor && (
           <Pages
@@ -709,6 +720,7 @@ export default function App() {
                 }}
                 onRecordStart={() => {
                   voice.current?.unlock()
+                  claimVoice(getAudio(), () => worldsRef.current.recordCancel())
                   worlds.recordStart()
                 }}
                 onRecordEnd={worlds.recordEnd}
@@ -1074,7 +1086,7 @@ export default function App() {
               </select>
             </label>
             <p className="field-note">
-              Voice by ElevenLabs. Configure the voice on the server. Recordings end after 30
+              Voice by Gemini Live, shared across the notebook and 3D workspaces. Explore recordings end after 30
               seconds, or 10 seconds without speech. iPad microphone access requires HTTPS.
             </p>
             <button
