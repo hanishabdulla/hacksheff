@@ -83,6 +83,7 @@ import { useLive3DVoice } from '../ai/useLive3DVoice'
 import { Live3DVoiceBar } from '../ai/Live3DVoiceBar'
 import './pearce-panel.css'
 import './markr-workspace.css'
+import './engine-workspace.css'
 import { WorkspaceChrome } from './WorkspaceChrome'
 import { useAppearance } from './appearance'
 
@@ -126,6 +127,13 @@ function isAppleTouchDevice(): boolean {
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   )
+}
+
+const MENU_OPEN_SNAPSHOT: TrackingSnapshot = {
+  timestamp: 0,
+  hands: [],
+  activeCount: 0,
+  edges: { left: 0, right: 0, top: 0, bottom: 0 },
 }
 
 type SyntheticGestureMode = 'none' | 'rotate' | 'scale' | 'explode' | 'section'
@@ -307,7 +315,7 @@ export function PearcePanel({
   const viewerRef = useRef<PearceStageViewer | null>(null)
   const trackerRef = useRef<HandTracker | null>(null)
   const gesturesRef = useRef<GestureEngine | null>(null)
-  gesturesRef.current ??= new GestureEngine({ secondaryMenus: false, directManipulation: true })
+  gesturesRef.current ??= new GestureEngine({ secondaryMenus: true, directManipulation: true, fistsExplode: true })
   const hudRef = useRef<PearceHudRenderer | null>(null)
   const radialMenuRef = useRef<RadialMenuHandle | null>(null)
   const sfxRef = useRef<MicroSfx | null>(null)
@@ -699,6 +707,42 @@ export function PearcePanel({
   const liveVoiceRef = useRef(liveVoice)
   liveVoiceRef.current = liveVoice
 
+  // Keyboard push-to-talk: hold Space while the live tutor is open (the on-screen button handles its own keys).
+  useEffect(() => {
+    if (!liveVoice.isActive) return
+    let held = false
+    const editable = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null
+      return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.tagName === 'BUTTON' || el.isContentEditable))
+    }
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || held || editable(e.target)) return
+      e.preventDefault()
+      held = true
+      void liveVoiceRef.current.pressToTalk()
+    }
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || !held) return
+      e.preventDefault()
+      held = false
+      void liveVoiceRef.current.releaseToTalk()
+    }
+    const cancel = () => {
+      if (!held) return
+      held = false
+      liveVoiceRef.current.cancelTalk()
+    }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', cancel)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', cancel)
+      cancel()
+    }
+  }, [liveVoice.isActive])
+
   triggerBargeInRef.current = () => {
     const liveInterrupted = liveVoiceRef.current.bargeIn()
     const offlineWasSpeaking = offlineVoiceRef.current?.isSpeaking ?? false
@@ -847,7 +891,7 @@ export function PearcePanel({
 
   const loadCatalogByIdRef = useRef(loadCatalogById)
   loadCatalogByIdRef.current = loadCatalogById
-  const handleInteractionModeRef = useRef<(mode: InteractionMode) => void>(() => {})
+  const handleInteractionModeRef = useRef<(mode: InteractionMode, fromGesture?: boolean) => void>(() => {})
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1027,6 +1071,7 @@ export function PearcePanel({
       prev = now
 
       const synthMode = syntheticGestureRef.current
+      if (stage.clientHeight > 0) gesturesRef.current!.setViewportAspect(stage.clientWidth / stage.clientHeight)
       const snap =
         synthMode !== 'none' ? buildSyntheticSnapshot(synthMode, now) : tracker.getSnapshot(now)
       const g = gesturesRef.current!.update(
@@ -1036,6 +1081,10 @@ export function PearcePanel({
         viewer.hasHoveredPart
       )
 
+      if (g.clutchStarted && g.action === 'explode' && viewer.currentInteractionMode !== 'EXPLODE') {
+        viewer.setInteractionMode('EXPLODE')
+        setInteractionMode('EXPLODE')
+      }
       if (g.clutchStarted) {
         sfxRef.current?.engage()
         triggerBargeInRef.current()
@@ -1048,6 +1097,7 @@ export function PearcePanel({
         obs.grabTurn = true
         obsChanged = true
       }
+      if (g.action === 'radial_menu') setOnboardingVisible(false)
       if (!obs.openMenu && g.action === 'radial_menu') {
         obs.openMenu = true
         obsChanged = true
@@ -1063,11 +1113,11 @@ export function PearcePanel({
         if (g.radialSelected === 'RESET') {
           setSelectedPartId(null)
           viewer.resetView(false)
-          handleInteractionModeRef.current('VIEW')
+          handleInteractionModeRef.current('VIEW', true)
           setParts(viewer.getPartSummaries())
           sfxRef.current?.reset()
         } else {
-          handleInteractionModeRef.current(g.radialSelected)
+          handleInteractionModeRef.current(g.radialSelected, true)
         }
       }
       if (g.cycleModeTriggered) {
@@ -1089,7 +1139,8 @@ export function PearcePanel({
       const showCallout =
         viewer.currentInteractionMode === 'INSPECT' || selectedPartIdRef.current !== null
       const callout = showCallout ? viewer.getActivePartCallout() : null
-      hud.render(snap, g, callout, viewer.isDarkTheme)
+      // The palm menu draws its own cursor from the palm; hide the fingertip ring so there is one target.
+      hud.render(g.action === 'radial_menu' ? MENU_OPEN_SNAPSHOT : snap, g, callout, viewer.isDarkTheme)
 
       if (hasPrevFrame) {
         const stats = viewer.getRenderStats()
@@ -1559,12 +1610,18 @@ export function PearcePanel({
     liveVoiceRef.current.notifyInteraction(`Student switched shading to ${mode}.`)
   }
 
-  const handleInteractionMode = (mode: InteractionMode) => {
+  const handleInteractionMode = (mode: InteractionMode, fromGesture = false) => {
     onboardingDoneRef.current.openMenu = true
     setOnboardingSteps({ ...onboardingDoneRef.current })
-    gesturesRef.current?.reset()
+    if (!fromGesture) gesturesRef.current?.reset()
     setInteractionMode(mode)
+    setOnboardingVisible(false)
+    const labels = { VIEW: 'View · pinch to rotate', SECTION: 'Section · pinch and drag to slice', INSPECT: 'Inspect · point at a part, then pinch to pull', EXPLODE: 'Exploded view · pull two fists apart to adjust' }
+    setCommandCaption(labels[mode])
     viewerRef.current?.setInteractionMode(mode)
+    if (mode === 'EXPLODE') viewerRef.current?.setExploded(true)
+    if (mode === 'INSPECT') { refreshParts(); setPartsOpen(true); setOnboardingVisible(false) }
+    else setPartsOpen(false)
     if (mode === 'SECTION' && viewerRef.current) {
       setSectionNorm(viewerRef.current.getSectionNormalized())
     }
@@ -1832,7 +1889,7 @@ export function PearcePanel({
 
   return (
     <div
-      className={`pearce-panel markr-workspace ${isDark ? 'is-dark-stage' : ''}`}
+      className={`pearce-panel markr-workspace engine-workspace ${isDark ? 'is-dark-stage' : ''}`}
       data-theme={isDark ? 'dark' : 'light'}
       data-appearance={appearance}
       data-lesson-workspace="cad"
@@ -1865,7 +1922,7 @@ export function PearcePanel({
         interactionMode={interactionMode} setInteractionMode={handleInteractionMode}
         shareView={shareViewWithAi} onShareView={() => setShareViewWithAi(v => !v)}
         sfx={sfxOn} onSfx={() => setSfxOn(sfxRef.current?.toggle() ?? false)}
-        partsOpen={partsOpen} onParts={() => { refreshParts(); if (!partsOpen) handleInteractionMode('INSPECT'); setPartsOpen(v => !v); setDiagramOpen(false) }}
+        partsOpen={partsOpen} onParts={() => { handleInteractionMode(partsOpen ? 'VIEW' : 'INSPECT'); setDiagramOpen(false) }}
         onHands={() => void toggleTracking()} onClose={onClose}
         onReset={() => {
           tourPlayerRef.current?.stop(); offlineVoiceRef.current?.stop(); setBargeInPrompt(false)
@@ -1915,7 +1972,7 @@ export function PearcePanel({
         <canvas ref={hudCanvasRef} className="pearce-hud-canvas" />
 
         {(loadError || trackingNote) && <div className="markr-stage-notice" role="status">{loadError || trackingNote}</div>}
-        <div className="markr-stage-metadata"><span>{modelMeta}</span><span>{statusLine}</span></div>
+        <div className="markr-stage-metadata"><span>{statusLine}</span></div>
 
         {loadingText && !stageError && (
           <div className="pearce-loading-scrim" aria-live="polite">
@@ -2400,7 +2457,7 @@ export function PearcePanel({
             hoverKeepUntilRef.current = performance.now() + 600
           }}
         >
-          <HoldToTalk
+          {liveVoice.isActive && <HoldToTalk
             className={`pearce-btn live3d-trigger-btn ${liveVoice.isActive ? 'active' : ''}`}
             recording={liveVoice.recording} onPress={liveVoice.pressToTalk} onRelease={liveVoice.releaseToTalk} onCancel={liveVoice.cancelTalk}
             title="Real-time voice conversation with markr while it watches your 3D view"
@@ -2422,7 +2479,7 @@ export function PearcePanel({
                   ? 'Recording · tap again to send'
                   : 'Tap to talk'}
             </span>
-          </HoldToTalk>
+          </HoldToTalk>}
           {activePartTarget && !partsOpen && (
             <button
               type="button"
@@ -2457,7 +2514,10 @@ export function PearcePanel({
           )}
         </div>
 
-        <RadialMenu ref={radialMenuRef} />
+        <RadialMenu ref={radialMenuRef} onSelect={item => {
+          if (item === 'RESET') { viewerRef.current?.resetView(false); handleInteractionMode('VIEW'); setSelectedPartId(null); refreshParts() }
+          else handleInteractionMode(item)
+        }} />
 
         <CommandCaption
           commandCaption={commandCaption}

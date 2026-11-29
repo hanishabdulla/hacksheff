@@ -843,7 +843,8 @@
   color: var(--cp-muted);
 }
 .markr-workspace .live3d-bar {
-  bottom: 20px;
+  /* Sit above the tutor dock so its Hold to talk button stays reachable. */
+  bottom: 76px;
   width: min(720px, calc(100% - 144px));
   border-radius: 24px;
   padding: 16px 20px;
@@ -1125,4 +1126,25 @@
 .markr-workspace:not(.is-dark-stage) .cp-step-item {
   background: transparent;
   border-color: transparent;
+}
+
+/* Push-to-talk is the only way speech reaches the live tutor: make it the obvious target. */
+.markr-workspace .pearce-tutor-dock .live3d-trigger-btn {
+  pointer-events: auto;
+  min-height: 48px;
+  padding: 0 22px;
+  gap: 8px;
+  border-radius: 999px;
+  border: 0 !important;
+  background: var(--cp-ember) !important;
+  color: var(--cp-on-ember) !important;
+  font-weight: 650;
+  font-size: 14px;
+  box-shadow: inset 0 0 0 1px var(--cp-inv-edge), var(--cp-shadow);
+  cursor: pointer;
+}
+.markr-workspace .pearce-tutor-dock .live3d-trigger-btn.is-recording {
+  background: var(--cp-inv-bg) !important;
+  color: var(--cp-ember-text) !important;
+  box-shadow: 0 0 0 3px var(--cp-ember), var(--cp-shadow);
 }

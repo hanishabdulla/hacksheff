@@ -30,6 +30,8 @@ interface QuatSample {
 
 const MIN_SCALE = 0.25
 const MAX_SCALE = 5.0
+// Zoom out as the assembly separates so an exploded engine stays inside the stage.
+const EXPLODE_FIT_GAIN = 0.85
 const ROLLBACK_MS = 80
 const HISTORY_MS = 180
 const ROTATE_GAIN = 4.6
@@ -240,6 +242,7 @@ export class PearceStageViewer {
     this.floorGridMesh.position.y = -1.25
     this.floorGridMesh.raycast = () => {}
     this.floorGridMesh.renderOrder = -101
+    this.floorGridMesh.visible = false
     this.scene.add(this.floorGridMesh)
     const wallMaterial = this.createFloorGrid()
     wallMaterial.uniforms.uBase.value.setHex(WORKSHOP_ENV.background)
@@ -249,6 +252,7 @@ export class PearceStageViewer {
     this.workshopWall.position.z = -1.8
     this.workshopWall.raycast = () => {}
     this.workshopWall.renderOrder = -102
+    this.workshopWall.visible = false
     this.scene.add(this.workshopWall)
 
     this.pivot.add(this.modelContainer)
@@ -502,7 +506,7 @@ export class PearceStageViewer {
   }
 
   private setDefaultOrientation(): void {
-    const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.52)
+    const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 2.62)
     const qPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.24)
     this.targetQuat.copy(qPitch).multiply(qYaw).normalize()
   }
@@ -882,7 +886,7 @@ export class PearceStageViewer {
         break
       case 'isometric':
       default:
-        qYaw.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.52)
+        qYaw.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 2.62)
         qPitch.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.24)
         this.targetQuat.copy(qPitch).multiply(qYaw).normalize()
         break
@@ -1659,7 +1663,6 @@ export class PearceStageViewer {
       if (Math.abs(desiredScale - this.currentScale) <= 1e-4) {
         this.currentScale = desiredScale
       }
-      this.pivot.scale.setScalar(this.currentScale)
       needsRender = true
     }
 
@@ -1672,6 +1675,11 @@ export class PearceStageViewer {
     }
 
     if (this.exploder.update(dt)) needsRender = true
+    const fittedScale = this.currentScale / (1 + EXPLODE_FIT_GAIN * Math.max(0, this.exploder.factor))
+    if (Math.abs(this.pivot.scale.x - fittedScale) > 1e-5) {
+      this.pivot.scale.setScalar(fittedScale)
+      needsRender = true
+    }
     if (this.section.update(dt)) needsRender = true
     if (this.section.isActive) this.materials.syncClipPlane(this.section.plane, true)
 

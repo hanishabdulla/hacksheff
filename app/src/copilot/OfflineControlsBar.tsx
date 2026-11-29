@@ -163,6 +163,7 @@ export function OfflineControlsBar(p: OfflineControlsBarProps) {
               <button
                 className={p.interrupted ? "markr-pill" : "markr-primary"}
                 onClick={p.onStartTour || (() => p.onRunChip("tour"))}
+                aria-label="Break it down: start the guided tour"
               >
                 Break it down
                 <span className="markr-play">

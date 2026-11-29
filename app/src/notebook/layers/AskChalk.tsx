@@ -1,5 +1,6 @@
 import { HoldToTalk } from '../../ai/HoldToTalk'
 import { requestGuidedLesson } from '../../lessons/pages'
+import { plainCaptionText } from '../../ai/captionText'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useValue, type Editor } from 'tldraw'
 import { Eye, EyeOff, Mic, LoaderCircle } from 'lucide-react'
@@ -199,6 +200,6 @@ export function AskChalk({ editor, tutorStyle, onClose, beforeStart }: {
       </HoldToTalk>
     </div>
     {(status || annotationError) && <span className="chalk-layer-status" role="status">{annotationError || status}</span>}
-    {voice.caption?.text && <p className="chalk-layer-caption" aria-live="polite" ref={captionHost}>{voice.caption.speaker === 'user' ? 'You: ' : ''}{voice.caption.text}</p>}
+    {voice.caption?.text && <p className="chalk-layer-caption" aria-live="polite" ref={captionHost}>{voice.caption.speaker === 'user' ? 'You: ' : ''}{plainCaptionText(voice.caption.text)}</p>}
   </section>
 }
