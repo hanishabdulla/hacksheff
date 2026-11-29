@@ -297,7 +297,8 @@ function loadServiceWorker(options: { failing?: string[]; existing?: Record<stri
   }
   const fetch = async (input: string | Request) => {
     const url = keyOf(input)
-    if (url.endsWith('/tldraw/asset-manifest.json')) return Response.json({ files: ['/tldraw/fonts/Shantell_Sans-Informal_Regular.woff2', '/tldraw/icons/icon/0_merged.svg', 'https://evil.example/x.js'] })
+    if (url.endsWith('/lessons/audio/manifest.json')) return Response.json({version:1,clips:{lesson:{url:'/lessons/audio/pendulum-restoring.wav'},external:{url:'https://evil.example/voice.wav'}}})
+    if (url.endsWith('/tldraw/asset-manifest.json')) return Response.json({ files: ['/tldraw/fonts/Shantell_Sans-Informal_Regular.woff2', '/tldraw/icons/icon/0_merged.svg', '/tldraw/embed-icons/tldraw.png', 'https://evil.example/x.js'] })
     if (url.endsWith('/asset-manifest.json'))
       return Response.json({ files: ['/assets/index-abc.js', '/assets/load-def.js', 'https://evil.example/x.js'] })
     return new Response('network')
@@ -335,7 +336,11 @@ test('service worker installs required shell/builds, avoids large optional downl
   for (const path of ['/', '/index.html', '/manifest.webmanifest', '/assets/index-abc.js', '/assets/load-def.js'])
     assert.ok(shell.includes(path), path)
   assert.ok(!shell.some((path) => path.endsWith('x.js')))
+  assert.ok(shell.includes('/tldraw/embed-icons/tldraw.png'), 'Notebook embed icons are available after disconnected reload')
   assert.ok(statics.includes('/fonts/Caveat.ttf'))
+  assert.ok(statics.includes('/models/2CylinderEngine.glb'), 'Prepared engine is bundled for offline lessons')
+  assert.ok(statics.includes('/lessons/audio/pendulum-restoring.wav'), 'Prepared narration is cached independently of the bounded voice history')
+  assert.ok(!statics.some(path => path.includes('evil')), 'Manifest cannot introduce external assets')
   for (const path of ['/mediapipe/hand_landmarker.task', '/models/GearboxAssy.glb', '/occt/occt-import-js.wasm'])
     assert.ok(!statics.includes(path), 'Large optional assets download only on use: ' + path)
 

@@ -1,4 +1,4 @@
-# Chalk
+# markr
 
 A notebook for handwritten science, contextual tutoring, and interactive models. One persistent tldraw editor stays mounted while transparent model attachments expand into an interactive viewer.
 
@@ -13,9 +13,11 @@ cp .env.example .env.local  # only for a fresh setup; preserve an existing .env.
 npm run dev
 ```
 
-Open http://localhost:5173. Choose **Open sample notebook** to add three editable pages: physics, engineering and chemistry. Existing notes are retained under the original `chalk-tutor-v1` persistence key. On a notebook with existing content, use **chalk → Add science sample pages**. Sample insertion is always explicit.
+Open http://localhost:5173. Fresh installations open five editable lesson pages: pendulum, Dijkstra, gear train, piston/crankshaft and two-cylinder engine. Existing notebooks remain under the original `chalk-tutor-v1` persistence key; use **Notebook library → Add or restore five demonstration pages** to add the lessons without replacing your work.
 
-The drawing toolbar provides pen, eraser, highlighter, Explore, text, selection, Ask Chalk and image insertion. Scroll vertically to see the neighbouring notebook pages, or use the page grid, arrows or Add page to navigate. The sheets stay horizontally centred. Writing starts only on paper and stops at the paper edge. **Fit page** restores the paper framing. Search finds typed and sample text across pages; handwritten strokes require Gemini interpretation.
+Choose a page and select **Guided Lesson**, or hold the Ask markr microphone, wait for Recording, say **“Explain this page to me”**, then release. Prepared English narration progressively annotates the page, operates Explore and launches a local interactive experiment. All28 narration clips and models are bundled; production PWA caching supports disconnected playback. See [guided lesson architecture, demo and verification](docs/GUIDED_LESSONS.md).
+
+The drawing toolbar provides pen, eraser, highlighter, Explore, text, selection, Ask markr and image insertion. Scroll vertically to see the neighbouring notebook pages, or use the page grid, arrows or Add page to navigate. The sheets stay horizontally centred. Writing starts only on paper and stops at the paper edge. **Fit page** restores the paper framing. Search finds typed and sample text across pages; handwritten strokes require Gemini interpretation.
 
 ## Environment and production
 
@@ -35,7 +37,7 @@ Serverless or multiple instances additionally require durable Upstash-compatible
 ## Live demonstration
 
 1. Open the sample notebook. Connect demo access in **Settings** when prompted. No individual provider keys are needed.
-2. Select **Explore** and circle a sentence. Tap the small microphone when you want to speak; first use requests permission. Selection never starts recording automatically, even with a previously granted permission or an older auto-listen preference.
+2. Select **Explore** and circle a sentence. Hold the small microphone, wait for Recording, speak and release to submit; first use requests permission. Selection never starts recording automatically, even with a previously granted permission or an older auto-listen preference.
 3. Ask “Why does the mass not change the period?” Stop speaking: the default silence threshold is 1.8 seconds. Settings also controls pause length and microphone sensitivity. A keyboard button provides typed input.
 4. Hear the prepared explanation through Gemini Live native audio with streamed transcription captions. Mute, replay and dismiss remain available. Read-aloud never opens the microphone; audio/network errors retain the written explanation.
 5. Circle the complete pendulum (ceiling, rod and red bob) and ask for a simulation. A static transparent preview appears in nearby whitespace. A crowded page gives a placement explanation instead of covering notes.

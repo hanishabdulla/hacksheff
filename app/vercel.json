@@ -25,7 +25,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-8SBegGcjYpE3eFNdXdA749YdqjxiBuXneYGPKT+nVUQ=' 'sha256-c8X0O0XjUmFtZoLgZf+4DKDIgeBJfOysKJfxWpKIpM4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://generativelanguage.googleapis.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-8SBegGcjYpE3eFNdXdA749YdqjxiBuXneYGPKT+nVUQ=' 'sha256-c8X0O0XjUmFtZoLgZf+4DKDIgeBJfOysKJfxWpKIpM4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' wss://generativelanguage.googleapis.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
         },
         {
           "key": "X-Content-Type-Options",

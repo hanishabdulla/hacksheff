@@ -172,7 +172,8 @@ export async function addAttachment(
   input: SceneInput | null,
   previewOverride?: string,
   isCurrent: () => boolean = () => true,
-  anchorOnly = false
+  anchorOnly = false,
+  preparedPlacement?: Rect
 ) {
   const scene = input ? normalizeScene(input) : null
   const page = editor.getCurrentPageId()
@@ -233,7 +234,7 @@ export async function addAttachment(
     .getCurrentPageShapes()
     .map((s) => editor.getShapePageBounds(s))
     .filter((b) => !!b)
-  const position = placeAttachment(
+  const position = preparedPlacement || placeAttachment(
     selection?.bounds || { x: 64, y: 160, w: 240, h: 40 },
     occupied
   )

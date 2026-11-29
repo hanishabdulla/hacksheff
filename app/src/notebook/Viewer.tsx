@@ -7,6 +7,7 @@ import type { ScientificScene } from '../simulation/contracts'
 import { normalizeScene } from '../simulation/validation'
 import { updateAttachmentScene } from './attachments'
 import { recordAttachmentParameterOverride } from '../simulation/associations'
+const GraphWorkshop = lazy(() => import('../lessons/GraphWorkshop').then(m => ({default:m.GraphWorkshop})))
 const WorldPanel = lazy(() =>
   import('../worlds/WorldPanel').then((m) => ({ default: m.WorldPanel }))
 )
@@ -228,7 +229,7 @@ export function Viewer({
         }}
       >
         <ViewerErrorBoundary onClose={close} onRetry={() => setRetryKey((k) => k + 1)}>
-          {scene ? (
+          {shape?.meta.guidedGraph ? <Suspense fallback={<div className="viewer-loading">Opening graph…</div>}><GraphWorkshop onClose={close} /></Suspense> : scene ? (
             <Suspense
               fallback={
                 <div className="viewer-loading">

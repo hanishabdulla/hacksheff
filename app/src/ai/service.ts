@@ -1,3 +1,4 @@
+import { ENGLISH_ONLY, clearlyNonEnglish } from './language'
 import { recordStage } from './diagnostics'
 import {
   GenerateContentResponse,
@@ -295,13 +296,11 @@ export function createAIClient(options: ClientOptions = {}): AIClient {
             model: params.model,
             contents: contents(params.contents),
             generationConfig,
-            ...(systemInstruction !== undefined
-              ? { systemInstruction: { parts: contents(systemInstruction)[0].parts } }
-              : {}),
+            systemInstruction: { parts: [...(systemInstruction !== undefined ? contents(systemInstruction)[0].parts || [] : []), { text: ENGLISH_ONLY }] },
             ...(tools !== undefined ? { tools } : {}),
             ...(toolConfig !== undefined ? { toolConfig } : {}),
           }
-          const response = await authorized(
+          let response = await authorized(
             path,
             {
               method: 'POST',
@@ -312,7 +311,15 @@ export function createAIClient(options: ClientOptions = {}): AIClient {
             controller.signal
           )
           if (!response.ok) throw new AIServiceError(response.status, safeError(response.status))
-          const data = await abortable(response.json(), controller.signal)
+          let data = await abortable(response.json(), controller.signal)
+          const generatedText = (data?.candidates || []).flatMap((c: any) => c.content?.parts || []).map((p: any) => p.text || '').join(' ')
+          if (clearlyNonEnglish(generatedText)) {
+            body.systemInstruction.parts.push({ text: 'Retry: your response contained non-English prose. Translate all generated educational content into English, preserving the required schema.' })
+            response = await authorized(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal }, transport, controller.signal)
+            if (!response.ok) throw new AIServiceError(response.status, safeError(response.status))
+            data = await abortable(response.json(), controller.signal)
+            if (clearlyNonEnglish((data?.candidates || []).flatMap((c: any) => c.content?.parts || []).map((p: any) => p.text || '').join(' '))) throw new AIServiceError(502, 'Please try again. The tutor could not produce an English response.')
+          }
           if (!data || typeof data !== 'object' || !Array.isArray(data.candidates))
             throw new AIServiceError(502, safeError(502))
           recordStage({ stage: 'cloud-request', ms: performance.now() - started, outcome: 'ok' })

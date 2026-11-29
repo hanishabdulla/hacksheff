@@ -1,3 +1,8 @@
+import { GuidedLessonPlayer } from './lessons/GuidedLessonPlayer'
+import { initializeDemoNotebook, ensureDemoPages, resolveLessonPage } from './lessons/pages'
+import { launchPreparedModel, matchingPreparedSelection } from './lessons/models'
+import { isLessonActivation } from './lessons/definitions'
+import { useLive3DVoice } from './ai/useLive3DVoice'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Box,
@@ -37,7 +42,6 @@ import {
 import { AI_MODELS, createAIClient, ensureDemoSession, getDemoSession, type DemoSession, subscribeDemoSession } from './ai/service'
 import { getPageShapes } from './notebook/layers/sessions'
 import { AskChalk } from './notebook/layers/AskChalk'
-import { claimVoice } from './ai/voiceFocus'
 import { AudioEngine } from './ai/audioEngine'
 import { withAbort } from './ai/cancellation'
 import { insertDerivativeDemo, occupiedRects, retryWidgetIfNeeded, clearAiMarks } from './ai/canvasActions'
@@ -70,7 +74,7 @@ import {
   createSampleNotebook,
   fitPage,
 } from './notebook/sample'
-import { TutorVoice, SilenceDetector } from './notebook/voice'
+import { TutorVoice } from './notebook/voice'
 import { Viewer } from './notebook/Viewer'
 import { Upload, readImage, type UploadedImage } from './notebook/Upload'
 import type { DiagramSelection } from './worlds/contracts'
@@ -121,12 +125,6 @@ export default function App() {
   const [demoSession, setDemoSession] = useState<DemoSession | null>(null)
   const [accessCode, setAccessCode] = useState('')
   const [accessError, setAccessError] = useState('')
-  const [silenceMs, setSilenceMs] = useState(
-    () => Number(localStorage.getItem('chalk-silence-ms')) || 1800
-  )
-  const [threshold, setThreshold] = useState(
-    () => Number(localStorage.getItem('chalk-voice-threshold')) || 0.015
-  )
   const [tutorStyle, setTutorStyle] = useState<'explain' | 'tutor'>('explain')
   const [notice, setNotice] = useState('')
   const [welcome, setWelcome] = useState(false)
@@ -273,6 +271,15 @@ export default function App() {
     audio: getAudio,
     session: () => null,
     onMessage: (text) => void voice.current?.speak(text),
+    onPreparedLaunch: async (selection, prompt) => {
+      const ed = editorRef.current
+      if (!ed || !/simulat|3D inspection/i.test(prompt)) return false
+      const prepared = matchingPreparedSelection(ed, selection)
+      if (!prepared) return false
+      const page = ed.getCurrentPageId()
+      await launchPreparedModel(ed, prepared, selection, () => ed.getCurrentPageId() === page && !!resolveLessonPage(ed, page)?.valid)
+      return true
+    },
     onScene: (scene, selection) => {
       attach(scene, selection)
       // Every local or interpreted world is kept on this device for offline replay
@@ -303,14 +310,31 @@ export default function App() {
   })
   const worldsRef = useRef(worlds)
   worldsRef.current = worlds
+  const exploreVoice = useLive3DVoice({
+    workspaceKind: 'notebook', tutorStyle, tools: [],
+    getContextSummary: () => 'Explore selected notebook content. English responses only.',
+    captureFrameJpeg: () => null, onToolCall: () => ({ response: {} }),
+    onCompletedUtterance: async text => {
+      const ed = editorRef.current
+      if (ed && isLessonActivation(text) && resolveLessonPage(ed, ed.getCurrentPageId())) { window.dispatchEvent(new Event('markr-start-guided-lesson')); return true }
+      await worldsRef.current.runPrompt(text); return true
+    },
+  })
+  const exploreVoiceRef = useRef(exploreVoice); exploreVoiceRef.current = exploreVoice
+  useEffect(() => { if (!worlds.selection || expanded) exploreVoiceRef.current.stop() }, [worlds.selection, expanded])
+  useEffect(() => {
+    const prepared = () => { setAskOpen(false); exploreVoiceRef.current.stop(); voice.current?.dismiss() }
+    window.addEventListener('markr-guided-active', prepared)
+    return () => window.removeEventListener('markr-guided-active', prepared)
+  }, [])
   const mount = useCallback((ed: Editor) => {
+    initializeDemoNotebook(ed)
     const interruptedMarks = ed.getPages().flatMap(page => getPageShapes(ed, page.id)).filter(s => s.type === 'chalk-mark' && s.meta.ai === true && (s.props as { progress: number }).progress < 1).map(s => s.id)
     if (interruptedMarks.length) ed.run(() => ed.deleteShapes(interruptedMarks), { ignoreShapeLock: true, history: 'ignore' })
     setEditor(ed)
     ed.setCurrentTool('draw')
     ed.setStyleForNextShapes(DefaultColorStyle, 'black')
-    // A separate sample is opt-in. Existing chalk-tutor-v1 contents remain untouched.
-    if (ed.getPages().length === 1 && ed.getCurrentPageShapes().length === 0) setWelcome(true)
+    // Fresh installations receive the versioned five-page notebook; existing documents remain intact.
     requestAnimationFrame(() => fitPage(ed))
     const pencil = (e: PointerEvent) => {
       if (e.pointerType === 'pen' && !ed.getInstanceState().isPenMode)
@@ -333,27 +357,7 @@ export default function App() {
     voice.current?.unlock()
     worlds.select(selection)
   }
-  useEffect(() => {
-    if (!worlds.recording) return
-    const engine = getAudio()
-    let finished = false
-    const detector = new SilenceDetector(
-      () => {
-        if (!finished) {
-          finished = true
-          worldsRef.current.recordEnd()
-        }
-      },
-      threshold,
-      silenceMs
-    )
-    engine.onMicRms = (level) => detector.sample(level)
-    const timer = setInterval(() => detector.sample(0), 150)
-    return () => {
-      clearInterval(timer)
-      engine.onMicRms = null
-    }
-  }, [worlds.recording, getAudio, silenceMs, threshold])
+
   useEffect(() => {
     const open = (event: Event) => {
       worldsRef.current.recordCancel()
@@ -717,7 +721,8 @@ export default function App() {
         askOpen={askOpen}
         onAsk={() => { worlds.dismiss(); voice.current?.dismiss(); setAskOpen(v => !v) }}
       />
-      {askOpen && editor && !expanded && <AskChalk editor={editor} tutorStyle={tutorStyle} onClose={() => setAskOpen(false)} beforeStart={() => { worldsRef.current.recordCancel(); voice.current?.dismiss() }} />}
+      {editor && <GuidedLessonPlayer editor={editor} onSelection={select} />}
+      {askOpen && editor && !expanded && <AskChalk editor={editor} tutorStyle={tutorStyle} onClose={() => setAskOpen(false)} beforeStart={() => { worldsRef.current.recordCancel(); exploreVoiceRef.current.stop(); voice.current?.dismiss() }} />}
       <div className="notebook-body">
         {sidebar && editor && (
           <Pages
@@ -746,17 +751,13 @@ export default function App() {
                   worlds.recordCancel()
                   void worlds.runPrompt(prompt)
                 }}
-                onRecordStart={() => {
-                  voice.current?.unlock()
-                  claimVoice(getAudio(), () => worldsRef.current.recordCancel())
-                  worlds.recordStart()
-                }}
-                onRecordEnd={worlds.recordEnd}
-                onRecordCancel={worlds.recordCancel}
-                onDismiss={worlds.dismiss}
-                recording={worlds.recording}
-                busy={worlds.busy}
-                message={worlds.message}
+                onRecordStart={() => { voice.current?.dismiss(); void exploreVoice.pressToTalk() }}
+                onRecordEnd={() => { void exploreVoice.releaseToTalk() }}
+                onRecordCancel={exploreVoice.cancelTalk}
+                onDismiss={() => { exploreVoice.stop(); worlds.dismiss() }}
+                recording={exploreVoice.recording}
+                busy={worlds.busy || exploreVoice.status === 'thinking'}
+                message={worlds.message || (exploreVoice.isActive ? exploreVoice.detail : '')}
                 speaking={caption.state === 'speaking'}
               />
             )}
@@ -775,6 +776,7 @@ export default function App() {
       {library && (
         <div className="library-popover">
           <strong>Notebooks</strong>
+          <button onClick={() => { if (editor) { const [first] = ensureDemoPages(editor); editor.setCurrentPage(first); setSidebar(true) } setLibrary(false) }}>Add or restore five demonstration pages</button>
           <p>
             My science notebook <Check size={15} />
           </p>
@@ -1075,37 +1077,9 @@ export default function App() {
             )}
             {editor && <button onClick={() => setNotice(`Cleared ${clearAiMarks(editor)} AI marks from this page.`)}>Clear AI marks on this page</button>}
             <p className="field-note">
-              Tap the microphone beside your selection when you want to speak. Selecting notes
+              Hold the microphone beside your selection, wait for Recording, speak, then release to send. Selecting notes
               never starts recording.
             </p>
-            <label>
-              Pause before sending
-              <select
-                value={silenceMs}
-                onChange={(e) => {
-                  setSilenceMs(Number(e.target.value))
-                  localStorage.setItem('chalk-silence-ms', e.target.value)
-                }}
-              >
-                <option value={1400}>1.4 seconds</option>
-                <option value={1800}>1.8 seconds</option>
-                <option value={2500}>2.5 seconds</option>
-              </select>
-            </label>
-            <label>
-              Microphone sensitivity
-              <select
-                value={threshold}
-                onChange={(e) => {
-                  setThreshold(Number(e.target.value))
-                  localStorage.setItem('chalk-voice-threshold', e.target.value)
-                }}
-              >
-                <option value={0.008}>Quiet voice</option>
-                <option value={0.015}>Normal</option>
-                <option value={0.03}>Noisy room</option>
-              </select>
-            </label>
             <label>
               Tutor style
               <select
@@ -1117,8 +1091,7 @@ export default function App() {
               </select>
             </label>
             <p className="field-note">
-              Voice by Gemini Live, shared across the notebook and 3D workspaces. Explore recordings end after 30
-              seconds, or 10 seconds without speech. iPad microphone access requires HTTPS.
+              Voice by Gemini Live, shared across the notebook and 3D workspaces. Microphone audio is captured only while holding a talk button; release submits the utterance. iPad microphone access requires HTTPS.
             </p>
             <button
               className="primary-button"

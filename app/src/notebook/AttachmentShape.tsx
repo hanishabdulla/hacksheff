@@ -270,7 +270,7 @@ function Attachment({ shape }: { shape: AttachmentShape }) {
           onTouchStart={markToolEvent}
           onTouchEnd={markToolEvent}
         >
-          <button aria-label={`Open ${shape.props.title}`} onClick={open}>
+          <button data-lesson-attachment={shape.id} aria-label={`Open ${shape.props.title}`} onClick={open}>
             <Expand size={16} />
           </button>
           <button

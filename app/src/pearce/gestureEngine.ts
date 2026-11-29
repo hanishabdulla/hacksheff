@@ -45,6 +45,26 @@ export function sectorForRadialOffset(dx: number, dy: number): RadialMenuItem | 
 }
 
 export class GestureEngine {
+  private secondaryMenus: boolean
+  private readonly directManipulation: boolean
+
+  constructor(options: { secondaryMenus?: boolean; directManipulation?: boolean } = {}) {
+    // Legacy hosts can retain gesture menus; the notebook uses explicit mode buttons.
+    this.secondaryMenus = options.secondaryMenus ?? true
+    this.directManipulation = options.directManipulation ?? false
+  }
+
+  setSecondaryMenusEnabled(enabled: boolean): void {
+    this.secondaryMenus = enabled
+    this.reset()
+  }
+
+  private movement(dx: number, dy: number): Vec2 {
+    const length = Math.hypot(dx, dy)
+    const scale = this.directManipulation && length > 0.08 ? 0.08 / length : 1
+    return { x: dx * scale, y: dy * scale }
+  }
+
   private rotateHandId: number | null = null
   private rotateStartMs = 0
   private rotateLastX = 0
@@ -116,7 +136,9 @@ export class GestureEngine {
 
     for (let i = 0; i < snapshot.hands.length; i++) {
       const h = snapshot.hands[i]
-      if (!h.present) continue
+      // Tracker already applies hand-size-normalised pinch hysteresis and OneEuro smoothing.
+      // Ignore fading/invalid tracks instead of transforming from uncertain landmarks.
+      if (!h.present || h.alpha < 0.55 || !Number.isFinite(h.x) || !Number.isFinite(h.y)) continue
       this.byId.set(h.id, h)
       this.presentHands.push(h)
       if (!h.pinching) {
@@ -162,7 +184,7 @@ export class GestureEngine {
     }
 
     // 1. Active Radial Menu state machine (blocks model mutation while open)
-    if (this.radialMenu) {
+    if (this.secondaryMenus && this.radialMenu) {
       this.clearAllGrabs(frame, false)
       const menu = this.radialMenu
       const tracked =
@@ -211,8 +233,8 @@ export class GestureEngine {
       return frame
     }
 
-    // 2. Two-hand pinch (EXPLODE in EXPLODE mode; Scale/Pan/Roll otherwise)
-    if (this.pinchingHands.length >= 2) {
+    // Two hands have one meaning per selected mode. Section/Inspect never zoom implicitly.
+    if (this.pinchingHands.length >= 2 && (mode === 'VIEW' || mode === 'EXPLODE')) {
       this.clearRotate(frame, false)
       this.clearSection()
       this.clearInspectGrab()
@@ -249,7 +271,7 @@ export class GestureEngine {
           if (desiredTwoMode === 'explode') {
             const delta = dist - this.twoHandPrevDist
             if (Math.abs(delta) > DEADZONE) {
-              frame.explodeDelta = delta * 2.8
+              frame.explodeDelta = this.directManipulation ? Math.max(-0.12, Math.min(0.12, delta * 2.8)) : delta * 2.8
             }
           } else {
             const scaleFactor = dist / this.twoHandPrevDist
@@ -257,12 +279,12 @@ export class GestureEngine {
             const dy = midY - this.twoHandPrevMidY
             const rollDelta = unwrapAngleDelta(this.twoHandPrevAngle, angle)
             frame.twoHand = {
-              scaleFactor: Math.abs(scaleFactor - 1) > 0.002 ? scaleFactor : 1,
+              scaleFactor: Math.abs(scaleFactor - 1) > 0.002 ? (this.directManipulation ? Math.max(0.92, Math.min(1.08, scaleFactor)) : scaleFactor) : 1,
               panDelta: {
-                x: Math.abs(dx) > DEADZONE ? dx : 0,
-                y: Math.abs(dy) > DEADZONE ? dy : 0,
+                x: !this.directManipulation && Math.abs(dx) > DEADZONE ? dx : 0,
+                y: !this.directManipulation && Math.abs(dy) > DEADZONE ? dy : 0,
               },
-              rollDelta: Math.abs(rollDelta) > 0.003 ? rollDelta : 0,
+              rollDelta: !this.directManipulation && Math.abs(rollDelta) > 0.003 ? rollDelta : 0,
               totalScaleRatio: dist / this.twoHandInitialDist,
             }
           }
@@ -318,7 +340,7 @@ export class GestureEngine {
           frame.settling = settling
           const dy = h.y - this.sectionLastY
           if (!settling && Math.abs(dy) > DEADZONE) {
-            frame.sectionDragDeltaY = dy
+            frame.sectionDragDeltaY = this.directManipulation ? Math.max(-0.06, Math.min(0.06, dy)) : dy
           }
           this.sectionLastY = h.y
         }
@@ -343,7 +365,7 @@ export class GestureEngine {
           if (!settling) {
             const dx = gh.x - this.inspectGrabLastX
             const dy = gh.y - this.inspectGrabLastY
-            if (Math.hypot(dx, dy) > DEADZONE) frame.inspectGrabDelta = { x: dx, y: dy }
+            if (Math.hypot(dx, dy) > DEADZONE) frame.inspectGrabDelta = this.movement(dx, dy)
           }
           this.inspectGrabLastX = gh.x
           this.inspectGrabLastY = gh.y
@@ -379,8 +401,8 @@ export class GestureEngine {
       this.clearInspectGrab()
     }
 
-    // 4. One-hand pinch to orbit (flick-to-spin on deliberate release; freeze on tracking loss)
-    if (this.pinchingHands.length === 1) {
+    // Only View owns one-hand rotation. Release is a stop in direct manipulation mode.
+    if (mode === 'VIEW' && this.pinchingHands.length === 1) {
       this.radialDwellHandId = null
       const h = this.pinchingHands[0]
 
@@ -398,8 +420,13 @@ export class GestureEngine {
           const dx = h.x - this.rotateLastX
           const dy = h.y - this.rotateLastY
           if (Math.hypot(dx, dy) > DEADZONE) {
-            frame.rotateDelta = { x: dx, y: dy }
-            frame.rotateSpeed = Math.hypot(h.vx, h.vy)
+            if (this.directManipulation && Math.hypot(dx, dy) > 0.24) {
+              // A discontinuous detection/reacquisition re-anchors instead of jumping.
+              this.rotateStartMs = now; frame.settling = true
+            } else {
+              frame.rotateDelta = this.movement(dx, dy)
+              frame.rotateSpeed = this.directManipulation ? Math.min(0.6, Math.hypot(h.vx, h.vy)) : Math.hypot(h.vx, h.vy)
+            }
           }
         }
         this.rotateLastX = h.x
@@ -412,7 +439,7 @@ export class GestureEngine {
       const tracked = this.byId.get(this.rotateHandId)
       if (tracked && !tracked.pinching) {
         // Deliberate un-pinch: allow flick-to-spin inertia
-        this.clearRotate(frame, true)
+        this.clearRotate(frame, !this.directManipulation)
       } else {
         // Tracking lost (or suppressed): freeze immediately without phantom inertia
         this.clearRotate(frame, false)
@@ -421,7 +448,7 @@ export class GestureEngine {
 
     // 5. Both palms open facing camera for 1.0s triggers safe reset
     if (
-      now >= this.radialCooldownUntilMs &&
+      this.secondaryMenus && now >= this.radialCooldownUntilMs &&
       this.presentHands.length === 2 &&
       this.openHands.length === 2 &&
       this.pinchingHands.length === 0
@@ -458,7 +485,7 @@ export class GestureEngine {
 
     // 6. Single palm-facing 0.6s dwell to open radial mode menu (VIEW, SECTION, EXPLODE, INSPECT, RESET)
     if (
-      now >= this.radialCooldownUntilMs &&
+      this.secondaryMenus && now >= this.radialCooldownUntilMs &&
       this.presentHands.length === 1 &&
       this.openHands.length === 1 &&
       this.pinchingHands.length === 0
@@ -541,7 +568,7 @@ export function actionLabel(action: ActiveAction, mode: InteractionMode): string
     case 'rotate':
       return mode === 'VIEW' ? 'Orbiting' : `${mode} · Orbiting`
     case 'scale':
-      return 'Scaling & panning'
+      return 'Zooming'
     case 'explode':
       return 'Exploding assembly'
     case 'section':
@@ -558,6 +585,6 @@ export function actionLabel(action: ActiveAction, mode: InteractionMode): string
       if (mode === 'SECTION') return 'Pinch & drag vertically to slice'
       if (mode === 'EXPLODE') return 'Pinch both hands & pull apart to explode'
       if (mode === 'INSPECT') return 'Point at a part, then pinch to pull'
-      return 'Pinch to orbit · hold open palm 0.6s for modes'
+      return 'Pinch to rotate · two pinches to zoom · release to stop'
   }
 }
