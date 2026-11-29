@@ -1339,17 +1339,73 @@
 /* ----------------------------------- M3 Expressive Scroll-Snap Labs Carousel */
 
 .markr-labs {
+  --fade: 48px;
   display: flex;
   gap: 14px;
   overflow-x: auto;
-  scroll-snap-type: x proximity;
-  padding: 2px 2px 10px;
-  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 2px;
+  padding: 2px 2px 8px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  transition: mask-image 200ms ease;
+}
+
+.markr-labs::-webkit-scrollbar {
+  display: none;
+}
+
+.markr-labs.fade-end {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent);
+}
+
+.markr-labs.fade-start {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade));
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade));
+}
+
+.markr-labs.fade-start.fade-end {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+}
+
+.markr-carousel-nav {
+  display: flex;
+  gap: 8px;
+  flex: none;
+  align-self: center;
+}
+
+.markr-carousel-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--md-surface-container-high) !important;
+  color: var(--md-on-surface) !important;
+  transition: background 200ms var(--md-ease-emphasized), border-radius 200ms var(--md-ease-emphasized), opacity 200ms ease;
+}
+
+.markr-carousel-btn:hover:not(:disabled) {
+  background: var(--md-secondary-container) !important;
+  color: var(--md-on-secondary-container) !important;
+}
+
+.markr-carousel-btn:active:not(:disabled) {
+  border-radius: var(--md-shape-md);
+}
+
+.markr-carousel-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
 }
 
 .markr-lab {
   position: relative;
-  flex: 0 0 264px;
+  flex: 0 0 clamp(236px, 26%, 300px);
   scroll-snap-align: start;
   min-width: 0;
 }
@@ -1599,7 +1655,11 @@
   }
 
   .markr-lab {
-    flex: 0 0 236px;
+    flex: 0 0 min(236px, 78%);
+  }
+
+  .markr-carousel-nav {
+    display: none;
   }
 
   .markr-fab-mobile {

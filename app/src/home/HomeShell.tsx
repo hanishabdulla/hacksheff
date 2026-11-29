@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import {
   Boxes,
   Check,
+  ChevronLeft,
   ChevronRight,
   Cog,
   Ellipsis,
@@ -199,6 +200,37 @@ function useNow(intervalMs = 60_000) {
   return now
 }
 
+/** Horizontal carousel state: which edges still have content, and paging by one viewport. */
+function useCarousel<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [edges, setEdges] = useState({ start: false, end: false })
+  const update = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    const max = el.scrollWidth - el.clientWidth
+    setEdges({ start: el.scrollLeft > 4, end: el.scrollLeft < max - 4 })
+  }, [])
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null
+    resize?.observe(el)
+    return () => {
+      el.removeEventListener('scroll', update)
+      resize?.disconnect()
+    }
+  })
+  const page = useCallback((dir: 1 | -1) => {
+    const el = ref.current
+    if (!el) return
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: reduce ? 'auto' : 'smooth' })
+  }, [])
+  return { ref, edges, page }
+}
+
 function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -354,6 +386,7 @@ export function HomeShell(props: HomeShellProps) {
   const [avatarFailed, setAvatarFailed] = useState(false)
 
   const fileInput = useRef<HTMLInputElement>(null)
+  const labsCarousel = useCarousel<HTMLUListElement>()
   const searchInput = useRef<HTMLInputElement>(null)
   const confirmCancel = useRef<HTMLButtonElement>(null)
 
@@ -1352,8 +1385,33 @@ export function HomeShell(props: HomeShellProps) {
             <section className="markr-section" aria-labelledby="markr-main-labs">
               <header className="markr-section-head">
                 <h2 id="markr-main-labs">Interactive Labs &amp; Study Materials</h2>
+                {(labsCarousel.edges.start || labsCarousel.edges.end) && (
+                  <div className="markr-carousel-nav">
+                    <button
+                      type="button"
+                      className="markr-carousel-btn"
+                      aria-label="Scroll labs left"
+                      disabled={!labsCarousel.edges.start}
+                      onClick={() => labsCarousel.page(-1)}
+                    >
+                      <ChevronLeft size={20} />
+                    </button>
+                    <button
+                      type="button"
+                      className="markr-carousel-btn"
+                      aria-label="Scroll labs right"
+                      disabled={!labsCarousel.edges.end}
+                      onClick={() => labsCarousel.page(1)}
+                    >
+                      <ChevronRight size={20} />
+                    </button>
+                  </div>
+                )}
               </header>
-              <ul className="markr-labs">
+              <ul
+                ref={labsCarousel.ref}
+                className={`markr-labs${labsCarousel.edges.start ? ' fade-start' : ''}${labsCarousel.edges.end ? ' fade-end' : ''}`}
+              >
                 {vault.map((entry) => {
                   const meta = VAULT_META[entry.kind]
                   return (
