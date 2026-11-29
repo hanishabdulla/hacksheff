@@ -58,7 +58,7 @@ export function AskChalk({ editor, tutorStyle, onClose, beforeStart }: {
         return { response: { ok: true, queued: true, spokenCue: mark.spokenCue || mark.target, instruction: 'Now explain this target, saying its spokenCue verbatim. The cursor follows that phrase in playback.' } }
       }
       // Reply after grounding, not after drawing: Live can now narrate while each mark waits for its cue.
-      jobs.current = jobs.current.catch(() => {}).then(() => owner.drawPrepared(prepared, tutorStyle, (cue, signal) => speechCues.current.wait(cue, signal), focusPoint)).then(() => {}, error => {
+      jobs.current = jobs.current.catch(() => {}).then(() => owner.drawPrepared(prepared, tutorStyle, (cue, signal) => speechCues.current.wait(cue, signal), focusPoint, error => setAnnotationError(error.message))).then(() => {}, error => {
         if (error?.name !== 'AbortError') setAnnotationError(error instanceof Error ? error.message : 'Could not place this mark.')
       })
       return { response: { ok: true, queued: prepared.marks.length, spokenCues: prepared.marks.map(m => m.spokenCue || m.target), instruction: 'Now explain these targets one at a time, saying each spokenCue verbatim in its relevant sentence. Marks are queued, not drawn yet.' } }
@@ -66,10 +66,11 @@ export function AskChalk({ editor, tutorStyle, onClose, beforeStart }: {
     },
     onSpeech: text => speechCues.current.hear(text),
     onInputStart: () => { cancelDrawing(); speechCues.current.beginTurn(); setAnnotationError('') },
-    onTurn: turn => { if (turn.speaker === 'user') speechCues.current.beginTurn(); if (active) appendLayerTurn(editor, pageId, active.id, { role: turn.speaker, text: turn.text }) },
-    onInterrupted: cancelDrawing,
+    onTurn: turn => { if (active) appendLayerTurn(editor, pageId, active.id, { role: turn.speaker, text: turn.text }) },
+    onInterrupted: () => { cancelDrawing(); speechCues.current.beginTurn() },
     onStop: cancelDrawing,
   })
+  useEffect(() => { speechCues.current.setSpeaking(voice.status === 'speaking') }, [voice.status])
   useLayoutEffect(() => {
     if (captionHost.current) captionHost.current.scrollTop = captionHost.current.scrollHeight
   }, [voice.caption?.text])

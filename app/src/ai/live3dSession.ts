@@ -465,6 +465,8 @@ export class Live3DTutorSession {
     const sc = msg.serverContent
 
     if (sc?.interrupted) {
+      if (this.currentUserTranscript.trim()) this.opts.callbacks.onTurn?.({ speaker: 'user', text: this.currentUserTranscript.trim() })
+      this.currentUserTranscript = ''
       this.cancelSpeechCaptions()
       this.audio.stopPlayback()
       this.opts.callbacks.onInterrupted?.()
@@ -489,8 +491,8 @@ export class Live3DTutorSession {
     }
 
     if (sc?.outputTranscription?.text && !this.suppressOutput) {
-      if (this.currentUserTranscript.trim()) this.opts.callbacks.onTurn?.({ speaker: 'user', text: this.currentUserTranscript.trim() })
-      this.currentUserTranscript = ''
+      // Input transcription can arrive after output starts. Keep the utterance until
+      // turnComplete so a late fragment cannot start a second turn and cancel the pen.
       this.currentAiTranscript += sc.outputTranscription.text
       if (this.opts.workspaceKind === 'notebook') this.scheduleNotebookCaption(this.currentAiTranscript.trim())
       else this.opts.callbacks.onCaption({ speaker: 'ai', text: this.currentAiTranscript.trim() })

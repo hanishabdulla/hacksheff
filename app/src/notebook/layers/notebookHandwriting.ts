@@ -53,7 +53,12 @@ function glyph(character: string, family: string, size: number): Glyph {
     }
     if (!changed) break
   }
-  const neighbors = (i: number) => around.map(d => i + d).filter(j => ink[j])
+  // Do not turn each diagonal corner into a triangular junction: that creates thousands of tiny spurs.
+  const neighbors = (i: number) => around.filter((d, index) => {
+    if (!ink[i + d]) return false
+    if (index % 2 === 0) return true
+    return !ink[i + around[(index + 7) % 8]] && !ink[i + around[(index + 1) % 8]]
+  }).map(d => i + d)
   const visited = new Set<string>(), paths: PenPath[] = [], weights: number[] = []
   const edge = (a: number, b: number) => a < b ? `${a}:${b}` : `${b}:${a}`
   const trace = (start: number, next: number) => {

@@ -17,8 +17,8 @@
 @media (hover:hover) { .ask-chalk button:hover:not(:disabled) { background: #e9ece7; } }
 @media (pointer:coarse) { .chalk-layer-palette { grid-template-columns: repeat(4, 40px); gap: 0; } .ask-chalk .chalk-layer-select { width: 40px; height: 40px; } .ask-chalk .chalk-layer-eye { width: 40px; height: 32px; } .ask-chalk .chalk-pill-mic { height: 40px; } .chalk-voice-pill { gap: 6px; padding: 8px; } }
 
-.chalk-tutor-pointer { position: fixed; left: 0; top: 0; width: 28px; height: 34px; z-index: -1; pointer-events: none; opacity: 0; transition: opacity 1200ms ease-out; will-change: transform, opacity; }
+.chalk-tutor-pointer { position: fixed; left: 0; top: 0; width: 48px; height: 48px; z-index: -1; pointer-events: none; opacity: 0; transition: opacity 1200ms ease-out; will-change: transform, opacity; }
 .chalk-tutor-pointer.is-explaining { opacity: 1; transition-duration: 220ms; }
-.chalk-tutor-pointer svg { position: relative; overflow: visible; filter: drop-shadow(0 0 4px var(--pointer-glow)); }
-.chalk-pointer-aura { position: absolute; left: -9px; top: -9px; width: 30px; height: 30px; background: radial-gradient(circle, var(--pointer-glow), transparent 70%); opacity: .23; filter: blur(3px); }
+.chalk-tutor-pointer img { display: block; position: relative; width: 48px; height: 48px; filter: drop-shadow(0 0 4px var(--pointer-glow)); user-select: none; }
+.chalk-pointer-aura { position: absolute; left: 1px; top: -10.5px; width: 30px; height: 30px; background: radial-gradient(circle, var(--pointer-glow), transparent 70%); opacity: .23; filter: blur(3px); }
 @media (prefers-reduced-motion: reduce) { .chalk-tutor-pointer { transition-duration: 200ms; } }

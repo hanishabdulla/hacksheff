@@ -76,71 +76,82 @@ export class LayerDrawing {
   async draw(raw: unknown, snapshot: CanvasSnapshot, tutorStyle: 'tutor' | 'explain') {
     return this.drawPrepared(await this.prepare(raw, snapshot), tutorStyle)
   }
-  async drawPrepared({ marks, grounded, snapshot }: Awaited<ReturnType<LayerDrawing['prepare']>>, tutorStyle: 'tutor' | 'explain', whenSpoken?: (cue: string, signal: AbortSignal) => Promise<void>, onPoint?: (point: { x: number; y: number }) => void) {
+  async drawPrepared({ marks, grounded, snapshot }: Awaited<ReturnType<LayerDrawing['prepare']>>, tutorStyle: 'tutor' | 'explain', whenSpoken?: (cue: string, signal: AbortSignal) => Promise<void>, onPoint?: (point: { x: number; y: number }) => void, onMarkError?: (error: Error) => void) {
     this.check()
     let added = 0
+    const errors: string[] = []
     for (const original of marks) {
-      const hint = /force|torque|gravity/i.test(original.target) ? 'Which direction does this force act?' : /equation|formula|term/i.test(original.target) ? 'Which quantities are related here?' : 'What changes, and what stays the same?'
-      const mark = tutorStyle === 'tutor' && original.kind === 'note' ? { ...original, text: hint } : original
-      const { spokenCue: _cue, quote: _quote, targetId: _target, ...identity } = mark
-      const signature = JSON.stringify(identity)
-      if (this.seen.has(signature)) continue
-      const existing = getPageShapes(this.editor, this.pageId).filter(s => ownsLayerMark(s, this.pageId, this.layer.id))
-      if (existing.some(s => s.meta.chalkSignature === signature)) { this.seen.add(signature); continue }
-      const pen = notebookPen(this.editor, grounded.get(mark.target)!)
-      let noteBox: Box | undefined
-      if (['note', 'sketch', 'freehand'].includes(mark.kind)) {
-        const width = mark.kind === 'note' ? Math.min(340, Math.max(180, mark.text!.length * pen.size * .5)) : 220
-        const height = mark.kind === 'note' ? Math.ceil(mark.text!.length * pen.size * .6 / width) * pen.size * pen.lineHeight + pen.size * .6 : 140
-        const slot = await teachingSpace(this.editor, snapshot, grounded.get(mark.target)!, { w: width, h: height })
-        if (!slot) throw new Error('No clear paper is available beside this concept. Use a highlight or pointer instead.')
-        noteBox = slot
-      }
-      const lettering = mark.kind === 'note' ? await notebookHandwriting(mark.text!, noteBox!.x, noteBox!.y, noteBox!.w - 12, pen) : null
-      if (whenSpoken) await whenSpoken(mark.spokenCue || mark.target, this.controller.signal)
-      const focus = noteBox || grounded.get(mark.toTarget || mark.target)!
-      onPoint?.({ x: focus.midX, y: focus.midY })
-      const inset = mark.kind === 'highlight' ? 16 : 5
-      // Straight strokes stay straight. Only the overall oval has a gentle hand-drawn asymmetry.
-      const paths = (lettering?.paths || markPaths(mark, grounded.get(mark.target)!, mark.toTarget ? grounded.get(mark.toTarget) : undefined, noteBox))
-        .map(path => path.map(([x, y]) => [Math.max(inset, Math.min(PAPER.w - inset, x)), Math.max(inset, Math.min(PAPER.h - inset, y))] as [number, number]))
-      this.check()
-      const points = paths.flat(), xs = points.map(p => p[0]), ys = points.map(p => p[1])
-      const x = Math.min(...xs) - 3, y = Math.min(...ys) - 3
-      const id = createShapeId(), color = LAYER_COLORS.find(c => c.id === this.layer.color)!.hex
-      this.pending.add(id)
-      this.editor.run(() => this.editor.createShape<ChalkMarkShape>({
-        id, type: 'chalk-mark', x, y, isLocked: true, opacity: mark.kind === 'highlight' ? .3 : .94,
-        props: { w: Math.max(...xs) - x + 3, h: Math.max(...ys) - y + 3, paths: JSON.stringify(paths.map(p => p.map(([px, py]) => [px - x, py - y]))), color, width: mark.kind === 'highlight' ? Math.max(14, Math.min(28, grounded.get(mark.target)!.h * .72)) : lettering?.width || 3.5, progress: 0 },
-        meta: { ai: true, chalkLayer: { pageId: this.pageId, sessionId: this.layer.id }, chalkSignature: signature, text: mark.text || '', markKind: mark.kind, chalkPenVersion: 2 },
-      }), { history: 'ignore' })
       try {
-        const length = paths.reduce((n, path) => n + pathLength(path), 0)
-        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        const duration = reduce ? 180 : Math.max(500, Math.min(mark.kind === 'note' ? 4500 : 1200, length * (mark.kind === 'note' ? 2.8 : 1.25)))
-        await new Promise<void>((resolve, reject) => {
-          const started = performance.now(), signal = this.controller.signal
-          let frame = 0, last = 0
-          const abort = () => { cancelAnimationFrame(frame); reject(signal.reason) }
-          signal.addEventListener('abort', abort, { once: true })
-          const tick = (now: number) => {
-            try { this.check() } catch (error) { signal.removeEventListener('abort', abort); reject(error); return }
-            const progress = Math.min(1, (now - started) / duration)
-            if (now - last > 35 || progress === 1) {
-              this.editor.run(() => this.editor.updateShape<ChalkMarkShape>({ id, type: 'chalk-mark', props: { progress } }), { ignoreShapeLock: true, history: 'ignore' })
-              last = now
+        this.check()
+        const hint = /force|torque|gravity/i.test(original.target) ? 'Which direction does this force act?' : /equation|formula|term/i.test(original.target) ? 'Which quantities are related here?' : 'What changes, and what stays the same?'
+        const mark = tutorStyle === 'tutor' && original.kind === 'note' ? { ...original, text: hint } : original
+        const { spokenCue: _cue, quote: _quote, targetId: _target, ...identity } = mark
+        const signature = JSON.stringify(identity)
+        if (this.seen.has(signature)) continue
+        const existing = getPageShapes(this.editor, this.pageId).filter(s => ownsLayerMark(s, this.pageId, this.layer.id))
+        if (existing.some(s => s.meta.chalkSignature === signature && (s.props as ChalkMarkShape['props']).progress === 1)) { this.seen.add(signature); continue }
+        const pen = notebookPen(this.editor, grounded.get(mark.target)!)
+        let noteBox: Box | undefined
+        if (['note', 'sketch', 'freehand'].includes(mark.kind)) {
+          const width = mark.kind === 'note' ? Math.min(340, Math.max(180, mark.text!.length * pen.size * .5)) : 220
+          const height = mark.kind === 'note' ? Math.ceil(mark.text!.length * pen.size * .6 / width) * pen.size * pen.lineHeight + pen.size * .6 : 140
+          const slot = await teachingSpace(this.editor, snapshot, grounded.get(mark.target)!, { w: width, h: height })
+          if (!slot) throw new Error('No clear paper is available beside this concept. Use a highlight or pointer instead.')
+          noteBox = slot
+        }
+        const lettering = mark.kind === 'note' ? await notebookHandwriting(mark.text!, noteBox!.x, noteBox!.y, noteBox!.w - 12, pen) : null
+        if (whenSpoken) await whenSpoken(mark.spokenCue || mark.target, this.controller.signal)
+        const focus = noteBox || grounded.get(mark.toTarget || mark.target)!
+        onPoint?.({ x: focus.midX, y: focus.midY })
+        const inset = mark.kind === 'highlight' ? 16 : 5
+        // Straight strokes stay straight. Only the overall oval has a gentle hand-drawn asymmetry.
+        const paths = (lettering?.paths || markPaths(mark, grounded.get(mark.target)!, mark.toTarget ? grounded.get(mark.toTarget) : undefined, noteBox))
+          .map(path => path.map(([x, y]) => [Math.max(inset, Math.min(PAPER.w - inset, x)), Math.max(inset, Math.min(PAPER.h - inset, y))] as [number, number]))
+        this.check()
+        if (!paths.length || paths.length > 1600 || paths.some(path => path.length < 2 || path.length > 1024 || path.some(point => point.some(n => !Number.isFinite(n))))) throw new Error('This note could not be converted into readable pen strokes. Try a shorter note.')
+        const points = paths.flat(), xs = points.map(p => p[0]), ys = points.map(p => p[1])
+        const x = Math.min(...xs) - 3, y = Math.min(...ys) - 3
+        const id = createShapeId(), color = LAYER_COLORS.find(c => c.id === this.layer.color)!.hex
+        try {
+          this.pending.add(id)
+          this.editor.run(() => this.editor.createShape<ChalkMarkShape>({
+            id, type: 'chalk-mark', x, y, isLocked: true, opacity: mark.kind === 'highlight' ? .3 : .94,
+            props: { w: Math.max(...xs) - x + 3, h: Math.max(...ys) - y + 3, paths: JSON.stringify(paths.map(p => p.map(([px, py]) => [px - x, py - y]))), color, width: mark.kind === 'highlight' ? Math.max(14, Math.min(28, grounded.get(mark.target)!.h * .72)) : lettering?.width || 3.5, progress: 0 },
+            meta: { ai: true, chalkLayer: { pageId: this.pageId, sessionId: this.layer.id }, chalkSignature: signature, text: mark.text || '', markKind: mark.kind, chalkPenVersion: 3 },
+          }), { history: 'ignore' })
+          const length = paths.reduce((n, path) => n + pathLength(path), 0)
+          const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          const duration = reduce ? 180 : Math.max(500, Math.min(mark.kind === 'note' ? 4500 : 1200, length * (mark.kind === 'note' ? 2.8 : 1.25)))
+          await new Promise<void>((resolve, reject) => {
+            const started = performance.now(), signal = this.controller.signal
+            let frame = 0, last = 0
+            const abort = () => { cancelAnimationFrame(frame); reject(signal.reason) }
+            signal.addEventListener('abort', abort, { once: true })
+            const tick = (now: number) => {
+              try {
+                this.check()
+                const progress = Math.min(1, (now - started) / duration)
+                if (now - last > 35 || progress === 1) {
+                  this.editor.run(() => this.editor.updateShape<ChalkMarkShape>({ id, type: 'chalk-mark', props: { progress } }), { ignoreShapeLock: true, history: 'ignore' })
+                  last = now
+                }
+                if (progress < 1) frame = requestAnimationFrame(tick)
+                else { signal.removeEventListener('abort', abort); resolve() }
+              } catch (error) { signal.removeEventListener('abort', abort); reject(error) }
             }
-            if (progress < 1) frame = requestAnimationFrame(tick)
-            else { signal.removeEventListener('abort', abort); resolve() }
-          }
-          frame = requestAnimationFrame(tick)
-        })
+            frame = requestAnimationFrame(tick)
+          })
+        } catch (error) {
+          this.editor.run(() => this.editor.deleteShapes([id]), { ignoreShapeLock: true, history: 'ignore' })
+          throw error
+        } finally { this.pending.delete(id) }
+        this.seen.add(signature); this.count++; added++
       } catch (error) {
-        this.editor.run(() => this.editor.deleteShapes([id]), { ignoreShapeLock: true, history: 'ignore' })
-        throw error
-      } finally { this.pending.delete(id) }
-      this.seen.add(signature); this.count++; added++
+        this.check() // Cancellation stops the batch; a failed individual mark does not.
+        const failure = error instanceof Error ? error : new Error('Could not draw this mark.')
+        errors.push(failure.message); onMarkError?.(failure)
+      }
     }
-    return { response: { ok: true, added }, actionLabel: 'Drawing on your page' }
+    return { response: { ok: !errors.length, added, errors }, actionLabel: 'Drawing on your page' }
   }
 }

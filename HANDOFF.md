@@ -1,3 +1,17 @@
+# Supplied cursor and reliable AI handwriting — 29 November 2026
+
+Working branch **feat/chalk-layers-gemini-live**, based on **7fec273**. User supplied `/Users/joe/Downloads/cursor.png` and requested fixing intermittent glitching/missing AI notes, sketches and scribbles with minimal testing. No push or main merge in this pass.
+
+- `app/public/cursors/chalk-cursor.png` is the exact unmodified supplied transparent PNG. `TutorPointer.tsx` and `layers.css` use it with the correct tip offset, existing fade/movement and restrained palette glow.
+- Reproduced a154-character note producing **4,447** fragmented paths: `ChalkMarkShape.tsx` correctly refuses more than1,600 paths, so the old note silently disappeared. Fixed skeleton graph tracing in `notebookHandwriting.ts` to omit diagonal shortcuts at orthogonal corners. The same note now has **287** coherent paths. New notes use pen version3; `refreshLettering.ts` upgrades completed saved AI notes while retaining IDs, colour, ownership and student ink.
+- `annotations.ts` validates generated paths before saving, only deduplicates completed marks, catches animation-update failures and isolates non-cancellation failures per mark. Later valid marks continue; failed/incomplete shapes are removed and a discreet error remains accessible. Session/page cancellation still aborts the batch.
+- `speechCues.ts` retains exact playback-caption matching. A mismatched/missing cue now falls back after actual speech playback settles750ms, instead of dropping the drawing batch. It never starts ink before speech; abort listeners/timers are cleaned up. `AskChalk.tsx` feeds playback status and resets cues on input/interruption rather than late transcript-history callbacks.
+- `live3dSession.ts` retains the input utterance while output transcription starts, avoiding duplicate input-start callbacks that canceled in-progress ink when late ASR fragments arrived. The user turn is published on completion or interruption.
+
+Focused evidence only, as requested: actual local Chrome notebook check (`app/artifacts/cursor-fix/check.mjs`, ignored) passed note/sketch/freehand/highlight completion with **291 visible SVG paths**, exact cursor bytes/load/opacity, no premature cue release,750ms unmatched-cue fallback, per-mark failure recovery, canceled-animation cleanup, saved v2→v3 note repair and interleaved input/output transcript handling. Student source retained; zero page errors. Visually inspected `app/artifacts/cursor-fix/desktop.png`. Native Live messages in this check were local synthetic events; no fresh provider recognition/audio or physical iPad test claimed. Production build and TypeScript passed; existing bundle-size warning remains. No new dependency. Dedicated5188 server belongs to this pass; preserve user's5173 server.
+
+---
+
 # AI ink distinction, richer teaching and explanation pointer — 29 November 2026
 
 On **feat/chalk-layers-gemini-live**. User requests thicker/glowing AI ink, black subtitles, more highlights/written notes/drawings, and a transient glowing explanation cursor. Prior preference remains build-only verification; user will test interactions.
