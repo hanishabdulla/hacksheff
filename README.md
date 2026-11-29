@@ -1,3 +1,5 @@
+![Interactive 2-cylinder engine exploded view in markr's Pearce 3D workspace](markr-engine-explode.gif)
+
 # markr.
 
 ### Knowledge shouldn't need a connection.
@@ -7,8 +9,6 @@
 [Live demo](https://markr.cydev.cfd) · [Quick start](#quick-start) · [Architecture](#architecture) · [Engineering evidence](#engineering-and-verification)
 
 Built for **HackSheffield11**.
-
-![Interactive 2-cylinder engine exploded view in markr's Pearce 3D workspace](markr-engine-explode.gif)
 
 ## Why Markr?
 
