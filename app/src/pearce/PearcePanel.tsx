@@ -129,13 +129,6 @@ function isAppleTouchDevice(): boolean {
   )
 }
 
-const MENU_OPEN_SNAPSHOT: TrackingSnapshot = {
-  timestamp: 0,
-  hands: [],
-  activeCount: 0,
-  edges: { left: 0, right: 0, top: 0, bottom: 0 },
-}
-
 type SyntheticGestureMode = 'none' | 'rotate' | 'scale' | 'explode' | 'section'
 
 const ZERO_EDGES = { left: 0, right: 0, top: 0, bottom: 0 }
@@ -315,7 +308,7 @@ export function PearcePanel({
   const viewerRef = useRef<PearceStageViewer | null>(null)
   const trackerRef = useRef<HandTracker | null>(null)
   const gesturesRef = useRef<GestureEngine | null>(null)
-  gesturesRef.current ??= new GestureEngine({ secondaryMenus: true, directManipulation: true, fistsExplode: true })
+  gesturesRef.current ??= new GestureEngine({ secondaryMenus: false, directManipulation: true })
   const hudRef = useRef<PearceHudRenderer | null>(null)
   const radialMenuRef = useRef<RadialMenuHandle | null>(null)
   const sfxRef = useRef<MicroSfx | null>(null)
@@ -1071,7 +1064,6 @@ export function PearcePanel({
       prev = now
 
       const synthMode = syntheticGestureRef.current
-      if (stage.clientHeight > 0) gesturesRef.current!.setViewportAspect(stage.clientWidth / stage.clientHeight)
       const snap =
         synthMode !== 'none' ? buildSyntheticSnapshot(synthMode, now) : tracker.getSnapshot(now)
       const g = gesturesRef.current!.update(
@@ -1081,10 +1073,6 @@ export function PearcePanel({
         viewer.hasHoveredPart
       )
 
-      if (g.clutchStarted && g.action === 'explode' && viewer.currentInteractionMode !== 'EXPLODE') {
-        viewer.setInteractionMode('EXPLODE')
-        setInteractionMode('EXPLODE')
-      }
       if (g.clutchStarted) {
         sfxRef.current?.engage()
         triggerBargeInRef.current()
@@ -1139,8 +1127,7 @@ export function PearcePanel({
       const showCallout =
         viewer.currentInteractionMode === 'INSPECT' || selectedPartIdRef.current !== null
       const callout = showCallout ? viewer.getActivePartCallout() : null
-      // The palm menu draws its own cursor from the palm; hide the fingertip ring so there is one target.
-      hud.render(g.action === 'radial_menu' ? MENU_OPEN_SNAPSHOT : snap, g, callout, viewer.isDarkTheme)
+      hud.render(snap, g, callout, viewer.isDarkTheme)
 
       if (hasPrevFrame) {
         const stats = viewer.getRenderStats()
@@ -1616,7 +1603,7 @@ export function PearcePanel({
     if (!fromGesture) gesturesRef.current?.reset()
     setInteractionMode(mode)
     setOnboardingVisible(false)
-    const labels = { VIEW: 'View · pinch to rotate', SECTION: 'Section · pinch and drag to slice', INSPECT: 'Inspect · point at a part, then pinch to pull', EXPLODE: 'Exploded view · pull two fists apart to adjust' }
+    const labels = { VIEW: 'View · pinch to rotate', SECTION: 'Section · pinch and drag to slice', INSPECT: 'Inspect · point at a part, then pinch to pull', EXPLODE: 'Exploded view · pinch both hands & pull apart' }
     setCommandCaption(labels[mode])
     viewerRef.current?.setInteractionMode(mode)
     if (mode === 'EXPLODE') viewerRef.current?.setExploded(true)
@@ -2514,10 +2501,7 @@ export function PearcePanel({
           )}
         </div>
 
-        <RadialMenu ref={radialMenuRef} onSelect={item => {
-          if (item === 'RESET') { viewerRef.current?.resetView(false); handleInteractionMode('VIEW'); setSelectedPartId(null); refreshParts() }
-          else handleInteractionMode(item)
-        }} />
+        <RadialMenu ref={radialMenuRef} />
 
         <CommandCaption
           commandCaption={commandCaption}

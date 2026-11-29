@@ -36,13 +36,13 @@ const SECTORS = RADIAL_MENU_ITEMS.map((item, index) => {
 })
 
 /** Gesture-rate updates stay outside React's render loop. */
-export const RadialMenu = forwardRef<RadialMenuHandle, { onSelect?: (item: RadialMenuItem) => void }>(function RadialMenu({ onSelect }, ref) {
+export const RadialMenu = forwardRef<RadialMenuHandle>(function RadialMenu(_props, ref) {
   const dwellRef = useRef<HTMLDivElement>(null)
   const dwellCircleRef = useRef<SVGCircleElement>(null)
   const dwellLabelRef = useRef<HTMLSpanElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const sectorRefs = useRef<Partial<Record<RadialMenuItem, SVGGElement | null>>>({})
-  const labelRefs = useRef<Partial<Record<RadialMenuItem, HTMLButtonElement | null>>>({})
+  const labelRefs = useRef<Partial<Record<RadialMenuItem, HTMLDivElement | null>>>({})
   const pointerRef = useRef<HTMLDivElement>(null)
   const titleRef = useRef<HTMLSpanElement>(null)
   const hintRef = useRef<HTMLSpanElement>(null)
@@ -79,8 +79,6 @@ export const RadialMenu = forwardRef<RadialMenuHandle, { onSelect?: (item: Radia
         if (hintRef.current) hintRef.current.textContent = 'Selected'
       }
       menu.classList.toggle('is-visible', Boolean(radial) || now < confirmedUntilRef.current)
-      menu.setAttribute('aria-hidden', String(!radial))
-      menu.inert = !radial
       if (!radial) {
         delete menu.dataset.open
         return
@@ -110,14 +108,13 @@ export const RadialMenu = forwardRef<RadialMenuHandle, { onSelect?: (item: Radia
       }
       if (titleRef.current) titleRef.current.textContent = radial.hovered ? ITEMS[radial.hovered].label : 'Choose mode'
       if (hintRef.current) hintRef.current.textContent = radial.hovered ? 'Pinch to select' : 'Move your hand'
-      // Same screen-space mapping the gesture engine uses to pick a sector, so the cursor is the truth.
-      const px = (radial.pointer.x - radial.anchor.x) * width
-      const py = (radial.pointer.y - radial.anchor.y) * height
-      const distance = Math.hypot(px, py)
-      const maxRadius = 118 * (size / MENU_SIZE)
-      const gain = distance > maxRadius ? maxRadius / distance : 1
+      const dx = radial.pointer.x - radial.anchor.x
+      const dy = radial.pointer.y - radial.anchor.y
+      const distance = Math.hypot(dx, dy)
+      const radius = Math.min(118, distance * 1500)
+      const gain = distance > 0 ? radius / distance : 0
       if (pointerRef.current) {
-        pointerRef.current.style.transform = `translate(${(px * gain).toFixed(1)}px, ${(py * gain).toFixed(1)}px)`
+        pointerRef.current.style.transform = `translate(${(dx * gain).toFixed(1)}px, ${(dy * gain).toFixed(1)}px)`
       }
     },
   }), [])
@@ -133,7 +130,7 @@ export const RadialMenu = forwardRef<RadialMenuHandle, { onSelect?: (item: Radia
         <Hand className="cp-dwell-hand" size={20} />
         <span ref={dwellLabelRef}>Hold for modes</span>
       </div>
-      <div ref={menuRef} className="cp-radial-menu" role="group" aria-label="Palm options" aria-hidden="true">
+      <div ref={menuRef} className="cp-radial-menu" aria-hidden="true">
         <div className="cp-radial-wheel">
           <svg className="cp-radial-segments" viewBox="0 0 280 280">
             {SECTORS.map(({ item, path }) => (
@@ -145,11 +142,11 @@ export const RadialMenu = forwardRef<RadialMenuHandle, { onSelect?: (item: Radia
           {SECTORS.map(({ item, x, y }) => {
             const { label, Icon } = ITEMS[item]
             return (
-              <button type="button" key={item} ref={el => { labelRefs.current[item] = el }} className="cp-radial-label" onClick={() => onSelect?.(item)} aria-label={`${label} mode`}
+              <div key={item} ref={el => { labelRefs.current[item] = el }} className="cp-radial-label"
                 style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)` }}>
                 <Icon size={19} strokeWidth={1.65} />
                 <span>{label}</span>
-              </button>
+              </div>
             )
           })}
           <div className="cp-radial-center">

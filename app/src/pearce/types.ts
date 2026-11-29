@@ -47,9 +47,6 @@ export interface RawHandSample {
 }
 
 export interface TrackedHand {
-  /** Palm position stays stable when thumb and index meet to select a menu option. */
-  palmX?: number
-  palmY?: number
   id: number
   x: number
   y: number

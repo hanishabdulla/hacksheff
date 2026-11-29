@@ -17,8 +17,6 @@ const RADIAL_DWELL_MOVE_MAX = 0.065
 const RADIAL_INNER_DEADZONE = 0.04
 const RADIAL_CANCEL_RADIUS = 0.34
 const DWELL_MAX_SPEED = 0.22
-// A brief wobble back toward the hub while tapping must not drop the previewed choice.
-const RADIAL_HOVER_GRACE_MS = 450
 
 export const RADIAL_MENU_ITEMS: readonly RadialMenuItem[] = [
   'VIEW',
@@ -27,10 +25,6 @@ export const RADIAL_MENU_ITEMS: readonly RadialMenuItem[] = [
   'INSPECT',
   'RESET',
 ]
-
-function menuPoint(hand: TrackedHand): Vec2 {
-  return { x: hand.palmX ?? hand.x, y: hand.palmY ?? hand.y }
-}
 
 function unwrapAngleDelta(prev: number, curr: number): number {
   let d = curr - prev
@@ -53,21 +47,12 @@ export function sectorForRadialOffset(dx: number, dy: number): RadialMenuItem | 
 export class GestureEngine {
   private secondaryMenus: boolean
   private readonly directManipulation: boolean
-  private readonly fistsExplode: boolean
 
-  constructor(options: { secondaryMenus?: boolean; directManipulation?: boolean; fistsExplode?: boolean } = {}) {
-    // Hosts can choose gesture menus and the two-fist assembly shortcut.
+  constructor(options: { secondaryMenus?: boolean; directManipulation?: boolean } = {}) {
+    // Legacy hosts can retain gesture menus; the notebook uses explicit mode buttons.
     this.secondaryMenus = options.secondaryMenus ?? true
     this.directManipulation = options.directManipulation ?? false
-    this.fistsExplode = options.fistsExplode ?? false
   }
-
-  /** Stage width / height, so menu directions match what the user sees on screen. */
-  setViewportAspect(aspect: number): void {
-    if (Number.isFinite(aspect) && aspect > 0.2 && aspect < 5) this.viewportAspect = aspect
-  }
-
-  private viewportAspect = 1
 
   setSecondaryMenusEnabled(enabled: boolean): void {
     this.secondaryMenus = enabled
@@ -88,7 +73,6 @@ export class GestureEngine {
   private twoHandAId: number | null = null
   private twoHandBId: number | null = null
   private twoHandMode: 'scale' | 'explode' | null = null
-  private twoHandGrip: 'pinch' | 'fist' | null = null
   private twoHandStartMs = 0
   private twoHandInitialDist = 0.2
   private twoHandPrevDist = 0.2
@@ -114,7 +98,6 @@ export class GestureEngine {
     handId: number
     anchor: Vec2
     hovered: RadialMenuItem | null
-    hoveredAtMs: number
   } | null = null
   private radialCooldownUntilMs = 0
 
@@ -124,7 +107,6 @@ export class GestureEngine {
   private readonly pinchingHands: TrackedHand[] = []
   private readonly pointingHands: TrackedHand[] = []
   private readonly openHands: TrackedHand[] = []
-  private readonly fists: TrackedHand[] = []
 
   reset(): void {
     this.rotateHandId = null
@@ -151,7 +133,6 @@ export class GestureEngine {
     this.pinchingHands.length = 0
     this.pointingHands.length = 0
     this.openHands.length = 0
-    this.fists.length = 0
 
     for (let i = 0; i < snapshot.hands.length; i++) {
       const h = snapshot.hands[i]
@@ -160,7 +141,6 @@ export class GestureEngine {
       if (!h.present || h.alpha < 0.55 || !Number.isFinite(h.x) || !Number.isFinite(h.y)) continue
       this.byId.set(h.id, h)
       this.presentHands.push(h)
-      if (h.pose === 'fist') this.fists.push(h)
       if (!h.pinching) {
         this.suppressedPinchIds.delete(h.id)
       }
@@ -212,15 +192,13 @@ export class GestureEngine {
           ? this.presentHands[0]
           : null
 
-      if (!tracked || (tracked.pose === 'fist' && !tracked.pinching)) {
+      if (!tracked || tracked.pose === 'fist') {
         this.radialMenu = null
         return frame
       }
 
-      const point = menuPoint(tracked)
-      // Normalised x spans the stage width, y its height: compare directions in screen space.
-      const dx = (point.x - menu.anchor.x) * this.viewportAspect
-      const dy = point.y - menu.anchor.y
+      const dx = tracked.x - menu.anchor.x
+      const dy = tracked.y - menu.anchor.y
       const dist = Math.hypot(dx, dy)
       if (dist > RADIAL_CANCEL_RADIUS) {
         this.radialMenu = null
@@ -228,14 +206,12 @@ export class GestureEngine {
         return frame
       }
 
-      const live = sectorForRadialOffset(dx, dy)
-      const recent = menu.hovered !== null && now - menu.hoveredAtMs <= RADIAL_HOVER_GRACE_MS
-      const hovered = live ?? (recent ? menu.hovered : null)
+      const hovered = sectorForRadialOffset(dx, dy)
+      menu.hovered = hovered
+
       if (tracked.pinching) {
-        // Commit the previewed choice; closing fingers must not change the target.
-        const selected = (recent ? menu.hovered : null) ?? hovered
-        if (selected !== null) {
-          frame.radialSelected = selected
+        if (hovered !== null) {
+          frame.radialSelected = hovered
         }
         this.radialMenu = null
         this.radialCooldownUntilMs = now + RADIAL_COOLDOWN_MS
@@ -248,45 +224,38 @@ export class GestureEngine {
         return frame
       }
 
-      if (live !== null) menu.hoveredAtMs = now
-      menu.hovered = hovered
       frame.action = 'radial_menu'
       frame.radialMenu = {
         anchor: menu.anchor,
-        pointer: point,
+        pointer: { x: tracked.x, y: tracked.y },
         hovered,
       }
       return frame
     }
 
-    // Two fists always control assembly spacing; two pinches retain mode-specific zoom.
-    const fistPair = this.fistsExplode && this.fists.length === 2
-    if (fistPair || (this.pinchingHands.length >= 2 && (mode === 'VIEW' || mode === 'EXPLODE'))) {
+    // Two hands have one meaning per selected mode. Section/Inspect never zoom implicitly.
+    if (this.pinchingHands.length >= 2 && (mode === 'VIEW' || mode === 'EXPLODE')) {
       this.clearRotate(frame, false)
       this.clearSection()
       this.clearInspectGrab()
       this.radialDwellHandId = null
 
-      const pair = fistPair ? this.fists : this.pinchingHands
-      pair.sort((a, b) => a.id - b.id)
-      const a = pair[0]
-      const b = pair[1]
+      const a = this.pinchingHands[0]
+      const b = this.pinchingHands[1]
       const dist = Math.max(Math.hypot(b.x - a.x, b.y - a.y), 0.03)
       const midX = (a.x + b.x) * 0.5
       const midY = (a.y + b.y) * 0.5
       const angle = Math.atan2(b.y - a.y, b.x - a.x)
-      const desiredTwoMode: 'scale' | 'explode' = fistPair || mode === 'EXPLODE' ? 'explode' : 'scale'
-      const grip = fistPair ? 'fist' : 'pinch'
+      const desiredTwoMode: 'scale' | 'explode' = mode === 'EXPLODE' ? 'explode' : 'scale'
 
       if (
         this.twoHandAId !== a.id ||
         this.twoHandBId !== b.id ||
-        this.twoHandMode !== desiredTwoMode || this.twoHandGrip !== grip
+        this.twoHandMode !== desiredTwoMode
       ) {
         this.twoHandAId = a.id
         this.twoHandBId = b.id
         this.twoHandMode = desiredTwoMode
-        this.twoHandGrip = grip
         this.twoHandStartMs = now
         this.twoHandInitialDist = dist
         this.twoHandPrevDist = dist
@@ -320,10 +289,7 @@ export class GestureEngine {
             }
           }
         }
-        // Keep unconsumed movement so slow deliberate motion can cross the deadzone.
-        if (!this.directManipulation || settling || frame.explodeDelta !== null || (frame.twoHand?.scaleFactor ?? 1) !== 1) {
-          this.twoHandPrevDist = dist
-        }
+        this.twoHandPrevDist = dist
         this.twoHandPrevMidX = midX
         this.twoHandPrevMidY = midY
         this.twoHandPrevAngle = angle
@@ -376,9 +342,7 @@ export class GestureEngine {
           if (!settling && Math.abs(dy) > DEADZONE) {
             frame.sectionDragDeltaY = this.directManipulation ? Math.max(-0.06, Math.min(0.06, dy)) : dy
           }
-          if (!this.directManipulation || settling || frame.sectionDragDeltaY !== null) {
-            this.sectionLastY = h.y
-          }
+          this.sectionLastY = h.y
         }
         return frame
       } else {
@@ -403,10 +367,8 @@ export class GestureEngine {
             const dy = gh.y - this.inspectGrabLastY
             if (Math.hypot(dx, dy) > DEADZONE) frame.inspectGrabDelta = this.movement(dx, dy)
           }
-          if (!this.directManipulation || settling || frame.inspectGrabDelta !== null) {
-            this.inspectGrabLastX = gh.x
-            this.inspectGrabLastY = gh.y
-          }
+          this.inspectGrabLastX = gh.x
+          this.inspectGrabLastY = gh.y
           return frame
         }
         // Freeze immediately on tracking loss or release
@@ -467,10 +429,8 @@ export class GestureEngine {
             }
           }
         }
-        if (!this.directManipulation || frame.settling || frame.rotateDelta !== null) {
-          this.rotateLastX = h.x
-          this.rotateLastY = h.y
-        }
+        this.rotateLastX = h.x
+        this.rotateLastY = h.y
       }
 
       frame.action = 'rotate'
@@ -488,7 +448,7 @@ export class GestureEngine {
 
     // 5. Both palms open facing camera for 1.0s triggers safe reset
     if (
-      this.secondaryMenus && !this.directManipulation && now >= this.radialCooldownUntilMs &&
+      this.secondaryMenus && now >= this.radialCooldownUntilMs &&
       this.presentHands.length === 2 &&
       this.openHands.length === 2 &&
       this.pinchingHands.length === 0
@@ -531,19 +491,18 @@ export class GestureEngine {
       this.pinchingHands.length === 0
     ) {
       const h = this.openHands[0]
-      const point = menuPoint(h)
       const still = Math.hypot(h.vx, h.vy) < DWELL_MAX_SPEED
       if (h.palmFacing && still) {
         if (this.radialDwellHandId !== h.id) {
           this.radialDwellHandId = h.id
           this.radialDwellStartMs = now
-          this.radialDwellAnchor = point
+          this.radialDwellAnchor = { x: h.x, y: h.y }
         } else if (
-          Math.hypot(point.x - this.radialDwellAnchor.x, point.y - this.radialDwellAnchor.y) >
+          Math.hypot(h.x - this.radialDwellAnchor.x, h.y - this.radialDwellAnchor.y) >
           RADIAL_DWELL_MOVE_MAX
         ) {
           this.radialDwellStartMs = now
-          this.radialDwellAnchor = point
+          this.radialDwellAnchor = { x: h.x, y: h.y }
         }
 
         const progress = Math.min(1, (now - this.radialDwellStartMs) / RADIAL_DWELL_MS)
@@ -553,12 +512,11 @@ export class GestureEngine {
             handId: h.id,
             anchor: { ...this.radialDwellAnchor },
             hovered: null,
-            hoveredAtMs: 0,
           }
           frame.action = 'radial_menu'
           frame.radialMenu = {
             anchor: this.radialMenu.anchor,
-            pointer: point,
+            pointer: { x: h.x, y: h.y },
             hovered: null,
           }
           return frame
@@ -594,7 +552,6 @@ export class GestureEngine {
     this.twoHandAId = null
     this.twoHandBId = null
     this.twoHandMode = null
-    this.twoHandGrip = null
   }
 
   private clearSection(): void {
@@ -626,8 +583,8 @@ export function actionLabel(action: ActiveAction, mode: InteractionMode): string
       return 'Move to mode & pinch to select'
     default:
       if (mode === 'SECTION') return 'Pinch & drag vertically to slice'
-      if (mode === 'EXPLODE') return 'Close both fists & pull apart · bring together to assemble'
+      if (mode === 'EXPLODE') return 'Pinch both hands & pull apart to explode'
       if (mode === 'INSPECT') return 'Point at a part, then pinch to pull'
-      return 'Palm for options · pinch to rotate · two fists to explode'
+      return 'Pinch to rotate · two pinches to zoom · release to stop'
   }
 }

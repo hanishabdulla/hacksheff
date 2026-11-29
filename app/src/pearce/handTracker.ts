@@ -5,9 +5,6 @@ import type { EdgeProximity, PoseKind, RawHandSample, TrackedHand, TrackingSnaps
 
 interface HandSlot {
   id: number
-  palmFilter: OneEuroVec2
-  palmX: number
-  palmY: number
   posFilter: OneEuroVec2
   pinchFilter: OneEuroFilter
   x: number
@@ -316,7 +313,7 @@ export class HandTracker {
       const slot = this.slots[s]
       for (let i = 0; i < initialSamples.length; i++) {
         const sample = initialSamples[i]
-        const dist = Math.hypot(slot.palmX - sample.palmX, slot.palmY - sample.palmY)
+        const dist = Math.hypot(slot.targetX - sample.x, slot.targetY - sample.y)
         if (dist <= MAX_MATCH_DIST) pairs.push({ slot, sIdx: i, dist })
       }
     }
@@ -349,9 +346,6 @@ export class HandTracker {
       const newSlot: HandSlot = {
         id,
         posFilter,
-        palmFilter: new OneEuroVec2(1.0, 0.035, 1.0),
-        palmX: s.palmX,
-        palmY: s.palmY,
         pinchFilter,
         x: fPos.x,
         y: fPos.y,
@@ -433,12 +427,9 @@ export class HandTracker {
     slot.lastSeenMs = nowMs
     slot.edges = sample.edges
     slot.palmFacing = sample.palmFacing
-    const palm = slot.palmFilter.filter(sample.palmX, sample.palmY, nowSec)
-    slot.palmX = palm.x
-    slot.palmY = palm.y
 
     if (!slot.pinching) {
-      if (sample.rawPose !== 'fist' && (sample.rawPose === 'pinch' || slot.pinchRatio < PINCH_ENGAGE_RATIO)) {
+      if (sample.rawPose === 'pinch' || slot.pinchRatio < PINCH_ENGAGE_RATIO) {
         slot.pinchOnFrames += 1
         if (slot.pinchOnFrames >= PINCH_ENGAGE_FRAMES) {
           slot.pinching = true
@@ -449,7 +440,7 @@ export class HandTracker {
         slot.pinchOnFrames = 0
       }
     } else {
-      if (sample.rawPose === 'fist' || (slot.pinchRatio > PINCH_RELEASE_RATIO && sample.rawPose !== 'pinch')) {
+      if (slot.pinchRatio > PINCH_RELEASE_RATIO && sample.rawPose !== 'pinch') {
         if (slot.pinchOffSinceMs === null) {
           slot.pinchOffSinceMs = nowMs
         } else if (nowMs - slot.pinchOffSinceMs >= PINCH_RELEASE_GRACE_MS) {
@@ -547,8 +538,6 @@ export class HandTracker {
     for (let i = 0; i < alive.length; i++) {
       const s = alive[i]
       const v = s.view
-      v.palmX = s.palmX
-      v.palmY = s.palmY
       v.x = s.x
       v.y = s.y
       v.vx = s.vx

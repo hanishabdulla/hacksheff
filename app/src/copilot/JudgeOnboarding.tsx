@@ -10,8 +10,8 @@ export function JudgeOnboarding({ visible, handsActive, cameraUnavailable, steps
   if (!visible) return null
   const items = [
     { label: 'Pinch to grab and turn', hint: 'Pinch + move · release to stop', done: steps.grabTurn },
-    { label: 'Show your palm for options', hint: 'Hold 0.6 s · move · tap thumb and index', done: steps.openMenu },
-    { label: 'Pull two closed fists apart', hint: 'Bring them together to reassemble', done: steps.pullApart },
+    { label: 'Choose a mode', hint: 'Use View, Explode, Section or Inspect on the left', done: steps.openMenu },
+    { label: 'Pinch both hands & pull apart', hint: 'In Explode mode, or two pinches to zoom in View', done: steps.pullApart },
   ]
   return <aside className="cp-onboarding engine-welcome" role="region" aria-label="Gesture quick start">
     <div className="engine-welcome-eyebrow"><span className="markr-section-label">HAND CONTROL · OPTIONAL</span><button className="engine-icon-button" aria-label="Dismiss guide" onClick={onDismiss}><X size={16}/></button></div>

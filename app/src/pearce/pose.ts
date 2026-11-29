@@ -56,7 +56,7 @@ export function classifyHandSample(
   const pinchThreshold = wasPinching ? PINCH_RELEASE_RATIO : PINCH_ENGAGE_RATIO
 
   let rawPose: PoseKind = 'open'
-  if (indexCurled && middleCurled && ringCurled && pinkyCurled && dist3(w[8], wrist) < dist3(w[5], wrist) * 0.95) {
+  if (indexCurled && middleCurled && ringCurled && pinkyCurled) {
     rawPose = 'fist'
   } else if (pinchRatio < pinchThreshold) {
     rawPose = 'pinch'
@@ -84,8 +84,8 @@ export function classifyHandSample(
   )
   const palmFacing = rawPose === 'open' && palmProjWidth / palmProjLength >= 0.42
 
-  const rawAnchorX = rawPose === 'fist' ? 1 - palmImg.x : rawPose === 'point' ? 1 - indexImg.x : 1 - (thumbImg.x + indexImg.x) * 0.5
-  const rawAnchorY = rawPose === 'fist' ? palmImg.y : rawPose === 'point' ? indexImg.y : (thumbImg.y + indexImg.y) * 0.5
+  const rawAnchorX = rawPose === 'point' ? 1 - indexImg.x : 1 - (thumbImg.x + indexImg.x) * 0.5
+  const rawAnchorY = rawPose === 'point' ? indexImg.y : (thumbImg.y + indexImg.y) * 0.5
 
   const x = remap(rawAnchorX, BOX_X_MIN, BOX_X_MAX)
   const y = remap(rawAnchorY, BOX_Y_MIN, BOX_Y_MAX)
