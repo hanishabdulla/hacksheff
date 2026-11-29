@@ -16,7 +16,9 @@ import {
   Type,
   Undo2,
   Redo2,
+  Hand,
 } from 'lucide-react'
+import { hasTouchScreen, setFingerDraw, useFingerDraw } from './fingerDraw'
 export type NotebookTool = 'draw' | 'eraser' | 'highlight' | 'explore' | 'text' | 'select'
 const tools = [
   ['draw', PenLine, 'Pen'],
@@ -56,6 +58,8 @@ export function Toolbar({
     }),
     [editor, tool]
   )
+  const fingerDraw = useFingerDraw()
+  const touch = hasTouchScreen()
   return (
     <div className="drawing-toolbar" aria-label="Drawing tools">
       <div className="tool-cluster">
@@ -117,6 +121,23 @@ export function Toolbar({
           </button>
         ))}
       </div>
+      {touch && (
+        <button
+          type="button"
+          className={`drawing-tool finger-toggle ${fingerDraw ? 'selected' : ''}`}
+          aria-pressed={fingerDraw}
+          aria-label="Draw with finger"
+          title={
+            fingerDraw
+              ? 'Finger drawing on: one finger writes, two fingers scroll and zoom'
+              : 'Pencil only: Apple Pencil writes, fingers scroll. Tap to draw with your finger'
+          }
+          onClick={() => setFingerDraw(!fingerDraw)}
+        >
+          <Hand size={22} strokeWidth={1.65} />
+          <span>{fingerDraw ? 'Finger' : 'Pencil'}</span>
+        </button>
+      )}
       <div className="toolbar-history">
         <button aria-label="Undo" onClick={() => editor?.undo()}>
           <Undo2 size={19} />

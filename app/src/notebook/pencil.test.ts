@@ -61,3 +61,18 @@ test('hover preview scales with stroke size and zoom', () => {
   assert.equal(hoverDotDiameter('eraser', 'm', 1), 14)
   assert.ok(hoverDotDiameter('draw', 's', 0.1) >= 3, 'never vanishes at low zoom')
 })
+
+import { notebookLayout, PAGE_WIDTH, SIDE_MARGIN } from './scroll-layout'
+
+test('phones can zoom past the page width and the notebook then scrolls sideways', () => {
+  const phone = notebookLayout(393, 600, 3)
+  assert.ok(phone.fitZoom < 0.4, 'fits the page on screen by default')
+  assert.ok(phone.maxZoom >= 2, 'can zoom in to write comfortably')
+  assert.equal(phone.contentWidth, 393, 'no sideways scroll at fit zoom')
+  const zoomed = notebookLayout(393, 600, 3, 1.5)
+  assert.equal(zoomed.zoom, 1.5)
+  assert.equal(zoomed.left, SIDE_MARGIN)
+  assert.equal(zoomed.contentWidth, PAGE_WIDTH * 1.5 + 2 * SIDE_MARGIN)
+  const desktop = notebookLayout(1400, 900, 3)
+  assert.ok(desktop.left > SIDE_MARGIN && desktop.contentWidth === 1400, 'desktop stays centred')
+})

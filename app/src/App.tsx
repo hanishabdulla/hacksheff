@@ -45,6 +45,7 @@ import {
 import { CollabPopover } from './collab/CollabPopover'
 import { HistoryPanel } from './notebook/history/HistoryPanel'
 import { useNoteHistory } from './notebook/history/useNoteHistory'
+import { getFingerDraw } from './notebook/fingerDraw'
 import { CollaboratorCursors } from './collab/CollaboratorCursors'
 import { normalizeRoomCode } from './collab/protocol'
 import { useCollabSession } from './collab/useCollabSession'
@@ -896,7 +897,7 @@ function NotebookWorkspace({
     // Fresh installations receive the versioned five-page notebook; existing documents remain intact.
     requestAnimationFrame(() => fitPage(ed))
     const pencil = (e: PointerEvent) => {
-      if (e.pointerType === 'pen' && !ed.getInstanceState().isPenMode)
+      if (e.pointerType === 'pen' && !getFingerDraw() && !ed.getInstanceState().isPenMode)
         ed.updateInstanceState({ isPenMode: true })
     }
     ed.getContainer().addEventListener('pointerdown', pencil, { passive: true })

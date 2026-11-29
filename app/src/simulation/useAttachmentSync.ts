@@ -393,7 +393,20 @@ export function createAttachmentAssociationManager(
       refreshing = false
     }
   }
-  const unsubscribe = editor.store.listen(refresh)
+  // Document changes only: pointer/camera updates (120 Hz with Apple Pencil) never need attachment
+  // fingerprinting. While a stroke is being drawn, refresh at most every 200ms instead of per point.
+  let strokeTimer: ReturnType<typeof setTimeout> | null = null
+  const queueRefresh = () => {
+    if ((editor.inputs as { isPointing?: boolean } | undefined)?.isPointing) {
+      strokeTimer ??= setTimeout(() => {
+        strokeTimer = null
+        refresh()
+      }, 200)
+      return
+    }
+    refresh()
+  }
+  const unsubscribe = editor.store.listen(queueRefresh, { scope: 'document' })
   // Resume dirty source associations after connectivity returns, without reselecting the drawing.
   if (typeof window !== 'undefined') {
     window.addEventListener('online', refresh)
@@ -420,6 +433,7 @@ export function createAttachmentAssociationManager(
     dispose() {
       disposed = true
       unsubscribe()
+      if (strokeTimer) clearTimeout(strokeTimer)
       if (typeof window !== 'undefined') {
         window.removeEventListener('online', refresh)
         window.removeEventListener('offline', refresh)

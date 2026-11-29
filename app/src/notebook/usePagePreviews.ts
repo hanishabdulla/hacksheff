@@ -48,7 +48,9 @@ export function usePagePreviews(editor: Editor | null) {
     }
     const schedule = () => {
       clearTimeout(timer)
-      timer = setTimeout(render, 300)
+      // Wait for a real pause: rendering thumbnails between handwritten words makes the next
+      // Pencil stroke stutter.
+      timer = setTimeout(render, 1500)
     }
     schedule()
     const unsubscribe = editor.store.listen(

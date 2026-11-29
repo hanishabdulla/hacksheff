@@ -2,22 +2,30 @@ export const PAGE_WIDTH = 960
 export const PAGE_HEIGHT = 1320
 export const PAGE_GAP = 32
 export const PAGE_PADDING = 24
+export const SIDE_MARGIN = 16
 export function notebookLayout(
   width: number,
   height: number,
   count: number,
   requestedZoom?: number
 ) {
-  const maxZoom = Math.min(2, Math.max(0.1, (width - 48) / PAGE_WIDTH))
-  const fitZoom = Math.min(1, maxZoom, Math.max(0.1, (height - 48) / PAGE_HEIGHT))
+  // Pages can be zoomed past the viewport width (phones need ~100% to write); the notebook then
+  // scrolls sideways as well as down.
+  const widthFit = Math.max(0.1, (width - 48) / PAGE_WIDTH)
+  const maxZoom = Math.max(2, widthFit)
+  const fitZoom = Math.min(1, widthFit, Math.max(0.1, (height - 48) / PAGE_HEIGHT))
   const zoom = Math.max(fitZoom * 0.5, Math.min(maxZoom, requestedZoom ?? fitZoom))
   const pitch = PAGE_HEIGHT * zoom + PAGE_GAP
+  const pageWidth = PAGE_WIDTH * zoom
+  const left = Math.max(SIDE_MARGIN, (width - pageWidth) / 2)
   return {
     zoom,
     fitZoom,
     maxZoom,
     pitch,
-    left: (width - PAGE_WIDTH * zoom) / 2,
+    left,
+    /** Scrollable content width: wider than the viewport only when zoomed past the page width. */
+    contentWidth: Math.max(width, pageWidth + 2 * SIDE_MARGIN),
     totalHeight: Math.max(height, PAGE_PADDING * 2 + count * pitch - PAGE_GAP),
   }
 }

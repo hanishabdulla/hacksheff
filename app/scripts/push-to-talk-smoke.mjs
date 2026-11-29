@@ -60,6 +60,7 @@ const mic=()=>page.locator('button.chalk-pill-mic')
 const pressed=()=>page.evaluate(()=>document.querySelector('.chalk-pill-mic')?.getAttribute('aria-pressed'))
 const tap=async()=>{const b=await mic().boundingBox();const pt={x:b.x+b.width/2,y:b.y+b.height/2};const cdp=await context.newCDPSession(page);await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[pt]});await page.waitForTimeout(40);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach()}
 const metrics=()=>page.evaluate(()=>({micRequests:window.pttProof.micRequests,pcm:window.pttProof.pcm,liveTracks:window.pttProof.tracks.filter(t=>t.readyState==='live').length}))
+async function settlePcm(){let last=-1;for(let i=0;i<20;i++){const now=(await metrics()).pcm;if(now===last)return;last=now;await page.waitForTimeout(150)}}
 const tracksStopped=()=>page.waitForFunction(()=>window.pttProof.tracks.every(t=>t.readyState==='ended'))
 async function hold(){const b=await mic().boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.waitForFunction(()=>window.pttProof.tracks.some(t=>t.readyState==='live'))}
 // A real hold lasts longer than the 450ms tap threshold; shorter presses toggle instead.
@@ -87,6 +88,9 @@ try{
  transcriptions.length=0;generatingTurns.length=0
  await hold();await page.waitForFunction(()=>window.pttProof.pcm>=5);const recording=await metrics();assert.equal(recording.liveTracks,1)
  await release();await page.waitForFunction(()=>document.querySelector('.chalk-layer-caption')?.textContent?.includes('A longer pendulum'))
+ // The capture worklet flushes one final tail buffer when recording stops (the app ignores it once
+ // capture has ended). Let that settle, then require complete silence while idle.
+ await settlePcm()
  const afterRelease=await metrics();await page.waitForTimeout(300);assert.deepEqual(await metrics(),afterRelease);assert.equal(transcriptions.length,1)
  assert(generatingTurns.some(t=>t==='What does pendulum length mean?'));result.checks.pointerHoldRelease=true;result.checks.noIdlePcm=true
  // Escape cancels a recording without sending it.

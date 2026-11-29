@@ -222,19 +222,21 @@ export function bindEditorCollab(
   const unlistenStore = editor.store.listen(
     ({ changes }) => {
       if (disposed) return
+      // tldraw records are immutable, so keep references; transports serialise once per flush
+      // (deep-cloning a growing stroke on every Pencil point was O(n²) per stroke).
       let touched = false
       for (const rec of Object.values(changes.added)) {
         if (!isSyncedRecord(rec)) continue
         pendingRemoved.delete(rec.id)
-        pendingAdded.set(rec.id, JSON.parse(JSON.stringify(rec)) as TLRecord)
+        pendingAdded.set(rec.id, rec)
         touched = true
       }
       for (const [, after] of Object.values(changes.updated)) {
         if (!isSyncedRecord(after)) continue
         if (pendingAdded.has(after.id)) {
-          pendingAdded.set(after.id, JSON.parse(JSON.stringify(after)) as TLRecord)
+          pendingAdded.set(after.id, after)
         } else {
-          pendingUpdated.set(after.id, JSON.parse(JSON.stringify(after)) as TLRecord)
+          pendingUpdated.set(after.id, after)
         }
         touched = true
       }

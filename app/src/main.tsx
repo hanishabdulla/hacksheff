@@ -17,3 +17,7 @@ createRoot(document.getElementById('root')!).render(
 )
 
 registerServiceWorker()
+
+// iOS Safari ignores user-scalable=no: without this a pinch on Home or a toolbar zooms the whole
+// app. The notebook and 3D views handle their own pinch gestures before this runs.
+document.addEventListener('gesturestart', (event) => event.preventDefault(), { passive: false })

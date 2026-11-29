@@ -1529,11 +1529,12 @@ select:focus-visible {
   position: absolute;
   inset: 0 0 calc(38px + var(--sab));
   overflow-y: auto;
-  overflow-x: hidden;
+  /* Sideways scrolling only exists when a page is zoomed wider than the screen (phones). */
+  overflow-x: auto;
   overscroll-behavior-x: none;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
   -webkit-overflow-scrolling: touch;
 }
 .notebook-scroll-content {
@@ -1543,15 +1544,22 @@ select:focus-visible {
 .notebook-editor {
   position: sticky;
   top: 0;
+  left: 0;
   width: 100%;
   overflow: clip;
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
 }
 .notebook-editor .tl-container,
 .notebook-editor .tl-canvas {
-  touch-action: pan-y !important;
+  touch-action: pan-x pan-y !important;
+}
+/* Finger drawing: one finger inks, so the browser must not pan; two-finger scroll is handled in JS. */
+.notebook-editor[data-finger-draw='true'],
+.notebook-editor[data-finger-draw='true'] .tl-container,
+.notebook-editor[data-finger-draw='true'] .tl-canvas {
+  touch-action: none !important;
 }
 /* Apple Pencil: a long press while writing must never select text or open the magnifier loupe. */
 .notebook-editor,
@@ -1903,5 +1911,105 @@ select:focus-visible {
   }
   .nav-collab-btn {
     padding: 0 9px !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Phones (iPhone, ≤620px): compact toolbar with undo/redo, non-overlapping title, 44px targets.
+ * ------------------------------------------------------------------------------------------- */
+.finger-toggle {
+  flex-shrink: 0;
+}
+@media (max-width: 620px) {
+  .drawing-toolbar {
+    justify-content: flex-start;
+    gap: 4px;
+    height: 56px;
+    padding: 0 max(6px, var(--sal)) 0 max(6px, var(--sal));
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .drawing-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .drawing-tool {
+    min-width: 44px !important;
+    height: 44px;
+    padding: 0 !important;
+    flex-shrink: 0;
+  }
+  .drawing-tool > span {
+    display: none;
+  }
+  .drawing-tool > svg {
+    width: 21px;
+  }
+  .ink-colors,
+  .stroke-sizes {
+    flex-shrink: 0;
+  }
+  .stroke-sizes {
+    display: flex;
+  }
+  .stroke-sizes button {
+    width: 32px;
+    height: 44px;
+  }
+  .ink-color {
+    width: 34px !important;
+    height: 44px;
+  }
+  /* Phones have no Pencil gestures to fall back on: keep undo/redo on screen. */
+  .toolbar-history {
+    display: flex;
+    flex-shrink: 0;
+    position: sticky;
+    right: 0;
+    background: var(--md-surface-container);
+    box-shadow: -10px 0 10px -6px var(--md-surface-container);
+  }
+  .toolbar-history button {
+    width: 44px;
+    height: 44px;
+  }
+  .notebook-title {
+    position: static;
+    transform: none;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+    justify-content: center;
+  }
+  .notebook-title > span,
+  .notebook-title > button > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .notebook-nav button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .nav-end button[aria-label='Fit page'],
+  .nav-end button[aria-label='Add page'] {
+    display: none;
+  }
+  .page-footer > div > span {
+    white-space: nowrap;
+  }
+  .page-footer .lab-status,
+  .page-footer .page-save:not(.offline):not(.off-grid) {
+    display: none;
+  }
+  .markr-collab-popover,
+  .markr-history {
+    top: calc(58px + var(--sat, 0px));
+  }
+}
+/* iOS zooms the whole page when focusing text smaller than 16px. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
   }
 }
