@@ -19,7 +19,7 @@ Pearce Copilot is implemented across Phases 0–5 on `feature/pearce-copilot`, a
 - **Playwright Offline & E2E Check (`/?pearce=1`)**: Verified `23` merged logical parts & `23` screen anchors, `Share view with AI` default `false`, `L`-key `PartManifestDevView` toggle, `context.setOffline(true)` -> `"Off the grid"`, 6-step `"Break it down"` tour (`Step 1 / 6` -> `Step 2 / 6`), stage-tap `<= 150 ms` barge-in (`"Paused — Shall I carry on?"` -> `"Carry on"`), `"Explode 65%"`, and `"Reset"` with **0** page errors.
 - **Off-Limits Safety**: `app/src/pearce/hud.ts`, `app/src/simulation/annotation-layout.ts`, `app/src/simulation/annotation-text.ts`, PearcePanel's callout sync block, `.pearce-tutor-dock`, `app/src/notebook/offGrid.ts`, `audioCache.ts`, `voice.ts`, and `sachin/tiger-data` (`d094476`) remain untouched.
 
-### Hooks for Joe (`window.__pearceCopilot` & [README.md](file:///Users/sachinsindhe/Downloads/hacksheff/app/src/copilot/README.md))
+### Hooks for Joe (`window.__pearceCopilot` & [README.md](../app/src/copilot/README.md))
 - `getPartScreenAnchors(): PartScreenAnchor[]` — zero-allocation per-frame `[0..1]` projected coordinates + visibility + NDC depth keyed by manifest part ID.
 - `events: CopilotEventBus` — typed subscriptions for `commandExecuted`, `partHighlighted`, `narration`, and `tourStep`.
 - `getState(): CopilotViewState` & `getManifest(): PartManifest | null`.
@@ -31,8 +31,8 @@ Pearce Copilot is implemented across Phases 0–5 on `feature/pearce-copilot`, a
 4. Pinch or tap mid-sentence to demonstrate `< 150 ms` barge-in (`"Paused — Shall I carry on?"`), then click **Carry on** or **Reset**.
 
 ### `NEEDS SACHIN` Checklist
-1. **Verify 17 unverified engine parts**: Inspect [docs/engine-parts.png](file:///Users/sachinsindhe/Downloads/hacksheff/docs/engine-parts.png) (or press `L` in Pearce mode) and update `"verified": true` in [2cylinder-engine.parts.json](file:///Users/sachinsindhe/Downloads/hacksheff/app/public/models/2cylinder-engine.parts.json) for confirmed `body_*` mappings.
-2. **Run 20-minute iPad Soak Test**: Follow [docs/IPAD_SOAK_TEST_PLAN.md](file:///Users/sachinsindhe/Downloads/hacksheff/docs/IPAD_SOAK_TEST_PLAN.md) on physical iPad Safari (standalone Add-to-Home-Screen PWA, `>= 50 fps` / `p95 <= 20 ms`, zero thermal/memory crash).
+1. **Verify 17 unverified engine parts**: Inspect [docs/engine-parts.png](engine-parts.png) (or press `L` in Pearce mode) and update `"verified": true` in [2cylinder-engine.parts.json](../app/public/models/2cylinder-engine.parts.json) for confirmed `body_*` mappings.
+2. **Run 20-minute iPad Soak Test**: Follow [docs/IPAD_SOAK_TEST_PLAN.md](IPAD_SOAK_TEST_PLAN.md) on physical iPad Safari (standalone Add-to-Home-Screen PWA, `>= 50 fps` / `p95 <= 20 ms`, zero thermal/memory crash).
 3. **Overlay / Annotation Sync with Joe**: Connect Joe's annotation/callout UI to `window.__pearceCopilot` (`getPartScreenAnchors` + `events`).
 4. **Gesture Trigger Choice Logged**: `0.6 s` open palm-facing dwell owns the 5-sector radial menu; voice talk is triggered via `"Talk to Chalk"` button or keyboard `T` (starts guided tour when Off-Grid) so palm gestures never collide.
 
