@@ -17,6 +17,9 @@
     },
     "api/db/stats.mjs": {
       "maxDuration": 20
+    },
+    "api/collab.mjs": {
+      "maxDuration": 30
     }
   },
   "headers": [

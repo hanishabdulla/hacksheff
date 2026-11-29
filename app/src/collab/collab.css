@@ -1,0 +1,627 @@
+/* markr collaboration: popover + live cursors. Harmonized with notebook.css tokens. */
+
+.markr-collab-popover {
+  --collab-ink: var(--ink, #30343b);
+  --collab-header: var(--header, #465675);
+  --collab-muted: #8490a1;
+  --collab-soft: #5c7495;
+  --collab-line: #e5e8ed;
+  --collab-surface: #fcfcfd;
+  --collab-field: #f4f5f7;
+  --collab-live: #059669;
+  --collab-lan: #2563eb;
+  --collab-warn: #b7791f;
+  --collab-error: #9f5555;
+
+  position: fixed;
+  top: calc(64px + var(--sat, 0px));
+  right: max(12px, var(--sar, 0px));
+  z-index: 950;
+  width: 360px;
+  max-width: min(380px, calc(100vw - 24px));
+  max-height: calc(100dvh - 80px - var(--sat, 0px) - var(--sab, 0px));
+  display: flex;
+  flex-direction: column;
+  background: var(--collab-surface);
+  color: var(--collab-ink);
+  border: 1px solid #d6dce5;
+  border-radius: 9px;
+  box-shadow: 0 10px 34px #1e2a3b2e;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow: hidden;
+  outline: none;
+  animation: markr-collab-in 0.18s ease;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@keyframes markr-collab-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.markr-collab-popover button {
+  font: inherit;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  -webkit-tap-highlight-color: transparent;
+}
+.markr-collab-popover button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.markr-collab-popover button:focus-visible,
+.markr-collab-input:focus-visible {
+  outline: 2px solid #8799b5;
+  outline-offset: 1px;
+}
+
+.markr-collab-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 12px 8px 16px;
+}
+.markr-collab-header strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1.4px;
+  color: var(--collab-muted);
+  font-weight: 500;
+}
+.markr-collab-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  color: var(--collab-muted);
+}
+.markr-collab-icon-btn:hover {
+  background: var(--collab-field);
+  color: var(--collab-ink);
+}
+
+/* Tabs */
+.markr-collab-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 0 12px;
+  padding: 3px;
+  background: var(--collab-field);
+  border-radius: 8px;
+}
+.markr-collab-tabs button {
+  height: 32px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--collab-soft);
+  white-space: nowrap;
+}
+.markr-collab-tabs button.is-active {
+  background: #fff;
+  color: var(--collab-header);
+  box-shadow: 0 1px 2px #1e2a3b1f;
+}
+
+.markr-collab-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px 12px;
+  -webkit-overflow-scrolling: touch;
+}
+.markr-collab-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.markr-collab-section > p {
+  margin: 0;
+}
+.markr-collab-lede {
+  color: var(--collab-soft);
+  font-size: 12px;
+}
+.markr-collab-subhead {
+  margin: 4px 0 -4px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1.3px;
+  color: var(--collab-muted);
+  font-weight: 500;
+}
+.markr-collab-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.markr-collab-row > .markr-collab-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Buttons */
+.markr-collab-btn {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.markr-collab-btn-block {
+  width: 100%;
+}
+.markr-collab-popover .markr-collab-btn-primary {
+  background: var(--collab-header);
+  color: #f4f6fb;
+  min-height: 38px;
+}
+.markr-collab-popover .markr-collab-btn-primary:not(:disabled):hover {
+  background: #3b4a67;
+}
+.markr-collab-popover .markr-collab-btn-secondary {
+  background: #e8ecf2;
+  color: var(--collab-header);
+  min-height: 36px;
+}
+.markr-collab-popover .markr-collab-btn-secondary:not(:disabled):hover {
+  background: #dde3ec;
+}
+.markr-collab-popover .markr-collab-btn-ghost {
+  color: var(--collab-soft);
+  border: 1px solid var(--collab-line);
+  background: #fff;
+}
+.markr-collab-popover .markr-collab-btn-ghost:not(:disabled):hover {
+  background: var(--collab-field);
+  color: var(--collab-ink);
+}
+.markr-collab-popover .markr-collab-btn-danger {
+  color: var(--collab-error);
+  border: 1px solid #ecd9d9;
+  background: #fff;
+  align-self: flex-start;
+}
+.markr-collab-popover .markr-collab-btn-danger:hover {
+  background: #fbf3f3;
+}
+
+/* Inputs */
+.markr-collab-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid #d6dce5;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--collab-ink);
+  font: inherit;
+  font-size: 16px; /* prevents iOS zoom-on-focus */
+}
+@media (min-width: 700px) and (hover: hover) {
+  .markr-collab-input {
+    font-size: 13px;
+  }
+}
+.markr-collab-input.is-mono,
+.markr-collab-code-input {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  letter-spacing: 0.5px;
+}
+.markr-collab-code-input {
+  resize: vertical;
+  font-size: 11px !important;
+  line-height: 1.4;
+  word-break: break-all;
+  min-height: 60px;
+  margin: 6px 0 8px;
+}
+.markr-collab-input:disabled {
+  background: var(--collab-field);
+}
+.markr-collab-join {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.markr-collab-join label,
+.markr-collab-step label,
+.markr-collab-step p {
+  font-size: 12px;
+  color: var(--collab-soft);
+  margin: 0;
+}
+
+.markr-collab-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--collab-muted);
+  font-size: 11px;
+}
+.markr-collab-divider::before,
+.markr-collab-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--collab-line);
+}
+
+/* Room */
+.markr-collab-room-code {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 3px;
+  text-align: center;
+  color: var(--collab-header);
+  padding: 10px 0 6px;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.markr-collab-section > .markr-collab-row {
+  justify-content: center;
+}
+
+.markr-collab-qr {
+  margin: 2px auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.markr-collab-qr img,
+.markr-collab-qr-placeholder {
+  width: 168px;
+  height: 168px;
+  border-radius: 8px;
+  border: 1px solid var(--collab-line);
+  background: #fff;
+  image-rendering: pixelated;
+}
+.markr-collab-qr-placeholder {
+  background: linear-gradient(90deg, #f4f5f7 25%, #eceef2 50%, #f4f5f7 75%);
+  background-size: 200% 100%;
+  animation: markr-collab-shimmer 1.2s linear infinite;
+}
+@keyframes markr-collab-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.markr-collab-qr figcaption {
+  font-size: 10px;
+  color: var(--collab-muted);
+}
+
+/* Status pill */
+.markr-collab-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: #eef1f5;
+  color: var(--collab-soft);
+}
+.markr-collab-pill.is-live {
+  background: #e7f6ef;
+  color: #047857;
+}
+.markr-collab-pill.is-lan {
+  background: #e8efff;
+  color: #1d4ed8;
+}
+.markr-collab-pill.is-queued {
+  background: #fdf4e3;
+  color: #92600e;
+}
+
+/* Peers */
+.markr-collab-peers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.markr-collab-peers li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 4px;
+  border-radius: 6px;
+  min-width: 0;
+}
+.markr-collab-peers li small {
+  color: var(--collab-muted);
+  font-size: 11px;
+}
+.markr-collab-peer-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.markr-collab-peers-empty {
+  color: var(--collab-muted);
+  font-size: 12px;
+  font-style: italic;
+}
+.markr-collab-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px #1e2a3b14;
+}
+
+/* P2P */
+.markr-collab-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: #eef3fb;
+  color: var(--collab-header);
+  font-size: 11px;
+  font-weight: 500;
+}
+.markr-collab-badge svg {
+  flex-shrink: 0;
+}
+.markr-collab-segment {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--collab-line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.markr-collab-segment button {
+  height: 30px;
+  font-size: 12px;
+  color: var(--collab-soft);
+}
+.markr-collab-segment button + button {
+  border-left: 1px solid var(--collab-line);
+}
+.markr-collab-segment button.is-active {
+  background: var(--collab-field);
+  color: var(--collab-header);
+  font-weight: 600;
+}
+.markr-collab-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.markr-collab-step {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  margin: 0;
+}
+.markr-collab-step > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.markr-collab-step > div > .markr-collab-code-input {
+  margin: 0;
+}
+.markr-collab-step.is-disabled {
+  opacity: 0.55;
+}
+.markr-collab-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--collab-field);
+  color: var(--collab-header);
+  font-size: 11px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+}
+.markr-collab-step .markr-collab-qr {
+  margin: 0;
+  align-self: flex-start;
+}
+.markr-collab-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--collab-muted) !important;
+  font-size: 11px !important;
+}
+.markr-collab-connected {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #e7f6ef;
+  color: #065f46;
+}
+.markr-collab-connected div {
+  display: flex;
+  flex-direction: column;
+}
+.markr-collab-connected small {
+  font-size: 11px;
+  color: #047857;
+}
+.markr-collab-live-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--collab-live);
+  flex-shrink: 0;
+  animation: markr-collab-pulse 1.8s ease-out infinite;
+}
+@keyframes markr-collab-pulse {
+  0% {
+    box-shadow: 0 0 0 0 #05966955;
+  }
+  100% {
+    box-shadow: 0 0 0 9px #05966900;
+  }
+}
+
+.markr-collab-airgap {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--collab-line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.markr-collab-airgap small,
+.markr-collab-note {
+  font-size: 11px;
+  color: var(--collab-muted);
+  line-height: 1.5;
+  margin: 0;
+}
+.markr-collab-note.is-warn {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  color: var(--collab-warn);
+}
+.markr-collab-note.is-warn svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.markr-collab-error,
+.markr-collab-success {
+  margin: 0;
+  font-size: 12px;
+  padding: 7px 10px;
+  border-radius: 6px;
+}
+.markr-collab-error {
+  color: var(--collab-error);
+  background: #fbf3f3;
+}
+.markr-collab-success {
+  color: #047857;
+  background: #e7f6ef;
+}
+
+.markr-collab-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-top: 1px solid var(--collab-line);
+  font-size: 11px;
+  color: var(--collab-muted);
+}
+.markr-collab-footer b {
+  color: var(--collab-ink);
+  font-weight: 500;
+}
+.markr-collab-footer .markr-collab-pill {
+  margin-left: auto;
+}
+
+.markr-collab-spin {
+  animation: markr-collab-spin 0.9s linear infinite;
+}
+@keyframes markr-collab-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 520px) {
+  .markr-collab-popover {
+    right: 12px;
+    left: 12px;
+    width: auto;
+    max-width: none;
+    margin-left: auto;
+  }
+  .markr-collab-room-code {
+    font-size: 26px;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Live collaborator cursors (overlay inside the tldraw container)
+ * ------------------------------------------------------------------------------------------- */
+
+.markr-collab-cursors {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 400;
+  contain: strict;
+}
+.markr-collab-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 80ms linear;
+}
+.markr-collab-cursor svg {
+  display: block;
+  filter: drop-shadow(0 1px 1.5px #1e2a3b40);
+}
+.markr-collab-cursor-name {
+  position: absolute;
+  top: 17px;
+  left: 12px;
+  max-width: 140px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--peer-color, #2563eb);
+  color: #fff;
+  font: 600 11px/1.5 -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 1px 3px #1e2a3b33;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markr-collab-popover,
+  .markr-collab-live-dot,
+  .markr-collab-spin,
+  .markr-collab-qr-placeholder {
+    animation: none;
+  }
+  .markr-collab-cursor {
+    transition: none;
+  }
+}

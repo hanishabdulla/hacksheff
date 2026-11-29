@@ -4,6 +4,7 @@ import { resolve, extname } from 'node:path'
 import { handleGemini } from './gemini.mjs'
 import { handleSession } from './session.mjs'
 import { handleLiveToken } from './liveToken.mjs'
+import { handleCollab } from './collab.mjs'
 import { setSecurityHeaders } from './headers.mjs'
 import { handleTelemetry, isTelemetryRoute } from './telemetry.mjs'
 try {
@@ -42,6 +43,7 @@ createServer(async (req, res) => {
   if (url.pathname === '/api/gemini') return handleGemini(req, res)
   if (url.pathname === '/api/session') return handleSession(req, res)
   if (url.pathname === '/api/live-token') return handleLiveToken(req, res)
+  if (url.pathname === '/api/collab') return handleCollab(req, res)
   if (isTelemetryRoute(url.pathname)) return handleTelemetry(req, res, url)
   if (!['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(405)

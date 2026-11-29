@@ -33,7 +33,12 @@ import {
   Download,
   Upload as UploadIcon,
   Plane,
+  Users,
 } from 'lucide-react'
+import { CollabPopover } from './collab/CollabPopover'
+import { CollaboratorCursors } from './collab/CollaboratorCursors'
+import { normalizeRoomCode } from './collab/protocol'
+import { useCollabSession } from './collab/useCollabSession'
 import {
   AI_MODELS,
   createAIClient,
@@ -138,6 +143,7 @@ type PendingWorkspaceAction =
   | { kind: 'lab'; intent: LabIntent }
   | { kind: 'vault'; entry: VaultEntry }
   | { kind: 'import'; bundle: PortableNotebookBundle }
+  | { kind: 'room'; roomCode: string }
 
 const LAB_NOTE_META: Record<LabIntent, { title: string; folderId: string | null }> = {
   sample: { title: 'Science notebook samples', folderId: 'folder-physics' },
@@ -195,6 +201,18 @@ export default function App() {
   useEffect(() => {
     if (pearceDeepLinkHandled.current) return
     const params = new URLSearchParams(window.location.search)
+    const roomParam = normalizeRoomCode(params.get('room') || '')
+    if (roomParam) {
+      pearceDeepLinkHandled.current = true
+      const current = loadLibrary()
+      const existing = current.notes.find((n) => n.title === `Shared room ${roomParam}`)
+      const target = existing ?? createNote({ title: `Shared room ${roomParam}`, folderId: null })
+      touchNote(target.id)
+      setLibraryState(loadLibrary())
+      setPendingAction({ kind: 'room', roomCode: roomParam })
+      setActiveNoteId(target.id)
+      return
+    }
     if (params.get('pearce') === '1') {
       pearceDeepLinkHandled.current = true
       const current = loadLibrary()
@@ -366,6 +384,7 @@ export default function App() {
           tutorStyle={tutorStyle}
           silenceMs={silenceMs}
           threshold={threshold}
+          userName={auth.user?.name || auth.user?.email}
           notice={notice}
           setNotice={setNotice}
         />
@@ -592,6 +611,7 @@ interface NotebookWorkspaceProps {
   tutorStyle: 'explain' | 'tutor'
   silenceMs: number
   threshold: number
+  userName?: string
   notice: string
   setNotice: (msg: string) => void
 }
@@ -616,6 +636,7 @@ function NotebookWorkspace({
   tutorStyle,
   silenceMs,
   threshold,
+  userName,
   notice,
   setNotice,
 }: NotebookWorkspaceProps) {
@@ -625,6 +646,13 @@ function NotebookWorkspace({
   const previews = usePagePreviews(editor)
   const [tool, setTool] = useState<NotebookTool>('draw')
   const [askOpen, setAskOpen] = useState(false)
+  const [collabOpen, setCollabOpen] = useState(false)
+  const collab = useCollabSession({
+    editor,
+    noteTitle: note.title,
+    userName,
+    onNotice: setNotice,
+  })
   const [sidebar, setSidebar] = useState(false)
   const [library, setLibrary] = useState(false)
   const [search, setSearch] = useState(false)
@@ -1149,6 +1177,10 @@ function NotebookWorkspace({
     onConsumeAction()
     if (action.kind === 'vault') {
       insertSaved(action.entry)
+    } else if (action.kind === 'room') {
+      void collab.joinRoom(action.roomCode).catch((err) =>
+        setNotice(err instanceof Error ? err.message : 'Could not join shared room.')
+      )
     } else if (action.kind === 'import') {
       void applyImportedBundle(action.bundle).catch((err) =>
         setNotice(err instanceof Error ? err.message : 'Could not import notebook file.')
@@ -1193,6 +1225,7 @@ function NotebookWorkspace({
     dijkstraNote,
     derivativeDemo,
     addCad,
+    collab,
     setNotice,
   ])
 
@@ -1330,6 +1363,33 @@ function NotebookWorkspace({
           </button>
         </div>
         <div className="nav-end">
+          <button
+            type="button"
+            className={`nav-collab-btn${collab.mode !== 'idle' ? ' is-live' : ''}`}
+            aria-label="Collaborate"
+            aria-expanded={collabOpen}
+            title="Live multiplayer — Cloud DB, Local LAN, or Off-Grid P2P WebRTC"
+            onClick={() => {
+              setLibrary(false)
+              setCollabOpen((v) => !v)
+            }}
+          >
+            {collab.mode !== 'idle' && <span className={`nav-collab-dot mode-${collab.mode}`} />}
+            <Users size={17} />
+            <span className="nav-collab-label">
+              {collab.mode === 'idle'
+                ? 'Collaborate'
+                : collab.remotePeerCount > 0
+                  ? `${collab.remotePeerCount + 1} live`
+                  : collab.mode === 'p2p'
+                    ? 'P2P live'
+                    : collab.mode === 'lan'
+                      ? 'LAN live'
+                      : collab.mode === 'offline-queued'
+                        ? 'Queued'
+                        : 'Room live'}
+            </span>
+          </button>
           <button aria-label="Add page" title="Add page" onClick={addPage}>
             <FilePlus2 size={20} />
           </button>
@@ -1386,6 +1446,13 @@ function NotebookWorkspace({
             persistenceKey={note.persistenceKey}
           >
             {editor && (
+              <CollaboratorCursors
+                editor={editor}
+                peers={collab.peers}
+                selfPeerId={collab.selfPeer.peerId}
+              />
+            )}
+            {editor && (
               <ExploreOverlay
                 editor={editor}
                 active={worlds.exploring}
@@ -1427,6 +1494,27 @@ function NotebookWorkspace({
           )}
         </div>
       </div>
+      {collabOpen && (
+        <CollabPopover
+          roomCode={collab.roomCode}
+          mode={collab.mode}
+          peers={collab.peers}
+          selfPeer={collab.selfPeer}
+          offGrid={offGrid}
+          onStartRoom={collab.startRoom}
+          onJoinRoom={collab.joinRoom}
+          onLeaveRoom={collab.leaveRoom}
+          p2pState={collab.p2pState}
+          p2pError={collab.p2pError}
+          p2pLocalCode={collab.p2pLocalCode}
+          onCreateP2POffer={collab.createP2POffer}
+          onAcceptP2PAnswer={collab.acceptP2PAnswer}
+          onAcceptP2POffer={collab.acceptP2POffer}
+          onDisconnectP2P={collab.disconnectP2P}
+          onMergeNotebookFile={collab.mergeNotebookFile}
+          onClose={() => setCollabOpen(false)}
+        />
+      )}
       {library && (
         <div className="library-popover">
           <strong>Notebook tools</strong>
