@@ -253,10 +253,26 @@ try {
     return await page.evaluate(() => window.__pearcePerf.getSnapshot())
   }
 
-  const modelConfigs = [
-    { id: '2cylinder-engine', label: '2-Cylinder Engine (2CylinderEngine.glb)' },
-    { id: 'gearbox-assy', label: 'Gearbox Assembly (GearboxAssy.glb)' },
+  const allModelConfigs = [
+    { id: '2cylinder-engine', label: '2-Cylinder Engine (2CylinderEngine.glb)', file: 'public/models/2CylinderEngine.glb' },
+    { id: 'gearbox-assy', label: 'Gearbox Assembly (GearboxAssy.glb)', file: 'public/models/GearboxAssy.glb' },
   ]
+  const requestedModels = process.env.BENCH_MODELS
+    ? new Set(process.env.BENCH_MODELS.split(',').map((s) => s.trim()).filter(Boolean))
+    : null
+  const modelConfigs = requestedModels
+    ? allModelConfigs.filter((m) => requestedModels.has(m.id))
+    : allModelConfigs
+  if (modelConfigs.length === 0) {
+    throw new Error(`BENCH_MODELS matched no models: ${process.env.BENCH_MODELS}`)
+  }
+
+  const allScenarios = new Set(['idle', 'rotate', 'scale', 'explode', 'section', 'tts'])
+  const requestedScenarios = process.env.BENCH_SCENARIOS
+    ? new Set(process.env.BENCH_SCENARIOS.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))
+    : allScenarios
+  const hasScenario = (key) => requestedScenarios.has(key)
+  const needsTracking = ['rotate', 'scale', 'explode', 'section', 'tts'].some(hasScenario)
 
   const allResults = {}
   const partSummariesByModel = {}
@@ -270,63 +286,80 @@ try {
     const rows = []
 
     // 1. Idle (no hand tracking)
-    await page.evaluate(() => {
-      window.__pearcePerf.stopTracking()
-      window.__pearcePerf.setSyntheticGesture('none')
-      window.__pearcePerf.setInteractionMode('VIEW')
-    })
-    rows.push({ scenario: 'idle', snapshot: await measureWindow(1500, 4000) })
+    if (hasScenario('idle')) {
+      await page.evaluate(() => {
+        window.__pearcePerf.stopTracking()
+        window.__pearcePerf.setSyntheticGesture('none')
+        window.__pearcePerf.setInteractionMode('VIEW')
+      })
+      rows.push({ scenario: 'idle', snapshot: await measureWindow(1500, 4000) })
+    }
 
     // Enable MediaPipe hand tracking for live active gesture + TTS tests
-    const delegate = await page.evaluate(() => window.__pearcePerf.startTracking())
-    await page.waitForTimeout(1500)
+    let delegate = 'off'
+    if (needsTracking) {
+      delegate = await page.evaluate(() => window.__pearcePerf.startTracking())
+      await page.waitForTimeout(1500)
+    }
 
     // 2. One-hand rotate
-    await page.evaluate(() => {
-      window.__pearcePerf.setInteractionMode('VIEW')
-      window.__pearcePerf.setSyntheticGesture('rotate')
-    })
-    rows.push({ scenario: 'one-hand rotate', snapshot: await measureWindow(1200, 4000) })
+    if (hasScenario('rotate')) {
+      await page.evaluate(() => {
+        window.__pearcePerf.setInteractionMode('VIEW')
+        window.__pearcePerf.setSyntheticGesture('rotate')
+      })
+      rows.push({ scenario: 'one-hand rotate', snapshot: await measureWindow(1200, 4000) })
+    }
 
     // 3. Two-hand scale
-    await page.evaluate(() => {
-      window.__pearcePerf.setInteractionMode('VIEW')
-      window.__pearcePerf.setSyntheticGesture('scale')
-    })
-    rows.push({ scenario: 'two-hand scale', snapshot: await measureWindow(1200, 4000) })
+    if (hasScenario('scale')) {
+      await page.evaluate(() => {
+        window.__pearcePerf.setInteractionMode('VIEW')
+        window.__pearcePerf.setSyntheticGesture('scale')
+      })
+      rows.push({ scenario: 'two-hand scale', snapshot: await measureWindow(1200, 4000) })
+    }
 
     // 4. Explode
-    await page.evaluate(() => {
-      window.__pearcePerf.setInteractionMode('VIEW')
-      window.__pearcePerf.setSyntheticGesture('explode')
-    })
-    rows.push({ scenario: 'explode', snapshot: await measureWindow(1200, 4000) })
+    if (hasScenario('explode')) {
+      await page.evaluate(() => {
+        window.__pearcePerf.setInteractionMode('VIEW')
+        window.__pearcePerf.setSyntheticGesture('explode')
+      })
+      rows.push({ scenario: 'explode', snapshot: await measureWindow(1200, 4000) })
+    }
 
     // 5. Section
-    await page.evaluate(() => {
-      window.__pearcePerf.setInteractionMode('SECTION')
-      window.__pearcePerf.setSyntheticGesture('section')
-    })
-    rows.push({ scenario: 'section', snapshot: await measureWindow(1200, 4000) })
+    if (hasScenario('section')) {
+      await page.evaluate(() => {
+        window.__pearcePerf.setInteractionMode('SECTION')
+        window.__pearcePerf.setSyntheticGesture('section')
+      })
+      rows.push({ scenario: 'section', snapshot: await measureWindow(1200, 4000) })
+    }
 
     // 6. While TTS audio plays (keep MediaPipe live to reflect active voice + tracking load)
-    await page.evaluate(() => {
-      window.__pearcePerf.setSyntheticGesture('none')
-      window.__pearcePerf.setInteractionMode('VIEW')
-      window.__pearcePerf.selectFirstPart()
-    })
-    const beforeTts = ttsRequestCount
-    const askPill = page.locator('.pearce-ask-pill')
-    await askPill.waitFor({ state: 'visible' })
-    await askPill.click()
-    const deadline = Date.now() + 5000
-    while (ttsRequestCount === beforeTts && Date.now() < deadline) {
-      await page.waitForTimeout(50)
+    if (hasScenario('tts')) {
+      await page.evaluate(() => {
+        window.__pearcePerf.setSyntheticGesture('none')
+        window.__pearcePerf.setInteractionMode('VIEW')
+        window.__pearcePerf.selectFirstPart()
+      })
+      const beforeTts = ttsRequestCount
+      const askPill = page.locator('.pearce-ask-pill')
+      await askPill.waitFor({ state: 'visible' })
+      await askPill.click()
+      const deadline = Date.now() + 5000
+      while (ttsRequestCount === beforeTts && Date.now() < deadline) {
+        await page.waitForTimeout(50)
+      }
+      assert.ok(ttsRequestCount > beforeTts, 'Expected /api/tts request to fire during TTS scenario')
+      rows.push({ scenario: 'while TTS audio plays', snapshot: await measureWindow(400, 3500) })
     }
-    assert.ok(ttsRequestCount > beforeTts, 'Expected /api/tts request to fire during TTS scenario')
-    rows.push({ scenario: 'while TTS audio plays', snapshot: await measureWindow(400, 3500) })
 
-    await page.evaluate(() => window.__pearcePerf.stopTracking())
+    if (needsTracking) {
+      await page.evaluate(() => window.__pearcePerf.stopTracking())
+    }
     allResults[model.id] = { label: model.label, delegate, rows }
   }
 
@@ -355,10 +388,7 @@ try {
   console.log(
     JSON.stringify(
       {
-        glbStats: [
-          inspectGlbStats('public/models/2CylinderEngine.glb'),
-          inspectGlbStats('public/models/GearboxAssy.glb'),
-        ],
+        glbStats: modelConfigs.map((m) => inspectGlbStats(m.file)),
         exploderParts: partSummariesByModel,
       },
       null,
