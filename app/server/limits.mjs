@@ -17,9 +17,11 @@ redis.call('INCR',KEYS[3]); redis.call('EXPIRE',KEYS[3],120); redis.call('INCRBY
 redis.call('ZADD',KEYS[5],expires,lease); redis.call('EXPIRE',KEYS[5],120); redis.call('ZADD',KEYS[6],expires,lease); redis.call('EXPIRE',KEYS[6],120)
 return 1`
 const RELEASE = `redis.call('ZREM',KEYS[1],ARGV[1]); redis.call('ZREM',KEYS[2],ARGV[1]); return 1`
+const redisUrl = (env) => env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL || ''
+const redisToken = (env) => env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN || ''
 export function limiterConfigured(req, env) {
   return (
-    Boolean(env.UPSTASH_REDIS_REST_URL && env.UPSTASH_REDIS_REST_TOKEN) ||
+    Boolean(redisUrl(env) && redisToken(env)) ||
     (!isServerless(env) &&
       (loopbackDevelopment(req, env) ||
         (env.CHALK_LIMIT_STORE === 'memory' && env.CHALK_SINGLE_INSTANCE === 'true')))
@@ -29,14 +31,14 @@ const isServerless = (env) =>
   env.CHALK_SERVERLESS === 'true' || Boolean(env.VERCEL || env.AWS_LAMBDA_FUNCTION_NAME)
 async function redis(env, command) {
   try {
-    const endpoint = new URL(env.UPSTASH_REDIS_REST_URL)
+    const endpoint = new URL(redisUrl(env))
     if (endpoint.protocol !== 'https:') throw new Error()
     const signal = AbortSignal.timeout(3000)
     const response = await withSignal(
       fetch(endpoint, {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer ' + env.UPSTASH_REDIS_REST_TOKEN,
+          Authorization: 'Bearer ' + redisToken(env),
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(command),
@@ -92,7 +94,7 @@ export async function reserveUsage(req, env, subject, cost = 1, scope = 'paid') 
         ]
   const lease = randomBytes(12).toString('hex'),
     expires = now + 90000
-  if (env.UPSTASH_REDIS_REST_URL && env.UPSTASH_REDIS_REST_TOKEN) {
+  if (redisUrl(env) && redisToken(env)) {
     const admitted = await redis(env, [
       'EVAL',
       ACQUIRE,
