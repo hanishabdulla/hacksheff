@@ -9,7 +9,7 @@ if (
 )
   throw new Error('Build the trusted widget script hashes before starting the server.')
 const widgetScriptSources = WIDGET_SCRIPT_HASHES.map((hash) => `'${hash}'`).join(' ')
-export const CONTENT_SECURITY_POLICY = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval' ${widgetScriptSources}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://generativelanguage.googleapis.com; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`
+export const CONTENT_SECURITY_POLICY = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval' ${widgetScriptSources}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://generativelanguage.googleapis.com https://*.auth0.com; worker-src 'self' blob:; frame-src 'self' blob: https://*.auth0.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`
 // OCCT's bundled Emscripten loader uses new Function inside its dedicated worker.
 // Never relax the parent application or arbitrary worker/document responses.
 export const OCCT_WORKER_CONTENT_SECURITY_POLICY =

@@ -1,0 +1,68 @@
+.notebook-app .account-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.notebook-app .account-button {
+  min-height: 36px;
+  width: auto;
+  padding: 0 12px;
+  border-radius: 18px;
+  border: 1px solid currentColor;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.notebook-app .account-control.account-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 16px 0;
+  color: var(--ink);
+}
+.account-panel h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+}
+.account-panel p {
+  margin: 4px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.account-panel small {
+  display: block;
+  font-size: 12px;
+}
+.account-panel .account-note {
+  font-size: 12px;
+}
+.account-error {
+  max-width: 220px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.nav-end .account-error {
+  position: absolute;
+  top: 55px;
+  right: 16px;
+  padding: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  z-index: 30;
+}
+@media (max-width: 700px) {
+  .nav-end .account-button {
+    padding: 0;
+    width: 36px;
+  }
+  .nav-end .account-button span {
+    display: none;
+  }
+}

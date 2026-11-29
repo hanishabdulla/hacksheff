@@ -1,3 +1,5 @@
+import { AccountControl } from './auth/AccountControl'
+import { ACCOUNT_RETURN_EVENT } from './auth/config'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Box,
@@ -111,6 +113,12 @@ export default function App() {
   const [askOpen, setAskOpen] = useState(false)
   const [sidebar, setSidebar] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [accountReturnRevision, setAccountReturnRevision] = useState(0)
+  useEffect(() => {
+    const sync = () => setAccountReturnRevision(v => v + 1)
+    window.addEventListener(ACCOUNT_RETURN_EVENT, sync)
+    return () => window.removeEventListener(ACCOUNT_RETURN_EVENT, sync)
+  }, [])
   const [classLab, setClassLab] = useState(false)
   const sharing = useSyncExternalStore(subscribeLab, labSharingEnabled)
   useEffect(startLabSync, [])
@@ -520,7 +528,7 @@ export default function App() {
       pearceQueryOpened.current = true
       launch2CylinderCopilot()
     }
-  }, [editor, launch2CylinderCopilot])
+  }, [editor, launch2CylinderCopilot, accountReturnRevision])
   const insertSaved = (entry: VaultEntry) => {
     setLibrary(false)
     if (!editor) return
@@ -694,6 +702,7 @@ export default function App() {
           <ChevronDown size={13} />
         </div>
         <div className="nav-end">
+          <AccountControl />
           <button aria-label="Add page" title="Add page" onClick={addPage}>
             <FilePlus2 size={20} />
           </button>
@@ -1014,6 +1023,7 @@ export default function App() {
                 <X size={20} />
               </button>
             </header>
+            <AccountControl full />
             <div className="settings-offgrid-card">
               <label className="settings-toggle">
                 <span>
